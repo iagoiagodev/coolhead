@@ -34,10 +34,19 @@ if (-not $SkipBuild) {
     Invoke-Tool 'npm run build'
     Pop-Location
     Remove-Item Env:CARGO_TARGET_DIR -ErrorAction SilentlyContinue
-    Invoke-Tool "cargo build --release --locked -j $Jobs -p pcmon-app -p pcmon-service --features tauri/custom-protocol"
+    # Sem isto, os programas levariam o nome da pasta de quem compilou.
+    $cargo = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { "$env:USERPROFILE\.cargo" }
+    $short = (New-Object -ComObject Scripting.FileSystemObject).GetFolder($cargo).ShortPath
+    $flags = "$out-flags.toml"
+    $remap = foreach ($pair in "$cargo=cargo", "$short=cargo", "$root=coolhead", "$env:USERPROFILE=home") { "'--remap-path-prefix=$pair'" }
+    [IO.File]::WriteAllText($flags, "[target.x86_64-pc-windows-msvc]`nrustflags = [$($remap -join ', ')]`n")
+    $env:CFLAGS = "/d1trimfile:$short\ /d1trimfile:$cargo\"
+    Invoke-Tool "cargo build --config `"$flags`" --release --locked -j $Jobs -p pcmon-app -p pcmon-service --features tauri/custom-protocol"
 }
 foreach ($exe in 'pcmon-app', 'coolhead-sensores') {
-    if ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$bin\$exe.exe")) -match '(?i)(vcruntime|msvcp)\d+\w*\.dll') { throw "$exe ainda pede o Visual C++" }
+    $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$bin\$exe.exe"))
+    if ($text -match '(?i)[a-z]:[\\/]+Users[\\/]+(?!Public)\w') { throw "$exe leva o caminho da pasta de quem compilou" }
+    if ($text -match '(?i)(vcruntime|msvcp)\d+\w*\.dll') { throw "$exe ainda pede o Visual C++" }
 }
 
 $pack = "$out\app"
@@ -46,6 +55,7 @@ New-Item -ItemType Directory "$pack\presentmon", "$pack\licencas" -Force | Out-N
 Copy-Item "$bin\pcmon-app.exe" "$pack\Coolhead.exe"
 Copy-Item "$bin\coolhead-sensores.exe", "$pre\pawnio\PawnIO_setup.exe" $pack
 Copy-Item third_party\presentmon\* "$pack\presentmon"
+Copy-Item LICENSE "$pack\licencas\Coolhead.txt"
 Copy-Item third_party\figtree\OFL.txt "$pack\licencas\Figtree.txt"
 Copy-Item crates\pcmon-core\pawnio\COPYING "$pack\licencas\PawnIO-modulo.txt"
 Copy-Item crates\pcmon-core\pawnio\ORIGEM.md "$pack\licencas\PawnIO-modulo-origem.txt"

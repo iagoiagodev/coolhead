@@ -71,6 +71,10 @@ cd app; npm test
 
 O instalador é montado por `installer\montar.ps1`. Detalhes em [docs/INSTALADOR.md](docs/INSTALADOR.md).
 
+## Licença
+
+O código do Coolhead usa a licença [MIT](LICENSE). Os projetos abaixo seguem a própria licença.
+
 ## Projetos usados
 
 [Intel PresentMon](https://github.com/GameTechDev/PresentMon) (MIT),
@@ -78,4 +82,4 @@ O instalador é montado por `installer\montar.ps1`. Detalhes em [docs/INSTALADOR
 [módulo para AMD](crates/pcmon-core/pawnio/ORIGEM.md) (LGPL-2.1),
 [Tauri](https://tauri.app), [Velopack](https://velopack.io) (MIT),
 [hudhook](https://github.com/veeenu/hudhook) (MIT) e a fonte
-[Figtree](third_party/figtree/OFL.txt) (OFL). Cada um segue a própria licença.
+[Figtree](third_party/figtree/OFL.txt) (OFL).
