@@ -56,6 +56,10 @@ fn sample_until_error(
 }
 
 fn main() {
+    // Vem primeiro: o instalador e o desinstalador abrem o app só para avisar e fechar.
+    velopack::VelopackApp::build()
+        .on_before_uninstall_fast_callback(|_| permission::remove_service())
+        .run();
     let closing = Arc::new(AtomicBool::new(false));
     let sampling = Arc::new(Mutex::new(None));
     let (stop, running) = (Arc::clone(&closing), Arc::clone(&sampling));

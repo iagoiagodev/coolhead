@@ -10,6 +10,8 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 pcmon-core = { path = "../../crates/pcmon-core" }
 tauri = { version = "2", features = [] }
+# Mesma versão do programa `vpk` que monta o pacote.
+velopack = "=1.2.161"
 windows = { version = "0.62.2", features = [
     "Win32_Foundation",
     "Win32_System_Registry",

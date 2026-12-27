@@ -1,8 +1,11 @@
 # Instalador e releases
 
-Pedido em 27/12/2026: releases com um setup que funciona sem internet e instala tudo. Este arquivo
-é o plano; nada daqui foi feito ainda.
+Pedido em 27/12/2026: releases com um setup que funciona sem internet e instala tudo.
+Montar: `installer\montar.ps1` (sai em `target\instalador\Coolhead-Setup.exe`). Nada foi publicado.
 
+Testado em 27/12 no PC de teste, sem administrador e com a leitura do processador desmarcada: instalar, abrir,
+atualizar pelo `Update.exe` de 0.1.0 para 0.1.1 e desinstalar sem sobras. Falta testar: serviço, PawnIO,
+WebView2 em PC que não tem, e o app procurando atualização sozinho (ainda não existe no código).
 ## Arranjo: Inno por fora, Velopack por dentro
 
 | Parte | Faz | Permissão |
@@ -15,21 +18,22 @@ levar junto, e o [Setup dele](https://docs.velopack.io/packaging/operating-syste
 
 Cuidados:
 
-- O Inno chama o Velopack como o usuário normal (`runasoriginaluser`), não como administrador. Conferir o caso
-  em que a permissão é dada com a conta de outra pessoa.
-- Os dois criam entrada em "Aplicativos instalados". Tem que sobrar uma, também depois de atualizar.
-- O Velopack não atualiza o serviço, que fica em Arquivos de Programas. O app confere a versão e só pede
-  permissão de novo quando o serviço mudar.
-- Desinstalar remove app e serviço. O PawnIO fica, porque outros programas podem usar; perguntar.
-
+- O Inno roda como usuário comum. Só `coolhead-sensores ligar` pede administrador, uma vez, e instala o PawnIO
+  (se faltar ou for antigo) e o serviço. Se a pessoa recusar, o app fica instalado sem essa leitura.
+- Só o Velopack cria entrada em "Aplicativos instalados". Ele regrava a dele a cada atualização, então uma
+  entrada do Inno viraria duplicata.
+- O Velopack não atualiza o serviço, que fica em Arquivos de Programas. Falta o app conferir a versão e pedir
+  permissão de novo só quando o serviço mudar.
+- Ao desinstalar, o serviço mostra o pedido do Windows e se remove. Se a pessoa recusar, ele fica, parado sem ler
+  nada. O PawnIO sempre fica, porque outros programas podem usar.
 ## O que vai dentro
 
 | Item | Regra |
 |---|---|
-| WebView2 | A Microsoft [permite levar o instalador completo](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution). Cerca de [127 MB](https://v2.tauri.app/distribute/windows-installer/). Instalar só se faltar. |
-| Visual C++ | Tentar dispensar, compilando com `+crt-static`. Hoje só `coolhead-sensores.exe` pede `VCRUNTIME140.dll`; falta conferir a DLL do painel. |
+| WebView2 | A Microsoft [permite levar o instalador completo](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution). O arquivo atual tem 295 MB, quase todo o tamanho do setup. Instala só se faltar. |
+| Visual C++ | Dispensado: `+crt-static` em `.cargo/config.toml`. `montar.ps1` para se um programa ainda pedir. |
 | PresentMon | MIT. Já está no projeto, com a licença. |
-| PawnIO | Instalador oficial, sem mudar nada: binário proprietário, [redistribuição permitida; o autor recomenda mandar baixar em pawnio.eu](https://github.com/namazso/PawnIO.Modules/wiki/Using-PawnIO-Modules). Se já houver versão igual ou mais nova, não mexer. Conferir as opções de instalação silenciosa. |
+| PawnIO | Instalador oficial, sem mudar nada: binário proprietário, [redistribuição permitida; o autor recomenda mandar baixar em pawnio.eu](https://github.com/namazso/PawnIO.Modules/wiki/Using-PawnIO-Modules). Se já houver versão igual ou mais nova, não mexer. Silencioso: `-install -silent`. |
 | Licenças | PresentMon, Figtree, hudhook, MinHook, módulos do PawnIO e o próprio Velopack (MIT). |
 | RTSS | Não entra. |
 

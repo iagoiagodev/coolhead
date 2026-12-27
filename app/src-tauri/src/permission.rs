@@ -2,6 +2,8 @@
 
 use std::io::{Error, ErrorKind, Result};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::path::Path;
+use std::process::Command;
 
 use windows::Win32::Foundation::{ERROR_CANCELLED, HANDLE};
 use windows::Win32::System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject};
@@ -10,6 +12,18 @@ use windows::Win32::UI::WindowsAndMessaging::SW_HIDE;
 use windows::core::{HSTRING, PCWSTR, w};
 
 const SERVICE_FILE: &str = "coolhead-sensores.exe";
+
+/// Ao desinstalar o app. O serviço fica em Arquivos de Programas, e quem pede a permissão é ele:
+/// o Velopack só espera o app por um minuto, e a pessoa pode demorar a responder.
+pub fn remove_service() {
+    let Some(programs) = std::env::var_os("ProgramFiles") else {
+        return;
+    };
+    let service = Path::new(&programs).join("Coolhead").join(SERVICE_FILE);
+    if service.is_file() {
+        let _ = Command::new(service).arg("remover").spawn();
+    }
+}
 
 /// `false` quando o usuário recusa o pedido.
 pub fn turn_on_service() -> Result<bool> {
