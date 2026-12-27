@@ -19,6 +19,17 @@ const PATHS = {
   atencao: "M12 4.5 21 19.5H3ZM12 10v4.5M12 16.8v.2",
   quente:
     "M12 3.5c.5 3.5 5.5 5.5 5.5 10.5a5.5 5.5 0 0 1-11 0c0-2 1-3.3 2-4.3.3 1.5 1 2.3 2 2.8C10.3 9.5 10.5 6 12 3.5Z",
+  aparencia:
+    "M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17ZM12 3.5v17M12 8h6.5M12 12h8.5M12 16h6.5",
+  teclado:
+    "M5 6.5h14A2 2 0 0 1 21 8.5v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2ZM7 10h.1M10.3 10h.1M13.7 10h.1M17 10h.1M8 14h8",
+  painel:
+    "M5 5h14a1.5 1.5 0 0 1 1.5 1.5v11A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5v-11A1.5 1.5 0 0 1 5 5ZM7 8.5h5M7 11.5h3",
+  trocar: "M4 8.5h15M19 8.5 15.5 5M19 8.5 15.5 12M20 15.5H5M5 15.5 8.5 12M5 15.5 8.5 19",
+  reiniciar: "M19.5 12A7.5 7.5 0 1 1 17 6.4L19.5 8.5M19.5 4.8v3.7h-3.7",
+  mais: "M12 5v14M5 12h14",
+  escudo:
+    "M12 3.5 19 6v5.5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6ZM9 12l2.2 2.2L15 10",
   semleitura: "M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17ZM8.5 12h7",
 };
 export type IconName = keyof typeof PATHS;
@@ -78,6 +89,22 @@ export function Pills<T extends string>(props: {
         </label>
       ))}
     </fieldset>
+  );
+}
+
+export function Switch(props: {
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (on: boolean) => void;
+}) {
+  return (
+    <input
+      type="checkbox"
+      role="switch"
+      checked={props.checked}
+      disabled={props.disabled}
+      onChange={(event) => props.onChange(event.target.checked)}
+    />
   );
 }
 

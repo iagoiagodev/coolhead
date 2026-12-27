@@ -9,7 +9,10 @@ publish.workspace = true
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+anyhow = "1.0.105"
 pcmon-core = { path = "../../crates/pcmon-core" }
+pcmon-overlay = { path = "../../crates/pcmon-overlay" }
+serde = { version = "1.0.230", features = ["derive"] }
 tauri = { version = "2", features = [] }
 # Mesma versão do programa `vpk` que monta o pacote.
 velopack = "=1.2.161"

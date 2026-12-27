@@ -1,16 +1,54 @@
-// Telas provisórias: o desenho final ainda não foi aprovado.
+import { useState } from "react";
 import { THEMES, useSystemInfo, type Mode, type Sensors, type Settings } from "./hooks";
 import { degrees, partStatus, trace } from "./logic";
-import { Curve, Icon, Logo, Pills, STATE_ICONS } from "./parts";
+import { HotkeySettings } from "./HotkeySettings";
+import { PanelSettings } from "./PanelSettings";
+import { Curve, Icon, Logo, Pills, STATE_ICONS, Switch, type IconName } from "./parts";
+import type { Panel } from "./usePanel";
 
 const GB = 1024 ** 3;
 
-export function Appearance(props: {
+interface AppearanceProps {
   sensors: Sensors;
   settings: Settings;
   shade: "claro" | "escuro";
   change: (part: Partial<Settings>) => void;
-}) {
+}
+
+type Section = "aparencia" | "teclado" | "painel";
+const SECTIONS: [Section & IconName, string][] = [
+  ["aparencia", "Aparência"],
+  ["teclado", "Atalhos"],
+  ["painel", "Overlay"],
+];
+
+export function SettingsPage({ panel, ...appearance }: AppearanceProps & { panel: Panel }) {
+  const [section, setSection] = useState<Section>("aparencia");
+  return (
+    <div className="page settings">
+      <nav className="sections" aria-label="Ajustes">
+        {SECTIONS.map(([id, name]) => (
+          <button
+            key={id}
+            type="button"
+            aria-current={section === id ? "page" : undefined}
+            onClick={() => setSection(id)}
+          >
+            <Icon name={id} />
+            {name}
+          </button>
+        ))}
+      </nav>
+      <div className="section">
+        {section === "aparencia" && <Appearance {...appearance} />}
+        {section === "teclado" && <HotkeySettings panel={panel} />}
+        {section === "painel" && <PanelSettings panel={panel} />}
+      </div>
+    </div>
+  );
+}
+
+function Appearance(props: AppearanceProps) {
   const { settings, shade, change } = props;
   const { data, points, failed } = props.sensors;
   const status = partStatus("gpu", data, points, failed);
@@ -28,7 +66,7 @@ export function Appearance(props: {
     ["escuro", "Escuro"],
   ];
   return (
-    <div className="page">
+    <>
       <header>
         <h1>Aparência</h1>
         <Pills
@@ -72,14 +110,9 @@ export function Appearance(props: {
           Temperatura em °C
           <small>Desligue para ver em °F</small>
         </span>
-        <input
-          type="checkbox"
-          role="switch"
-          checked={!settings.fahrenheit}
-          onChange={(event) => change({ fahrenheit: !event.target.checked })}
-        />
+        <Switch checked={!settings.fahrenheit} onChange={(on) => change({ fahrenheit: !on })} />
       </label>
-    </div>
+    </>
   );
 }
 

@@ -41,10 +41,10 @@ if (-not $SkipBuild) {
     $remap = foreach ($pair in "$cargo=cargo", "$short=cargo", "$root=coolhead", "$env:USERPROFILE=home") { "'--remap-path-prefix=$pair'" }
     [IO.File]::WriteAllText($flags, "[target.x86_64-pc-windows-msvc]`nrustflags = [$($remap -join ', ')]`n")
     $env:CFLAGS = "/d1trimfile:$short\ /d1trimfile:$cargo\"
-    Invoke-Tool "cargo build --config `"$flags`" --release --locked -j $Jobs -p pcmon-app -p pcmon-service --features tauri/custom-protocol"
+    Invoke-Tool "cargo build --config `"$flags`" --release --locked -j $Jobs -p pcmon-app -p pcmon-service -p pcmon-ingame --features tauri/custom-protocol"
 }
-foreach ($exe in 'pcmon-app', 'coolhead-sensores') {
-    $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$bin\$exe.exe"))
+foreach ($exe in 'pcmon-app.exe', 'coolhead-sensores.exe', 'coolhead_ingame.dll') {
+    $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$bin\$exe"))
     if ($text -match '(?i)[a-z]:[\\/]+Users[\\/]+(?!Public)\w') { throw "$exe leva o caminho da pasta de quem compilou" }
     if ($text -match '(?i)(vcruntime|msvcp)\d+\w*\.dll') { throw "$exe ainda pede o Visual C++" }
 }
@@ -53,7 +53,7 @@ $pack = "$out\app"
 if (Test-Path $out) { Remove-Item $out -Recurse -Force }
 New-Item -ItemType Directory "$pack\presentmon", "$pack\licencas" -Force | Out-Null
 Copy-Item "$bin\pcmon-app.exe" "$pack\Coolhead.exe"
-Copy-Item "$bin\coolhead-sensores.exe", "$pre\pawnio\PawnIO_setup.exe" $pack
+Copy-Item "$bin\coolhead-sensores.exe", "$bin\coolhead_ingame.dll", "$pre\pawnio\PawnIO_setup.exe" $pack
 Copy-Item third_party\presentmon\* "$pack\presentmon"
 Copy-Item LICENSE "$pack\licencas\Coolhead.txt"
 Copy-Item third_party\figtree\OFL.txt "$pack\licencas\Figtree.txt"
@@ -75,6 +75,8 @@ foreach ($item in $items) {
     Get-ChildItem $item.Path -File | Where-Object Name -match '^(LICEN[SC]E|COPYING|NOTICE|COPYRIGHT)' |
         ForEach-Object { [void]$text.AppendLine([IO.File]::ReadAllText($_.FullName)) }
 }
+$minhook = ($items | Where-Object Name -like 'hudhook *').Path + '\vendor\minhook\LICENSE.txt'
+[void]$text.AppendLine('===== MinHook (BSD-2-Clause)').AppendLine([IO.File]::ReadAllText($minhook))
 [IO.File]::WriteAllText("$pack\licencas\Bibliotecas.txt", $text, [Text.UTF8Encoding]::new($true))
 
 $icon = "$root\app\src-tauri\icons\icon.ico"

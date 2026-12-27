@@ -156,14 +156,24 @@ Estado do painel dentro do jogo:
 - Nesse jogo, a exclusiva só entrou quando a opção "Tela cheia" foi desfeita, com o menu já mostrando
   "Janela sem borda". Não sabemos por quê.
 - Print comum em exclusiva devolve uma imagem velha. Use `print_tela`, nos exemplos de `pcmon-ingame`.
-- Em 1920x1080 o texto fica pequeno: falta ajustar o tamanho à resolução.
+- Cinco estilos: Linha, Compacto e Só números (simples), Completo e Barra (avançados). Cada um guarda a
+  própria lista de itens. No tamanho Médio, em 1920x1080, nenhum texto fica abaixo de 14 px.
+- O aplicativo empacotado foi testado no menu do It Takes Two: achou o jogo sozinho, mostrou os cinco
+  estilos, mudou posição, tamanho, opacidade, cor e itens na hora, guardou as escolhas ao reabrir e saiu
+  do jogo ao fechar. Mostrar/esconder, trocar de estilo e zerar pelo teclado funcionaram ali e no programa
+  de teste em exclusiva de verdade. Para forçar a exclusiva no programa de teste sem mexer no registro,
+  abra com `__COMPAT_LAYER=DISABLEDXMAXIMIZEDWINDOWEDMODE`.
+- A prévia em Ajustes não mostra FPS: esses números só existem dentro do jogo.
 - Só DirectX 11 de 64 bits. Faltam DirectX 9, OpenGL e 32 bits. A base não tem Vulkan nem DirectX 10.
-- Ainda não está ligado ao aplicativo. Ao ligar: desligado por padrão, ativado por jogo, com aviso
-  claro do risco de banimento.
+- Ligado ao aplicativo, em Ajustes: desligado por padrão, ativado por jogo, com aviso do risco de
+  banimento sempre visível. A configuração fica em `overlay.json`, na pasta de dados do app.
+- FPS, média, 1% e 0,1% low são medidos pela DLL, sem administrador, desde que o jogo abriu ou desde a
+  última vez que foram zerados. O 1% aparece com 100 quadros e o 0,1% com 1000.
 - Recusa se achar anti-cheat no jogo, nas pastas dele ou ativo no PC. Não há como forçar, nem em
   teste. Não esconder o painel do anti-cheat nem tentar contornar.
 - A lista não é completa. Jogo on-line fora dela ainda pode banir.
-- A DLL só desenha o texto recebido. Sai sozinha quando o Coolhead fecha ou fica 5 s sem responder.
+- A DLL mede o tempo dos quadros e desenha o que o Coolhead manda. Não lê nada do jogo. Sai sozinha quando o Coolhead fecha ou fica 5 s sem responder.
+- Com o jogo aberto, o Windows segura o arquivo da DLL. Uma atualização do app precisa esperar ela sair.
 - Descobrir se o jogo está em tela cheia exclusiva: usar `D3DKMTCheckExclusiveOwnership`.
 
 Meta: chegar ao nível do FPS Monitor, que desenha dentro do jogo com motor próprio. Ordem do nosso painel:
@@ -288,10 +298,10 @@ Ordem: só leitura, testada com cada IA; as ações entram depois que Otimizaç�
 
 1. Núcleo, terminal e janela provisória (feito).
 2. FPS com PresentMon e temperatura da CPU (lendo a CPU; falta teste de FPS com jogo).
-3. Telas: Início Simples e Avançado e temas (feito). Meu PC e Ajustes são provisórias; Testes e Histórico ainda não existem. O desenho dessas quatro ainda não foi aprovado.
+3. Telas: Início Simples e Avançado e temas (feito). Ajustes tem Aparência, Atalhos e Overlay. Meu PC é provisória; Testes e Histórico ainda não existem.
 4. Detecção de apps e jogos, consumo por app e perfis (núcleo feito, sem perfis e sem tela).
-5. Atalhos e gravação de sessão, com histórico salvo, logs e comparação (núcleo feito, sem tela).
-6. Sobreposição em jogo: janela nossa e painel dentro do jogo (painel testado no menu de um jogo; falta em partida e ligar ao app).
+5. Atalhos e gravação de sessão, com histórico salvo, logs e comparação (atalhos do overlay no app; gravação só no núcleo).
+6. Sobreposição em jogo: janela nossa e painel dentro do jogo (painel ligado ao app; falta testar em partida e fazer a janela nossa).
 7. Benchmarks de CPU, memória, disco e GPU, com resultado salvo. Sempre com aviso antes.
 8. Instalador e releases: [plano](INSTALADOR.md).
 9. Otimizações do Windows, depois das etapas 4 a 7.

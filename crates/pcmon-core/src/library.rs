@@ -101,6 +101,10 @@ pub fn key(path: &Path) -> String {
     path.to_string_lossy().replace('/', r"\").to_lowercase()
 }
 
+pub fn same_program(a: &Path, b: &Path) -> bool {
+    key(a) == key(b)
+}
+
 fn file_name(path: &str) -> &str {
     path.rsplit('\\').next().unwrap_or(path)
 }

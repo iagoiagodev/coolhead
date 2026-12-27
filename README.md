@@ -14,6 +14,8 @@
 - **Modo Avançado:** uso, clock, temperatura, consumo, memória, discos e rede, com mínimo, máximo e gráfico.
 - **Meu PC:** processador, placa-mãe, BIOS, memória, placa de vídeo e discos.
 - **Sem invenção:** sensor sem leitura aparece sem leitura e diz o motivo, nunca com zero ou estimativa.
+- **Overlay no jogo (experimental):** FPS, média, 1% e 0,1% low e temperaturas, em cinco estilos, com
+  atalhos. Só DirectX 11 de 64 bits. Desligado por padrão e recusado em jogo com anti-cheat.
 - Quatro temas, claro e escuro, °C ou °F.
 
 ![Modo Avançado](docs/imagens/avancado.png)
@@ -27,11 +29,12 @@ As imagens usam dados de exemplo.
 | Uso, memória, discos, rede e peças | Nada |
 | Placa de vídeo | NVIDIA. AMD e Intel ainda não |
 | Temperatura e consumo do processador | AMD Ryzen e uma permissão do Windows, uma vez. Intel ainda não |
-| FPS | Abrir como administrador, por enquanto |
+| FPS no overlay | Jogo em DirectX 11, de 64 bits |
+| FPS na tela do app | Abrir como administrador, por enquanto |
 
 Precisa de Windows 10 (1809) ou 11, de 64 bits.
 
-Em construção: gravação de sessões, painel por cima do jogo e benchmarks. O que falta está no
+Em construção: gravação de sessões e benchmarks. O que falta está no
 [plano](docs/PLANO.md).
 
 ## Segurança e privacidade
@@ -47,7 +50,7 @@ Rust, com Tauri 2 na janela e React na tela. Precisa de Rust, Node.js e das ferr
 
 ```powershell
 # abrir o app
-cargo build -p pcmon-service
+cargo build -p pcmon-service -p pcmon-ingame
 cd app
 npm install
 npm run tauri dev

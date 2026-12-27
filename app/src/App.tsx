@@ -3,10 +3,11 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useState } from "react";
 import { Advanced } from "./Advanced";
 import { useSensors, useSettings, type Level } from "./hooks";
-import { Appearance, ThisPc } from "./Pages";
+import { SettingsPage, ThisPc } from "./Pages";
 import { Icon, Logo, Pills, type IconName } from "./parts";
 import { Simple } from "./Simple";
 import { Update } from "./Update";
+import { usePanel } from "./usePanel";
 
 type Page = "inicio" | "pc" | "ajustes";
 /** Só telas que já funcionam. */
@@ -44,6 +45,7 @@ function WindowButtons() {
 export function App() {
   const sensors = useSensors();
   const { settings, shade, change } = useSettings();
+  const panel = usePanel(settings.fahrenheit);
   const [page, setPage] = useState<Page>("inicio");
   const View = settings.level === "simples" ? Simple : Advanced;
 
@@ -85,7 +87,13 @@ export function App() {
         {page === "inicio" && <View sensors={sensors} fahrenheit={settings.fahrenheit} />}
         {page === "pc" && <ThisPc />}
         {page === "ajustes" && (
-          <Appearance sensors={sensors} settings={settings} shade={shade} change={change} />
+          <SettingsPage
+            sensors={sensors}
+            settings={settings}
+            shade={shade}
+            change={change}
+            panel={panel}
+          />
         )}
       </main>
     </>

@@ -16,9 +16,10 @@ use windows::Win32::System::Memory::{
 };
 use windows::Win32::System::SystemInformation::IMAGE_FILE_MACHINE_UNKNOWN;
 use windows::Win32::System::Threading::{
-    CreateRemoteThread, IsWow64Process2, OpenProcess, PROCESS_CREATE_THREAD, PROCESS_NAME_WIN32,
-    PROCESS_QUERY_INFORMATION, PROCESS_VM_OPERATION, PROCESS_VM_READ, PROCESS_VM_WRITE,
-    QueryFullProcessImageNameW, WaitForSingleObject,
+    CreateRemoteThread, IsWow64Process2, OpenProcess, PROCESS_ACCESS_RIGHTS, PROCESS_CREATE_THREAD,
+    PROCESS_NAME_WIN32, PROCESS_QUERY_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION,
+    PROCESS_VM_OPERATION, PROCESS_VM_READ, PROCESS_VM_WRITE, QueryFullProcessImageNameW,
+    WaitForSingleObject,
 };
 use windows::core::{PWSTR, s, w};
 
@@ -26,6 +27,59 @@ use crate::PanelWriter;
 use crate::anti_cheat::{active_service, find_in_game, is_trace};
 
 const LOAD_TIMEOUT_MS: u32 = 10_000;
+
+/// Recusa por anti-cheat. Não adianta tentar de novo.
+#[derive(Debug)]
+pub struct Protected {
+    /// O que foi achado.
+    pub found: String,
+    /// Achado no próprio jogo. `false`: está ativo no PC, talvez por causa de outro jogo.
+    pub in_game: bool,
+}
+
+impl std::fmt::Display for Protected {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            out,
+            "Anti-cheat encontrado ({}). O overlay fica desligado.",
+            self.found
+        )
+    }
+}
+
+impl std::error::Error for Protected {}
+
+/// Jogo que o overlay ainda não sabe desenhar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unsupported {
+    Bits32,
+    /// Um jogo que acabou de abrir pode carregar o DirectX depois de alguns segundos.
+    NoDirectX11,
+}
+
+impl std::fmt::Display for Unsupported {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str(match self {
+            Self::Bits32 => "Jogo de 32 bits ainda não é aceito.",
+            Self::NoDirectX11 => "Este jogo não está usando DirectX 11.",
+        })
+    }
+}
+
+impl std::error::Error for Unsupported {}
+
+/// Procura anti-cheat só nos arquivos do jogo, sem abrir nada.
+pub fn anti_cheat_in_game(exe: &Path) -> Option<String> {
+    find_in_game(exe)
+}
+
+/// Nome do anti-cheat aberto ou ativo no PC. Vale também depois de o overlay entrar.
+pub fn anti_cheat_on_pc() -> Result<Option<String>> {
+    if let Some(found) = processes()?.into_iter().find(|name| is_trace(name)) {
+        return Ok(Some(found));
+    }
+    Ok(active_service()?.map(str::to_owned))
+}
 
 /// Põe o painel dentro do jogo. Solte o [`PanelWriter`] para tirar.
 ///
@@ -35,52 +89,65 @@ pub fn attach(pid: u32, dll: &Path) -> Result<PanelWriter> {
     if !dll.is_file() {
         bail!("não achei {}", dll.display());
     }
-    if let Some(found) = processes()?.into_iter().find(|name| is_trace(name)) {
-        bail!("anti-cheat aberto no PC ({found}): o painel dentro do jogo fica desligado");
+    if let Some(found) = anti_cheat_on_pc()? {
+        bail!(Protected {
+            found,
+            in_game: false
+        });
     }
-    if let Some(found) = active_service()? {
-        bail!("anti-cheat ativo no PC ({found}): o painel dentro do jogo fica desligado");
-    }
-    // SAFETY: o handle devolvido é novo e só nosso.
-    let process = unsafe {
-        let access = PROCESS_CREATE_THREAD
-            | PROCESS_QUERY_INFORMATION
-            | PROCESS_VM_OPERATION
-            | PROCESS_VM_READ
-            | PROCESS_VM_WRITE;
-        let handle = OpenProcess(access, false, pid)
-            .context("o Windows não deixou entrar neste programa")?;
-        OwnedHandle::from_raw_handle(handle.0)
-    };
-    let handle = HANDLE(process.as_raw_handle());
-    if let Some(found) = find_in_game(&exe_path(handle)?) {
-        bail!("jogo protegido ({found}): o painel dentro dele pode dar banimento");
-    }
-    if !is_64_bit(handle)? {
-        bail!("jogo de 32 bits ainda não é aceito");
+    // Primeiro só o caminho: num jogo protegido, nem pede acesso à memória.
+    let process = open(pid, PROCESS_QUERY_LIMITED_INFORMATION)?;
+    if let Some(found) = find_in_game(&exe_path(HANDLE(process.as_raw_handle()))?) {
+        bail!(Protected {
+            found,
+            in_game: true
+        });
     }
     let modules = modules(pid)?;
     if let Some(found) = modules.iter().find(|name| is_trace(name)) {
-        bail!("jogo protegido ({found}): o painel dentro dele pode dar banimento");
+        bail!(Protected {
+            found: found.clone(),
+            in_game: true
+        });
+    }
+    if !is_64_bit(HANDLE(process.as_raw_handle()))? {
+        bail!(Unsupported::Bits32);
     }
     if !modules
         .iter()
         .any(|name| name.eq_ignore_ascii_case("d3d11.dll"))
     {
-        bail!("este programa não usa DirectX 11");
+        bail!(Unsupported::NoDirectX11);
     }
 
+    let process = open(
+        pid,
+        PROCESS_CREATE_THREAD
+            | PROCESS_QUERY_INFORMATION
+            | PROCESS_VM_OPERATION
+            | PROCESS_VM_READ
+            | PROCESS_VM_WRITE,
+    )?;
     let writer = PanelWriter::create(pid)?;
-    load(handle, &dll)?;
+    load(HANDLE(process.as_raw_handle()), &dll)?;
     // O fim da carga não diz se deu certo: o endereço de 64 bits não cabe na resposta.
     let file = dll.file_name().unwrap_or_default().to_string_lossy();
     if !self::modules(pid)?
         .iter()
         .any(|name| name.eq_ignore_ascii_case(&file))
     {
-        bail!("o jogo não aceitou o painel");
+        bail!("O jogo não aceitou o overlay.");
     }
     Ok(writer)
+}
+
+fn open(pid: u32, access: PROCESS_ACCESS_RIGHTS) -> Result<OwnedHandle> {
+    // SAFETY: o handle devolvido é novo e só nosso.
+    unsafe {
+        let handle =
+            OpenProcess(access, false, pid).context("O Windows não deixou entrar neste jogo.")?;
+        Ok(OwnedHandle::from_raw_handle(handle.0))
+    }
 }
 
 /// Pede ao próprio jogo que chame `LoadLibraryW` com o caminho da DLL.
@@ -120,7 +187,7 @@ fn load(process: HANDLE, dll: &Path) -> Result<()> {
             let _ = VirtualFreeEx(process, remote, 0, MEM_RELEASE);
         }
         if !finished.context("entrar no jogo")? {
-            bail!("o jogo não respondeu a tempo");
+            bail!("O jogo não respondeu a tempo.");
         }
     }
     Ok(())

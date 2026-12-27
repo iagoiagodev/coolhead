@@ -1,5 +1,13 @@
 // Dados de EXEMPLO, só para os testes e para ver a tela no navegador com `npm run dev`
 // (`?estado=ok|atencao|quente|semleitura|semplaca|carregando`). O app de verdade nunca usa isto.
+import type {
+  Metric,
+  PanelConfig,
+  PanelGame,
+  PanelInfo,
+  PanelView,
+  Situation,
+} from "./panel";
 import type { Snapshot } from "./types";
 
 const GB = 1024 ** 3;
@@ -66,3 +74,91 @@ export function demoHour(state: string): Snapshot[] {
     });
   });
 }
+
+/** `?overlay=` com uma situação de `panel.ts`. */
+export function demoPanel(situation: Situation): PanelInfo {
+  const base: Metric[] = ["fps", "average", "low_1", "low_01", "cpu_temperature", "gpu_temperature"];
+  const all: Metric[] = [
+    ...base,
+    ...(["frame_time", "vram", "memory"] as const),
+    ...(["cpu", "gpu"] as const).flatMap((part) =>
+      (["usage", "clock", "power"] as const).map((name): Metric => `${part}_${name}`),
+    ),
+  ];
+  const config: PanelConfig = {
+    style: "compact",
+    position: "top_left",
+    scale_pct: 100,
+    opacity_pct: 86,
+    accent: "#ff7f5c",
+    items: { line: base, compact: base, text: base, full: all, bar: all },
+    fahrenheit: false,
+  };
+  const quiet = ["off", "no_games", "waiting"].includes(situation);
+  const key = (number: number) => ({ ctrl: true, alt: true, shift: false, key: number });
+  return {
+    on: situation !== "off",
+    config,
+    view: demoView(config),
+    status: {
+      situation,
+      game: quiet ? null : "Jogo de exemplo",
+      path: quiet ? null : "C:\\exemplo\\1.exe",
+    },
+    reset_seconds: null,
+    hotkeys: [
+      { action: "toggle_panel", hotkey: key(118), state: "active" },
+      { action: "panel_style", hotkey: key(120), state: "active" },
+      { action: "reset_stats", hotkey: key(117), state: "active" },
+    ],
+  };
+}
+
+export function demoView(config: PanelConfig): PanelView {
+  const has = (metric: Metric) => config.items[config.style].includes(metric);
+  const short = config.style === "bar" || config.style === "line";
+  const part = (id: "cpu" | "gpu", values: string[], hot: boolean) => ({
+    label: id.toUpperCase(),
+    hot,
+    temperature: has(`${id}_temperature`) ? values[0] : null,
+    usage: has(`${id}_usage`) ? values[1] : null,
+    clock: has(`${id}_clock`) ? values[2] : null,
+    power: has(`${id}_power`) ? values[3] : null,
+  });
+  return {
+    style: config.style,
+    outline: config.style === "text" || config.opacity_pct < 80,
+    fps: has("fps") ? "—" : null,
+    frame_time: has("frame_time") ? "—" : null,
+    averages: (
+      [
+        ["average", "Média"],
+        ["low_1", "1% low"],
+        ["low_01", "0,1% low"],
+      ] as const
+    )
+      .filter(([metric]) => has(metric))
+      .map(([, label]) => ({ label, value: "—" })),
+    parts: [
+      part("cpu", ["63°", "48%", "4,6 GHz", "82 W"], false),
+      part("gpu", ["87°", "94%", "2,7 GHz", "212 W"], has("gpu_temperature")),
+    ].filter((item) => item.temperature ?? item.usage ?? item.clock ?? item.power),
+    memories: [
+      { on: has("vram"), label: "VRAM", used: 9.1, total: 12 },
+      { on: has("memory"), label: "RAM", used: 22.7, total: 32 },
+    ]
+      .filter((memory) => memory.on)
+      .map(({ label, used, total }) => ({
+        label,
+        value: `${String(used).replace(".", ",")}${short ? "" : ` / ${total}`} GB`,
+        used: used / total,
+      })),
+  };
+}
+
+export const demoGames: PanelGame[] = [
+  { path: "C:\\exemplo\\1.exe", name: "Jogo de exemplo", on: true, protected: false, game: true },
+  { path: "C:\\exemplo\\2.exe", name: "Segundo exemplo", on: false, protected: false, game: true },
+  { path: "C:\\exemplo\\3.exe", name: "Exemplo protegido", on: false, protected: true, game: true },
+  { path: "C:\\exemplo\\4.exe", name: "Programa de exemplo", on: false, protected: false, game: false },
+];

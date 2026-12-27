@@ -13,7 +13,8 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{Result, w};
 
-const COLOR: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
+/// Um céu claro, o caso mais difícil para ler letras brancas.
+const SKY: [u8; 3] = [0xA1, 0xB1, 0xBA];
 
 #[link(name = "gdi32")]
 unsafe extern "system" {
@@ -38,25 +39,25 @@ fn main() -> Result<()> {
             lpszClassName: w!("CoolheadAlvo"),
             ..Default::default()
         });
+        // Sem tela cheia, a janela fica fora do monitor: não atrapalha quem está usando o PC.
         let window = CreateWindowExW(
             if fullscreen {
                 WS_EX_TOPMOST
             } else {
-                WS_EX_NOACTIVATE
+                WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
             },
             w!("CoolheadAlvo"),
             w!("Coolhead: teste do painel"),
-            WS_OVERLAPPEDWINDOW,
-            40,
-            40,
-            660,
-            520,
+            WS_POPUP,
+            if fullscreen { 0 } else { -10_000 },
+            0,
+            1920,
+            1080,
             None,
             None,
             Some(instance),
             None,
         )?;
-        // Em janela, não rouba o foco de quem está usando o PC.
         let _ = ShowWindow(
             window,
             if fullscreen {
@@ -119,10 +120,11 @@ fn main() -> Result<()> {
             let mut view = None;
             device.CreateRenderTargetView(&buffer, None, Some(&mut view))?;
             let view = view.unwrap();
-            context.ClearRenderTargetView(&view, &COLOR);
+            let [red, green, blue] = SKY.map(|part| f32::from(part) / 255.0);
+            context.ClearRenderTargetView(&view, &[red, green, blue, 1.0]);
             chain.Present(1, DXGI_PRESENT(0)).ok()?;
             if start.elapsed() >= next {
-                next += Duration::from_millis(250);
+                next += Duration::from_secs(1);
                 // `GetFullscreenState` diz sim até quando o Windows troca por "tela cheia otimizada".
                 let exclusive = D3DKMTCheckExclusiveOwnership() == 1;
                 let changed = changed_pixels(&device, &context, &buffer)?;
@@ -165,6 +167,7 @@ unsafe fn changed_pixels(
         let mut data = D3D11_MAPPED_SUBRESOURCE::default();
         context.Map(&copy, 0, D3D11_MAP_READ, 0, Some(&mut data))?;
         let mut changed = 0;
+        let print = std::env::var_os("COOLHEAD_PRINT");
         let mut image = Vec::new();
         for y in 0..desc.Height as usize {
             let row = data.pData.cast::<u8>().add(y * data.RowPitch as usize);
@@ -173,18 +176,20 @@ unsafe fn changed_pixels(
                 .as_chunks::<4>()
                 .0
                 .iter()
-                .filter(|p| p[..3] != [0, 0, 255])
+                .filter(|p| p[..3] != SKY)
                 .count();
-            image.extend(
-                row.as_chunks::<4>()
-                    .0
-                    .iter()
-                    .flat_map(|p| [p[2], p[1], p[0], 255]),
-            );
+            if print.is_some() {
+                image.extend(
+                    row.as_chunks::<4>()
+                        .0
+                        .iter()
+                        .flat_map(|p| [p[2], p[1], p[0], 255]),
+                );
+            }
         }
         context.Unmap(&copy, 0);
         if changed > 500
-            && let Some(file) = std::env::var_os("COOLHEAD_PRINT")
+            && let Some(file) = print
         {
             std::fs::write(file, bitmap(desc.Width, desc.Height, &image)).expect("salvar o print");
         }

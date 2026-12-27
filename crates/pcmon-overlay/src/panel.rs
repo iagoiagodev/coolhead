@@ -1,6 +1,7 @@
-//! Texto do painel, em memória dividida entre o Coolhead e o jogo. O jogo só lê.
+//! O que o painel mostra, em memória dividida entre o Coolhead e o jogo. O jogo só lê.
 
 use std::ffi::c_void;
+use std::os::windows::io::{FromRawHandle, OwnedHandle};
 use std::sync::atomic::{AtomicU8, AtomicU32, AtomicU64, Ordering, fence};
 
 use anyhow::{Context, Result, bail};
@@ -17,10 +18,13 @@ use windows::Win32::System::Memory::{
     MapViewOfFile, OpenFileMappingW, PAGE_READWRITE, UnmapViewOfFile,
 };
 use windows::Win32::System::SystemInformation::GetTickCount64;
+use windows::Win32::System::Threading::{CreateEventW, OpenEventW, SYNCHRONIZATION_SYNCHRONIZE};
 use windows::core::{HSTRING, w};
 
-const VERSION: u32 = 1;
-const TEXT_BYTES: usize = 1024;
+use crate::PanelState;
+
+const VERSION: u32 = 3;
+const TEXT_BYTES: usize = 4096;
 /// Sem notícia do Coolhead por este tempo, o painel sai do jogo sozinho.
 const SILENCE_MS: u64 = 5_000;
 
@@ -79,8 +83,16 @@ fn name(pid: u32) -> HSTRING {
     HSTRING::from(format!(r"Local\CoolheadPainel-{pid}"))
 }
 
+/// Existe enquanto o painel está mesmo desenhando no jogo.
+fn drawing_name(pid: u32) -> HSTRING {
+    HSTRING::from(format!(r"Local\CoolheadPainel-{pid}-desenhando"))
+}
+
 /// Lado do Coolhead. Ao sair de uso, o painel some do jogo.
-pub struct PanelWriter(Mapping);
+pub struct PanelWriter {
+    mapping: Mapping,
+    pid: u32,
+}
 
 impl PanelWriter {
     pub(crate) fn create(pid: u32) -> Result<Self> {
@@ -116,40 +128,62 @@ impl PanelWriter {
         };
         let mapping = Mapping::view(handle, FILE_MAP_READ | FILE_MAP_WRITE)?;
         if existed {
-            bail!("o painel ainda está neste jogo; espere uns segundos e tente de novo");
+            bail!("O painel ainda está saindo deste jogo.");
         }
-        let writer = Self(mapping);
-        writer.set_text("");
-        writer.0.shared().version.store(VERSION, Ordering::Release);
+        let writer = Self { mapping, pid };
+        writer.write("")?;
+        writer
+            .mapping
+            .shared()
+            .version
+            .store(VERSION, Ordering::Release);
         Ok(writer)
     }
 
     /// Chame pelo menos uma vez por segundo, mesmo sem mudança: é o sinal de que o app está vivo.
-    pub fn set_text(&self, text: &str) {
-        let mut end = text.len().min(TEXT_BYTES);
-        while !text.is_char_boundary(end) {
-            end -= 1;
+    pub fn set(&self, state: &PanelState) -> Result<()> {
+        self.write(&serde_json::to_string(state)?)
+    }
+
+    /// O painel já desenhou e continua no jogo. A DLL pode estar lá sem conseguir desenhar.
+    pub fn is_drawing(&self) -> bool {
+        // SAFETY: o nome vive durante a chamada e o handle é novo e só nosso.
+        unsafe {
+            OpenEventW(SYNCHRONIZATION_SYNCHRONIZE, false, &drawing_name(self.pid))
+                .map(|event| drop(OwnedHandle::from_raw_handle(event.0)))
+                .is_ok()
         }
-        let shared = self.0.shared();
+    }
+
+    fn write(&self, text: &str) -> Result<()> {
+        if text.len() > TEXT_BYTES {
+            bail!("painel grande demais: {} bytes", text.len());
+        }
+        let shared = self.mapping.shared();
         shared.sequence.fetch_add(1, Ordering::AcqRel);
         fence(Ordering::Release);
-        for (to, from) in shared.text.iter().zip(&text.as_bytes()[..end]) {
+        for (to, from) in shared.text.iter().zip(text.as_bytes()) {
             to.store(*from, Ordering::Relaxed);
         }
-        shared.length.store(end as u32, Ordering::Relaxed);
+        shared.length.store(text.len() as u32, Ordering::Relaxed);
         shared.sequence.fetch_add(1, Ordering::Release);
         shared.updated_ms.store(now_ms(), Ordering::Release);
+        Ok(())
     }
 }
 
 impl Drop for PanelWriter {
     fn drop(&mut self) {
-        self.0.shared().closed.store(1, Ordering::Release);
+        self.mapping.shared().closed.store(1, Ordering::Release);
     }
 }
 
 /// Lado do jogo.
-pub struct PanelReader(Mapping);
+pub struct PanelReader {
+    mapping: Mapping,
+    seen: u32,
+    drawing: Option<OwnedHandle>,
+}
 
 impl PanelReader {
     /// Painel feito para este mesmo processo.
@@ -161,34 +195,49 @@ impl PanelReader {
         if mapping.shared().version.load(Ordering::Acquire) != VERSION {
             bail!("painel de outra versão do Coolhead");
         }
-        Ok(Self(mapping))
+        Ok(Self {
+            mapping,
+            seen: 0,
+            drawing: None,
+        })
+    }
+
+    /// Conta para o Coolhead que o painel apareceu. Repetir não faz nada.
+    pub fn set_drawing(&mut self) {
+        if self.drawing.is_none() {
+            // SAFETY: o nome vive durante a chamada e o handle é novo e só nosso.
+            self.drawing = unsafe {
+                CreateEventW(None, true, true, &drawing_name(std::process::id()))
+                    .map(|event| OwnedHandle::from_raw_handle(event.0))
+                    .ok()
+            };
+        }
     }
 
     pub fn is_closed(&self) -> bool {
-        let shared = self.0.shared();
+        let shared = self.mapping.shared();
         let updated = shared.updated_ms.load(Ordering::Acquire);
         shared.closed.load(Ordering::Acquire) != 0 || now_ms().saturating_sub(updated) > SILENCE_MS
     }
 
-    /// `false` se o texto estava sendo trocado: fica o anterior até o próximo quadro.
-    pub fn read(&self, into: &mut String) -> bool {
-        let shared = self.0.shared();
+    /// `None` sem novidade, ou se o texto estava sendo trocado: fica o anterior até o próximo quadro.
+    pub fn read_new(&mut self) -> Option<PanelState> {
+        let shared = self.mapping.shared();
         let before = shared.sequence.load(Ordering::Acquire);
+        if before == self.seen || before % 2 != 0 {
+            return None;
+        }
         let mut bytes = [0; TEXT_BYTES];
         let length = (shared.length.load(Ordering::Relaxed) as usize).min(TEXT_BYTES);
         for (to, from) in bytes[..length].iter_mut().zip(&shared.text) {
             *to = from.load(Ordering::Relaxed);
         }
         fence(Ordering::Acquire);
-        if before % 2 != 0 || shared.sequence.load(Ordering::Relaxed) != before {
-            return false;
+        if shared.sequence.load(Ordering::Relaxed) != before {
+            return None;
         }
-        let Ok(text) = std::str::from_utf8(&bytes[..length]) else {
-            return false;
-        };
-        into.clear();
-        into.push_str(text);
-        true
+        self.seen = before;
+        serde_json::from_slice(&bytes[..length]).ok()
     }
 }
 
@@ -200,27 +249,40 @@ fn now_ms() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Metric, PartReadings};
 
     #[test]
-    fn text_crosses_and_closing_is_seen() {
+    fn state_crosses_and_closing_is_seen() {
         let writer = PanelWriter::create(std::process::id()).unwrap();
         assert!(PanelWriter::create(std::process::id()).is_err());
-        let reader = PanelReader::open().unwrap();
-        let mut text = String::new();
+        let mut reader = PanelReader::open().unwrap();
+        assert_eq!(reader.read_new(), None);
 
-        writer.set_text("CPU 50 °C");
-        assert!(reader.read(&mut text));
-        assert_eq!(text, "CPU 50 °C");
+        // Todas as opções ligadas: é o maior texto que o aplicativo manda.
+        let mut state = PanelState::default();
+        for metrics in state.config.items.values_mut() {
+            *metrics = Metric::ALL.to_vec();
+        }
+        let part = PartReadings {
+            temperature_c: Some(200.0 / 3.0),
+            temperature_max_c: Some(200.0 / 3.0),
+            usage_pct: Some(200.0 / 3.0),
+            clock_mhz: Some(8_000.0 / 3.0),
+            power_w: Some(800.0 / 3.0),
+        };
+        state.readings.cpu = part.clone();
+        state.readings.gpu = part;
+        writer.set(&state).unwrap();
+        assert_eq!(reader.read_new(), Some(state));
+        assert_eq!(reader.read_new(), None);
 
-        // O corte nunca parte uma letra acentuada ao meio.
-        writer.set_text(&"é".repeat(TEXT_BYTES));
-        assert!(reader.read(&mut text));
-        assert_eq!(text, "é".repeat(TEXT_BYTES / 2));
-        writer.set_text(&format!("a{}", "é".repeat(TEXT_BYTES)));
-        assert!(reader.read(&mut text));
-        assert_eq!(text.len(), TEXT_BYTES - 1);
-
+        assert!(writer.write(&"a".repeat(TEXT_BYTES + 1)).is_err());
         assert!(!reader.is_closed());
+        assert!(!writer.is_drawing());
+        reader.set_drawing();
+        assert!(writer.is_drawing());
+        reader.drawing = None;
+        assert!(!writer.is_drawing());
         drop(writer);
         assert!(reader.is_closed());
     }

@@ -1,0 +1,229 @@
+// Overlay: espelho de app/src-tauri/src/panel.rs e as contas das telas dele.
+import type { IconName } from "./parts";
+
+export const STYLES = [
+  { id: "line", name: "Linha", level: "Simples" },
+  { id: "compact", name: "Compacto", level: "Simples" },
+  { id: "text", name: "Só números", level: "Simples" },
+  { id: "full", name: "Completo", level: "Avançado" },
+  { id: "bar", name: "Barra", level: "Avançado" },
+] as const;
+export type PanelStyle = (typeof STYLES)[number]["id"];
+
+export const POSITIONS = [
+  { id: "top_left", name: "Em cima, à esquerda" },
+  { id: "top_center", name: "Em cima, no meio" },
+  { id: "top_right", name: "Em cima, à direita" },
+  { id: "bottom_left", name: "Embaixo, à esquerda" },
+  { id: "bottom_center", name: "Embaixo, no meio" },
+  { id: "bottom_right", name: "Embaixo, à direita" },
+] as const;
+
+export type Metric =
+  | "fps"
+  | "average"
+  | "low_1"
+  | "low_01"
+  | "frame_time"
+  | `${"cpu" | "gpu"}_${"temperature" | "usage" | "clock" | "power"}`
+  | "vram"
+  | "memory";
+
+export interface PanelConfig {
+  style: PanelStyle;
+  position: (typeof POSITIONS)[number]["id"];
+  scale_pct: number;
+  opacity_pct: number;
+  accent: string;
+  items: Record<PanelStyle, Metric[]>;
+  fahrenheit: boolean;
+}
+
+/** Textos prontos. `null` é o que a pessoa escolheu não ver. */
+export interface PanelView {
+  style: PanelStyle;
+  outline: boolean;
+  fps: string | null;
+  frame_time: string | null;
+  averages: { label: string; value: string }[];
+  parts: {
+    label: string;
+    temperature: string | null;
+    hot: boolean;
+    usage: string | null;
+    clock: string | null;
+    power: string | null;
+  }[];
+  memories: { label: string; value: string; used: number | null }[];
+}
+
+export type Situation =
+  | "off"
+  | "no_games"
+  | "waiting"
+  | "opening"
+  | "showing"
+  | "protected"
+  | "pc_protected"
+  | "no_directx11"
+  | "bits32"
+  | "failed";
+
+export interface PanelStatus {
+  situation: Situation;
+  game: string | null;
+  path: string | null;
+}
+
+export interface PanelGame {
+  path: string;
+  name: string;
+  on: boolean;
+  protected: boolean;
+  game: boolean;
+}
+
+export type HotkeyAction = "toggle_panel" | "panel_style" | "reset_stats";
+export interface Hotkey {
+  ctrl: boolean;
+  alt: boolean;
+  shift: boolean;
+  key: number;
+}
+export type HotkeyState = "active" | "taken" | "not_allowed" | { repeated: HotkeyAction };
+
+export interface PanelInfo {
+  on: boolean;
+  config: PanelConfig;
+  view: PanelView;
+  status: PanelStatus;
+  reset_seconds: number | null;
+  hotkeys: { action: HotkeyAction; hotkey: Hotkey | null; state: HotkeyState | null }[];
+}
+
+interface Notice {
+  icon?: IconName;
+  tone?: "ok" | "atencao";
+  text: string;
+}
+
+/** Linha embaixo do título. */
+export function notice({ situation, game }: PanelStatus): Notice {
+  const name = game ?? "este jogo";
+  switch (situation) {
+    case "off":
+      return { text: "Os números que aparecem por cima do jogo" };
+    case "no_games":
+      return { icon: "semleitura", text: "Escolha um jogo na parte Jogos" };
+    case "waiting":
+      return { icon: "semleitura", text: "Nenhum jogo aberto" };
+    case "opening":
+      return { icon: "semleitura", text: `Entrando em ${name}...` };
+    case "showing":
+      return { icon: "ok", tone: "ok", text: `Aparecendo em ${name}` };
+    case "protected":
+      return {
+        icon: "escudo",
+        tone: "atencao",
+        text: `${name} tem anti-cheat. O overlay não liga nele`,
+      };
+    case "pc_protected":
+      return {
+        icon: "escudo",
+        tone: "atencao",
+        text: `Há um anti-cheat ativo no PC. O overlay não liga em ${name}`,
+      };
+    case "no_directx11":
+      return {
+        icon: "semleitura",
+        tone: "atencao",
+        text: `${name} não usa DirectX 11. O overlay não liga nele`,
+      };
+    case "bits32":
+      return {
+        icon: "semleitura",
+        tone: "atencao",
+        text: `${name} é um jogo de 32 bits. O overlay não liga nele`,
+      };
+    case "failed":
+      return { icon: "atencao", tone: "atencao", text: `O overlay não abriu em ${name}` };
+  }
+}
+
+/** Linha embaixo do nome, na lista de jogos. */
+export function gameNotice(game: PanelGame, status: PanelStatus): Notice {
+  if (game.protected) return { icon: "escudo", tone: "atencao", text: "Tem anti-cheat" };
+  if (!game.on) return { text: "Desligado" };
+  const now: Partial<Record<Situation, Notice>> = {
+    showing: { icon: "ok", tone: "ok", text: "Aparecendo agora" },
+    opening: { text: "Entrando..." },
+    protected: { icon: "escudo", tone: "atencao", text: "Tem anti-cheat" },
+    pc_protected: { icon: "escudo", tone: "atencao", text: "Anti-cheat ativo no PC" },
+    no_directx11: { icon: "semleitura", tone: "atencao", text: "Não usa DirectX 11" },
+    bits32: { icon: "semleitura", tone: "atencao", text: "É um jogo de 32 bits" },
+    failed: { icon: "atencao", tone: "atencao", text: "Não abriu" },
+  };
+  return (status.path === game.path && now[status.situation]) || { text: "Ligado" };
+}
+
+/** Liga ou desliga leituras só no estilo escolhido. */
+export function withMetric(config: PanelConfig, metric: Metric, on: boolean): PanelConfig {
+  const others = config.items[config.style].filter((other) => other !== metric);
+  return {
+    ...config,
+    items: { ...config.items, [config.style]: on ? [...others, metric] : others },
+  };
+}
+
+const KEYS: Record<number, string> = {
+  8: "Backspace",
+  9: "Tab",
+  13: "Enter",
+  19: "Pause",
+  32: "Espaço",
+  33: "Page Up",
+  34: "Page Down",
+  35: "End",
+  36: "Home",
+  37: "←",
+  38: "↑",
+  39: "→",
+  40: "↓",
+  44: "Print Screen",
+  45: "Insert",
+  46: "Delete",
+  106: "Num *",
+  107: "Num +",
+  109: "Num -",
+  110: "Num ,",
+  111: "Num /",
+};
+
+function keyName(key: number): string {
+  if (key >= 112 && key <= 135) return `F${key - 111}`;
+  if (key >= 96 && key <= 105) return `Num ${key - 96}`;
+  if ((key >= 48 && key <= 57) || (key >= 65 && key <= 90)) return String.fromCharCode(key);
+  return KEYS[key] ?? `Tecla ${key}`;
+}
+
+export function hotkeyNames(hotkey: Hotkey): string[] {
+  return [
+    ...(hotkey.ctrl ? ["Ctrl"] : []),
+    ...(hotkey.alt ? ["Alt"] : []),
+    ...(hotkey.shift ? ["Shift"] : []),
+    keyName(hotkey.key),
+  ];
+}
+
+/** `null` enquanto só Ctrl, Alt, Shift ou Windows estão apertadas. */
+export function pressedHotkey(
+  event: Pick<KeyboardEvent, "ctrlKey" | "altKey" | "shiftKey" | "keyCode">,
+): Hotkey | null {
+  if ([0, 16, 17, 18, 91, 92, 93, 229].includes(event.keyCode)) return null;
+  return {
+    ctrl: event.ctrlKey,
+    alt: event.altKey,
+    shift: event.shiftKey,
+    key: event.keyCode,
+  };
+}

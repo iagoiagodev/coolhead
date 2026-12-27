@@ -6,6 +6,13 @@
 mod anti_cheat;
 mod attach;
 mod panel;
+mod stats;
+mod view;
 
-pub use attach::attach;
+pub use attach::{Protected, Unsupported, anti_cheat_in_game, anti_cheat_on_pc, attach};
 pub use panel::{PanelReader, PanelWriter};
+pub use stats::FrameStats;
+pub use view::{
+    MemoryReadings, Metric, PanelConfig, PanelState, PanelStyle, PartReadings, PartView, Position,
+    Readings, View, rgb, view,
+};

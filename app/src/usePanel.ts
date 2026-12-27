@@ -1,0 +1,124 @@
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { Hotkey, HotkeyAction, HotkeyState, PanelConfig, PanelGame, PanelInfo } from "./panel";
+
+const DEMO = import.meta.env.DEV && !isTauri();
+
+export type Panel = ReturnType<typeof usePanel>;
+
+export function usePanel(fahrenheit: boolean) {
+  const [info, setInfo] = useState<PanelInfo | null>(null);
+  // Enquanto uma mudança está a caminho, o que chega ainda é o estado antigo.
+  const pending = useRef(0);
+
+  useEffect(() => {
+    if (DEMO) {
+      const situation = new URLSearchParams(location.search).get("overlay") ?? "showing";
+      void import("./demo").then(({ demoPanel }) =>
+        setInfo(demoPanel(situation as PanelInfo["status"]["situation"])),
+      );
+      return;
+    }
+    const receive = (next: PanelInfo) => {
+      if (pending.current === 0) setInfo(next);
+    };
+    const listener = listen<PanelInfo>("panel", ({ payload }) => receive(payload));
+    void invoke<PanelInfo>("panel_info").then(receive);
+    return () => void listener.then((stop) => stop());
+  }, []);
+
+  /** Mostra a mudança na hora e depois o que o app guardou. */
+  const send = useCallback(
+    async (
+      command: string,
+      args?: Record<string, unknown>,
+      now?: (info: PanelInfo) => PanelInfo,
+    ) => {
+      if (now) setInfo((old) => old && now(old));
+      if (DEMO) return;
+      pending.current += 1;
+      let next: PanelInfo | null = null;
+      try {
+        await invoke(command, args);
+        next = await invoke<PanelInfo>("panel_info");
+      } finally {
+        pending.current -= 1;
+        if (next && pending.current === 0) setInfo(next);
+      }
+    },
+    [],
+  );
+
+  // Espera o app abrir: o painel usa a mesma unidade do resto.
+  const ready = info != null;
+  useEffect(() => {
+    if (ready) void send("set_panel_fahrenheit", { fahrenheit });
+  }, [ready, fahrenheit, send]);
+
+  return {
+    info,
+    setOn: (on: boolean) => send("set_panel_on", { on }, (old) => ({ ...old, on })),
+    configure: (part: Partial<PanelConfig>) => {
+      if (!info) return;
+      const config = { ...info.config, ...part };
+      void send("set_panel", { config }, (old) => ({ ...old, config }));
+      if (DEMO) {
+        void import("./demo").then(({ demoView }) =>
+          setInfo((old) => old && { ...old, view: demoView(config) }),
+        );
+      }
+    },
+    resetConfig: () => send("reset_panel_config"),
+    resetStats: () =>
+      send("reset_panel_stats", undefined, (old) => ({ ...old, reset_seconds: 0 })),
+    retry: () => send("retry_panel"),
+    resetHotkeys: () => send("reset_hotkeys"),
+    capture: (on: boolean) => send("capture_hotkeys", { on }),
+    setGame: (game: PanelGame, on: boolean) =>
+      send("set_panel_game", { path: game.path, name: game.name, on }),
+    setHotkey: async (
+      action: HotkeyAction,
+      hotkey: Hotkey,
+      replace: boolean,
+    ): Promise<HotkeyState> => {
+      if (DEMO) return { repeated: "panel_style" };
+      const state = await invoke<HotkeyState>("set_hotkey", { action, hotkey, replace });
+      setInfo(await invoke<PanelInfo>("panel_info"));
+      return state;
+    },
+  };
+}
+
+/** Jogos escolhidos e programas abertos, enquanto a lista está na tela. */
+export function usePanelGames() {
+  const [games, setGames] = useState<PanelGame[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (DEMO) {
+      void import("./demo").then(({ demoGames }) => setGames(demoGames));
+      return;
+    }
+    let timer = 0;
+    let closed = false;
+    const read = async () => {
+      try {
+        const next = await invoke<PanelGame[]>("panel_games");
+        if (!closed) setGames(next);
+        setFailed(false);
+      } catch {
+        setFailed(true);
+      }
+      if (!closed) timer = window.setTimeout(() => void read(), 2000);
+    };
+    void read();
+    return () => {
+      closed = true;
+      clearTimeout(timer);
+    };
+  }, []);
+  /** Mostra a chave virar sem esperar a próxima leitura. */
+  const turn = (path: string, on: boolean) =>
+    setGames((old) => old && old.map((game) => (game.path === path ? { ...game, on } : game)));
+  return { games, failed, turn };
+}

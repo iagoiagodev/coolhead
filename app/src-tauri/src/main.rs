@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod panel;
 mod permission;
 mod updates;
 
@@ -8,6 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use panel::Panel;
 use pcmon_core::{Sampler, SystemInfo, read_system_info};
 use tauri::path::BaseDirectory;
 use tauri::{AppHandle, Emitter, Manager, RunEvent};
@@ -31,10 +33,11 @@ async fn turn_on_cpu_reading() -> Result<bool, String> {
 }
 
 /// Lê os sensores uma vez por segundo e avisa a interface, até o app fechar.
-fn sample_until_closed(app: &AppHandle, presentmon: &Path, closing: &AtomicBool) {
+fn sample_until_closed(app: &AppHandle, presentmon: &Path, panel: &Panel, closing: &AtomicBool) {
     while !closing.load(Ordering::Relaxed) {
         // Se a leitura falhar, avisa e tenta abrir os sensores de novo.
-        if let Err(error) = sample_until_error(app, presentmon, closing) {
+        if let Err(error) = sample_until_error(app, presentmon, panel, closing) {
+            panel.set_readings(None);
             let _ = app.emit("sensor-error", error.to_string());
         }
         std::thread::sleep(Duration::from_secs(1));
@@ -44,6 +47,7 @@ fn sample_until_closed(app: &AppHandle, presentmon: &Path, closing: &AtomicBool)
 fn sample_until_error(
     app: &AppHandle,
     presentmon: &Path,
+    panel: &Panel,
     closing: &AtomicBool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut sampler = Sampler::new(Some(presentmon))?;
@@ -52,7 +56,9 @@ fn sample_until_error(
         if closing.load(Ordering::Relaxed) {
             return Ok(());
         }
-        app.emit("snapshot", sampler.sample()?)?;
+        let snapshot = sampler.sample()?;
+        panel.set_readings(Some(&snapshot));
+        app.emit("snapshot", snapshot)?;
     }
 }
 
@@ -62,12 +68,24 @@ fn main() {
         .on_before_uninstall_fast_callback(|_| permission::remove_service())
         .run();
     let closing = Arc::new(AtomicBool::new(false));
-    let sampling = Arc::new(Mutex::new(None));
-    let (stop, running) = (Arc::clone(&closing), Arc::clone(&sampling));
+    let threads = Arc::new(Mutex::new(Vec::new()));
+    let (stop, running) = (Arc::clone(&closing), Arc::clone(&threads));
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             system_info,
             turn_on_cpu_reading,
+            panel::panel_info,
+            panel::set_panel_on,
+            panel::set_panel,
+            panel::reset_panel_config,
+            panel::set_panel_fahrenheit,
+            panel::reset_panel_stats,
+            panel::retry_panel,
+            panel::set_panel_game,
+            panel::panel_games,
+            panel::capture_hotkeys,
+            panel::set_hotkey,
+            panel::reset_hotkeys,
             updates::download_update,
             updates::install_update
         ])
@@ -77,18 +95,27 @@ fn main() {
                 "presentmon/PresentMon-2.6.1-x64.exe",
                 BaseDirectory::Resource,
             )?;
-            let thread =
-                std::thread::spawn(move || sample_until_closed(&handle, &presentmon, &stop));
-            *running.lock().unwrap() = Some(thread);
+            let (panel, overlay) = Panel::start(
+                handle.clone(),
+                app.path().app_data_dir()?.join("overlay.json"),
+                std::env::current_exe()?.with_file_name("coolhead_ingame.dll"),
+                Arc::clone(&stop),
+            );
+            app.manage(Arc::clone(&panel));
+            let sampling = std::thread::spawn(move || {
+                sample_until_closed(&handle, &presentmon, &panel, &stop);
+            });
+            running.lock().unwrap().extend([overlay, sampling]);
             Ok(())
         })
         .build(tauri::generate_context!())
         .expect("não foi possível abrir o app")
-        .run(move |_, event| {
-            // Espera a leitura parar, para o PresentMon encerrar direito.
+        .run(move |app, event| {
+            // Espera as threads: o PresentMon encerra direito e o overlay sai do jogo.
             if let RunEvent::Exit = event {
                 closing.store(true, Ordering::Relaxed);
-                if let Some(thread) = sampling.lock().unwrap().take() {
+                app.state::<Arc<Panel>>().wake();
+                for thread in threads.lock().unwrap().drain(..) {
                     let _ = thread.join();
                 }
             }

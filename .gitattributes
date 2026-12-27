@@ -5,3 +5,4 @@
 *.exe binary
 *.bin binary
 crates/pcmon-core/tests/presentmon-*.txt binary
+*.ttf binary

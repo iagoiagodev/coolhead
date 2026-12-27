@@ -1,13 +1,19 @@
-//! Coloca o painel no "jogo" de teste e confere os pixels. Antes: `cargo build -p pcmon-ingame
+//! Coloca o overlay no "jogo" de teste e confere os pixels. Antes: `cargo build -p pcmon-ingame
 //! --lib --example alvo`. Com `COOLHEAD_TELA_CHEIA=1`, testa em tela cheia exclusiva.
+//!
+//! `COOLHEAD_ESTILO` (`line`, `compact`, `text`, `full` ou `bar`) e `COOLHEAD_FUNDO` (0 a 100) mudam
+//! a aparência, `COOLHEAD_ZERAR=1` zera a média perto do fim e `COOLHEAD_SEGUNDOS` deixa o overlay
+//! mais tempo.
 
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
+use pcmon_overlay::{MemoryReadings, PanelState, PartReadings, Readings};
+
 #[test]
-#[ignore = "abre uma janela por alguns segundos"]
+#[ignore = "precisa da DLL compilada e de placa de vídeo"]
 fn panel_appears_and_leaves() {
     let exe = std::env::current_exe().unwrap();
     let debug: PathBuf = exe
@@ -17,7 +23,9 @@ fn panel_appears_and_leaves() {
         .into();
     let fullscreen = std::env::var_os("COOLHEAD_TELA_CHEIA").is_some();
     let mut game = Command::new(debug.join(r"examples\alvo.exe"));
-    game.arg("9").stdout(Stdio::piped());
+    let seconds: u32 =
+        std::env::var("COOLHEAD_SEGUNDOS").map_or(4, |text| text.parse().expect("segundos"));
+    game.arg((seconds + 5).to_string()).stdout(Stdio::piped());
     if fullscreen {
         // Sem isto, o Windows troca a exclusiva por "tela cheia otimizada". Vale só neste processo.
         game.arg("--tela-cheia")
@@ -36,10 +44,42 @@ fn panel_appears_and_leaves() {
         .expect("o jogo não abriu; em tela cheia, a janela dele precisa estar na frente");
     std::thread::sleep(Duration::from_secs(1));
     let panel = pcmon_overlay::attach(game.id(), &debug.join("coolhead_ingame.dll")).unwrap();
-    for second in 0..4 {
-        panel.set_text(&format!("FPS 60\nCPU 50 °C\nteste {second}"));
+    const GB: f64 = (1u64 << 30) as f64;
+    let part = |temperature, usage, clock, power| PartReadings {
+        temperature_c: Some(temperature),
+        temperature_max_c: Some(87.0),
+        usage_pct: Some(usage),
+        clock_mhz: Some(clock),
+        power_w: Some(power),
+    };
+    let memory = |used, total| MemoryReadings {
+        used_bytes: Some(used * GB),
+        total_bytes: Some(total * GB),
+    };
+    let mut state = PanelState {
+        readings: Readings {
+            cpu: part(71.0, 48.0, 4_600.0, 82.0),
+            gpu: part(87.0, 94.0, 2_700.0, 212.0),
+            vram: memory(9.1, 12.0),
+            memory: memory(22.7, 32.0),
+        },
+        ..Default::default()
+    };
+    if let Ok(style) = std::env::var("COOLHEAD_ESTILO") {
+        state.config.style = serde_json::from_value(style.into()).expect("estilo");
+    }
+    if let Ok(opacity) = std::env::var("COOLHEAD_FUNDO") {
+        state.config.opacity_pct = opacity.parse().expect("fundo");
+    }
+    let reset = std::env::var_os("COOLHEAD_ZERAR").is_some();
+    for second in 0..seconds {
+        // Tamanho novo refaz as letras com o jogo rodando.
+        state.config.scale_pct = if second == 0 { 200 } else { 100 };
+        state.reset = u32::from(reset && second + 2 >= seconds);
+        panel.set(&state).unwrap();
         std::thread::sleep(Duration::from_secs(1));
     }
+    assert!(panel.is_drawing(), "o painel não avisou que desenhou");
     drop(panel);
 
     assert!(game.wait().unwrap().success(), "o jogo caiu");

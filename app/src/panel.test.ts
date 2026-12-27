@@ -1,0 +1,32 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { demoPanel } from "./demo.ts";
+import { gameNotice, hotkeyNames, pressedHotkey, withMetric } from "./panel.ts";
+
+test("cada estilo guarda a sua lista", () => {
+  const { config } = demoPanel("showing");
+  const changed = withMetric(config, "vram", true);
+  assert.ok(changed.items.compact.includes("vram"));
+  assert.deepEqual(changed.items.line, config.items.line);
+  assert.ok(!withMetric(changed, "vram", false).items.compact.includes("vram"));
+});
+
+test("a situação só vale para o jogo dela", () => {
+  const game = { path: "a", name: "A", on: true, protected: false, game: true };
+  const status = { situation: "failed", game: "A", path: "a" } as const;
+  assert.equal(gameNotice(game, status).text, "Não abriu");
+  assert.equal(gameNotice({ ...game, path: "b" }, status).text, "Ligado");
+  assert.equal(gameNotice({ ...game, on: false }, status).text, "Desligado");
+  assert.equal(gameNotice({ ...game, on: false, protected: true }, status).text, "Tem anti-cheat");
+});
+
+test("lê e escreve as teclas", () => {
+  const keys = { ctrlKey: true, altKey: true, shiftKey: false };
+  assert.equal(pressedHotkey({ ...keys, keyCode: 17 }), null);
+  const hotkey = pressedHotkey({ ...keys, keyCode: 117 });
+  assert.deepEqual(hotkeyNames(hotkey!), ["Ctrl", "Alt", "F6"]);
+  assert.deepEqual(hotkeyNames({ ctrl: false, alt: false, shift: true, key: 100 }), [
+    "Shift",
+    "Num 4",
+  ]);
+});

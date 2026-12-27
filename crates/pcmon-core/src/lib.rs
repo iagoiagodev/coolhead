@@ -17,17 +17,17 @@ mod sampler;
 mod session;
 mod store;
 
-pub use apps::{AppSample, AppsReader};
+pub use apps::{AppSample, AppsReader, RunningApp};
 pub use cpu_link::serve_cpu_sensors;
 pub use hotkeys::{
     BindingStates, Bindings, Hotkey, HotkeyAction, HotkeyState, Hotkeys, default_hotkeys,
 };
 pub use info::read_system_info;
-pub use library::{AppKind, Library};
+pub use library::{AppKind, Library, same_program};
 pub use model::*;
 pub use sampler::Sampler;
 pub use session::{
     Change, Comparison, Game, PcSetup, Range, RecordingStatus, Session, SessionEnd, SessionReading,
     SessionStats, SessionSummary, Verdict, compare,
 };
-pub use store::{SessionStore, export_csv};
+pub use store::{SessionStore, export_csv, load_settings, save_settings};

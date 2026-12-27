@@ -94,6 +94,20 @@ fn read<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
     serde_json::from_reader(BufReader::new(file)).with_context(|| format!("ler {}", path.display()))
 }
 
+/// Configurações salvas. `None` se ainda não existem ou se o arquivo estragou.
+pub fn load_settings<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
+    read(path).ok()
+}
+
+pub fn save_settings(path: &Path, settings: &impl serde::Serialize) -> Result<()> {
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder)?;
+    }
+    write_whole(path, |file| {
+        Ok(serde_json::to_writer_pretty(file, settings)?)
+    })
+}
+
 /// Escreve ao lado e troca no fim: se o PC desligar no meio, o arquivo antigo continua inteiro.
 fn write_whole(path: &Path, write: impl FnOnce(&mut BufWriter<File>) -> Result<()>) -> Result<()> {
     let partial = path.with_extension("parcial");

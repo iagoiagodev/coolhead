@@ -280,6 +280,52 @@ fn owner(window: HWND) -> u32 {
     search.app.unwrap_or(frame)
 }
 
+/// Um programa aberto.
+pub struct RunningApp {
+    pub pid: u32,
+    pub path: PathBuf,
+    /// Enquanto existir, o Windows não dá este número a outro processo.
+    process: OwnedHandle,
+}
+
+impl RunningApp {
+    /// Todos os que têm janela, com o da frente primeiro.
+    pub fn with_window() -> Vec<Self> {
+        let mut windows = open_windows();
+        windows.sort_by_key(|window| !window.focused);
+        let mut pids: Vec<u32> = Vec::new();
+        for window in windows {
+            if !pids.contains(&window.pid) {
+                pids.push(window.pid);
+            }
+        }
+        pids.into_iter().filter_map(Self::open).collect()
+    }
+
+    /// O que a pessoa está usando agora.
+    pub fn foreground() -> Option<Self> {
+        // SAFETY: consulta simples; sem janela na frente, vem nulo.
+        let window = unsafe { GetForegroundWindow() };
+        if window.is_invalid() {
+            return None;
+        }
+        Self::open(owner(window))
+    }
+
+    fn open(pid: u32) -> Option<Self> {
+        let process = open(pid)?;
+        Some(Self {
+            pid,
+            path: exe_path(&process)?,
+            process,
+        })
+    }
+
+    pub fn has_exited(&self) -> bool {
+        has_exited(&self.process)
+    }
+}
+
 /// Acesso mínimo: só nome e se ainda está aberto. Não lê nada da memória do programa.
 pub fn open(pid: u32) -> Option<OwnedHandle> {
     // SAFETY: o handle devolvido é novo e só nosso.

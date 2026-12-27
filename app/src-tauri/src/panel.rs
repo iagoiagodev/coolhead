@@ -1,0 +1,802 @@
+//! O overlay no app: escolhas salvas, atalhos e a thread que põe e tira o painel dos jogos.
+//!
+//! Só entra em jogo que a pessoa ligou na lista, e só com o overlay ligado.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use pcmon_core::{
+    AppKind, AppsReader, BindingStates, Bindings, Hotkey, HotkeyAction, HotkeyState, Hotkeys,
+    RunningApp, Snapshot, default_hotkeys, load_settings, same_program, save_settings,
+};
+use pcmon_overlay::{
+    FrameStats, MemoryReadings, PanelConfig, PanelState, PanelWriter, PartReadings, Protected,
+    Readings, Unsupported, View, anti_cheat_in_game, anti_cheat_on_pc, attach, view,
+};
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter, State};
+
+const TICK: Duration = Duration::from_secs(1);
+const CHECK_ANTI_CHEAT: Duration = Duration::from_secs(5);
+const RETRY: Duration = Duration::from_secs(3);
+const TRIES: u32 = 3;
+/// Um jogo pode levar meio minuto até carregar o DirectX.
+const TRIES_DIRECTX: u32 = 10;
+/// Com o jogo na frente e sem desenhar nada até aqui, ele não desenha com o DirectX 11.
+const DRAWING_LIMIT: Duration = Duration::from_secs(15);
+/// Por quanto tempo a tela mostra "Zerado há 3 s".
+const RESET_NOTE: Duration = Duration::from_secs(8);
+/// Só os atalhos que já fazem alguma coisa.
+const ACTIONS: [HotkeyAction; 3] = [
+    HotkeyAction::TogglePanel,
+    HotkeyAction::PanelStyle,
+    HotkeyAction::ResetStats,
+];
+
+fn first_hotkeys() -> Bindings {
+    let mut hotkeys = default_hotkeys();
+    hotkeys.retain(|(action, _)| ACTIONS.contains(action));
+    hotkeys
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct SavedGame {
+    path: PathBuf,
+    name: String,
+    on: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+struct Saved {
+    on: bool,
+    config: PanelConfig,
+    games: Vec<SavedGame>,
+    hotkeys: Bindings,
+}
+
+impl Default for Saved {
+    fn default() -> Self {
+        Self {
+            on: false,
+            config: PanelConfig::default(),
+            games: Vec::new(),
+            hotkeys: first_hotkeys(),
+        }
+    }
+}
+
+impl Saved {
+    fn read(path: &Path) -> Self {
+        let mut saved: Self = load_settings(path).unwrap_or_default();
+        saved.config = saved.config.normalized();
+        saved.hotkeys.retain(|(action, _)| ACTIONS.contains(action));
+        saved
+    }
+
+    fn game(&self, path: &Path) -> Option<&SavedGame> {
+        self.games
+            .iter()
+            .find(|game| same_program(&game.path, path))
+    }
+
+    fn is_on(&self, path: &Path) -> bool {
+        self.game(path).is_some_and(|game| game.on)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Situation {
+    Off,
+    NoGames,
+    Waiting,
+    Opening,
+    Showing,
+    /// Anti-cheat no jogo.
+    Protected,
+    /// Anti-cheat ativo no PC, talvez de outro jogo.
+    PcProtected,
+    NoDirectx11,
+    Bits32,
+    Failed,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct Status {
+    situation: Situation,
+    game: Option<String>,
+    path: Option<PathBuf>,
+}
+
+struct Shared {
+    saved: Saved,
+    unsaved: bool,
+    readings: Readings,
+    reset: u32,
+    reset_at: Option<Instant>,
+    hotkeys: BindingStates,
+    status: Status,
+    retry: bool,
+}
+
+pub struct Panel {
+    file: PathBuf,
+    shared: Mutex<Shared>,
+    hotkeys: Mutex<Option<Hotkeys>>,
+    apps: Mutex<Apps>,
+    wake: Sender<()>,
+}
+
+#[derive(Default)]
+struct Apps {
+    reader: Option<AppsReader>,
+    /// Procurar nas pastas a cada atualização da lista seria desperdício.
+    protected: HashMap<PathBuf, bool>,
+}
+
+/// O que a tela mostra.
+#[derive(Clone, Serialize)]
+pub struct Info {
+    on: bool,
+    config: PanelConfig,
+    view: View,
+    status: Status,
+    /// Há quantos segundos as contas foram zeradas, enquanto for novidade.
+    reset_seconds: Option<u64>,
+    hotkeys: Vec<HotkeyInfo>,
+}
+
+#[derive(Clone, Serialize)]
+struct HotkeyInfo {
+    action: HotkeyAction,
+    hotkey: Option<Hotkey>,
+    state: Option<HotkeyState>,
+}
+
+#[derive(Serialize)]
+pub struct GameInfo {
+    path: PathBuf,
+    name: String,
+    on: bool,
+    protected: bool,
+    /// `false`: programa aberto que não parece jogo.
+    game: bool,
+}
+
+impl Panel {
+    /// Abre a thread do overlay e registra os atalhos.
+    pub fn start(
+        app: AppHandle,
+        file: PathBuf,
+        dll: PathBuf,
+        closing: Arc<AtomicBool>,
+    ) -> (Arc<Self>, JoinHandle<()>) {
+        let (wake, wakes) = channel();
+        let saved = Saved::read(&file);
+        let bindings = saved.hotkeys.clone();
+        let panel = Arc::new(Self {
+            file,
+            shared: Mutex::new(Shared {
+                saved,
+                unsaved: false,
+                readings: Readings::default(),
+                reset: 0,
+                reset_at: None,
+                hotkeys: Vec::new(),
+                status: Status {
+                    situation: Situation::Off,
+                    game: None,
+                    path: None,
+                },
+                retry: false,
+            }),
+            hotkeys: Mutex::default(),
+            apps: Mutex::default(),
+            wake,
+        });
+        let pressed = Arc::clone(&panel);
+        if let Ok(hotkeys) = Hotkeys::start(move |action| pressed.press(action)) {
+            if let Ok(states) = hotkeys.set(bindings) {
+                panel.lock().hotkeys = states;
+            }
+            *panel.hotkeys.lock().unwrap() = Some(hotkeys);
+        }
+        let shared = Arc::clone(&panel);
+        let thread = std::thread::spawn(move || run(&app, &shared, &dll, &wakes, &closing));
+        (panel, thread)
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Shared> {
+        self.shared.lock().unwrap()
+    }
+
+    /// Acorda a thread do overlay para a mudança valer na hora.
+    pub fn wake(&self) {
+        let _ = self.wake.send(());
+    }
+
+    pub fn set_readings(&self, snapshot: Option<&Snapshot>) {
+        self.lock().readings = snapshot.map(readings).unwrap_or_default();
+    }
+
+    fn change(&self, change: impl FnOnce(&mut Saved)) {
+        let mut shared = self.lock();
+        change(&mut shared.saved);
+        shared.unsaved = true;
+        drop(shared);
+        self.wake();
+    }
+
+    fn press(&self, action: HotkeyAction) {
+        match action {
+            HotkeyAction::TogglePanel => self.change(|saved| saved.on = !saved.on),
+            HotkeyAction::PanelStyle => {
+                self.change(|saved| saved.config.style = saved.config.style.next());
+            }
+            HotkeyAction::ResetStats => self.reset(),
+            _ => {}
+        }
+    }
+
+    fn reset(&self) {
+        let mut shared = self.lock();
+        shared.reset = shared.reset.wrapping_add(1);
+        shared.reset_at = Some(Instant::now());
+        drop(shared);
+        self.wake();
+    }
+
+    fn info(&self) -> Info {
+        let shared = self.lock();
+        let config = shared.saved.config.clone();
+        Info {
+            on: shared.saved.on,
+            // Os números do FPS só existem dentro do jogo: aqui ficam sem leitura.
+            view: view(&config, &shared.readings, &FrameStats::default(), None),
+            config,
+            status: shared.status.clone(),
+            reset_seconds: shared
+                .reset_at
+                .map(|at| at.elapsed())
+                .filter(|time| *time < RESET_NOTE)
+                .map(|time| time.as_secs()),
+            hotkeys: ACTIONS
+                .into_iter()
+                .map(|action| HotkeyInfo {
+                    action,
+                    hotkey: find(&shared.saved.hotkeys, action),
+                    state: find(&shared.hotkeys, action),
+                })
+                .collect(),
+        }
+    }
+
+    fn save(&self) {
+        let mut shared = self.lock();
+        if !shared.unsaved {
+            return;
+        }
+        shared.unsaved = false;
+        let saved = shared.saved.clone();
+        drop(shared);
+        // Sem disco, a escolha vale até fechar e tenta gravar de novo na próxima mudança.
+        let _ = save_settings(&self.file, &saved);
+    }
+
+    /// Registra os atalhos no Windows. Lista vazia solta as teclas.
+    fn register(&self, bindings: Bindings) -> Result<BindingStates, String> {
+        let hotkeys = self.hotkeys.lock().unwrap();
+        let hotkeys = hotkeys.as_ref().ok_or("os atalhos não abriram")?;
+        hotkeys.set(bindings).map_err(|e| e.to_string())
+    }
+
+    fn use_hotkeys(&self, bindings: Bindings) -> Result<(), String> {
+        let states = self.register(bindings.clone())?;
+        self.lock().hotkeys = states;
+        self.change(|saved| saved.hotkeys = bindings);
+        Ok(())
+    }
+}
+
+fn find<T: Copy>(list: &[(HotkeyAction, T)], action: HotkeyAction) -> Option<T> {
+    list.iter()
+        .find(|(other, _)| *other == action)
+        .map(|(_, value)| *value)
+}
+
+fn readings(snapshot: &Snapshot) -> Readings {
+    // A mesma placa que a tela inicial mostra.
+    let gpu = snapshot
+        .gpus
+        .iter()
+        .find(|gpu| gpu.temperature_c.is_some())
+        .or(snapshot.gpus.first());
+    let cpu = &snapshot.cpu;
+    let memory = &snapshot.memory;
+    Readings {
+        cpu: PartReadings {
+            temperature_c: cpu.temperature_c,
+            temperature_max_c: cpu.temperature_max_c,
+            usage_pct: cpu.usage_pct,
+            clock_mhz: cpu.clock_mhz,
+            power_w: cpu.power_w,
+        },
+        gpu: gpu.map_or_else(PartReadings::default, |gpu| PartReadings {
+            temperature_c: gpu.temperature_c,
+            temperature_max_c: gpu.temperature_max_c,
+            usage_pct: gpu.usage_pct,
+            clock_mhz: gpu.core_clock_mhz,
+            power_w: gpu.power_w,
+        }),
+        vram: gpu.map_or_else(MemoryReadings::default, |gpu| MemoryReadings {
+            used_bytes: gpu.vram_used_bytes.map(|bytes| bytes as f64),
+            total_bytes: gpu.vram_total_bytes.map(|bytes| bytes as f64),
+        }),
+        memory: MemoryReadings {
+            used_bytes: Some(memory.used_bytes as f64),
+            total_bytes: Some(memory.total_bytes as f64),
+        },
+    }
+}
+
+/// Painel que está num jogo.
+struct Attached {
+    app: RunningApp,
+    writer: PanelWriter,
+    drew: bool,
+    /// Tempo com o jogo na frente sem desenhar nada.
+    waited: Duration,
+    checked: Instant,
+}
+
+/// Jogo aberto em que o painel não entrou.
+struct Tried {
+    app: RunningApp,
+    count: u32,
+    next: Instant,
+    /// Com um motivo, não tenta de novo enquanto este jogo estiver aberto.
+    problem: Option<Situation>,
+}
+
+#[derive(Default)]
+struct Worker {
+    attached: Option<Attached>,
+    tried: Vec<Tried>,
+}
+
+fn run(app: &AppHandle, panel: &Panel, dll: &Path, wakes: &Receiver<()>, closing: &AtomicBool) {
+    let mut worker = Worker::default();
+    let mut last = Instant::now();
+    loop {
+        let quiet = wakes.recv_timeout(TICK) == Err(RecvTimeoutError::Timeout);
+        // Arrastar um controle manda várias mudanças seguidas: basta a última.
+        while wakes.try_recv().is_ok() {}
+        if closing.load(Ordering::Relaxed) {
+            break;
+        }
+        if quiet {
+            panel.save();
+        }
+        worker.step(panel, dll, last.elapsed());
+        last = Instant::now();
+        let _ = app.emit("panel", panel.info());
+    }
+    panel.save();
+}
+
+impl Worker {
+    fn step(&mut self, panel: &Panel, dll: &Path, elapsed: Duration) {
+        let mut shared = panel.lock();
+        let saved = shared.saved.clone();
+        let retry = std::mem::take(&mut shared.retry);
+        drop(shared);
+
+        if retry {
+            self.tried.clear();
+        }
+        self.tried
+            .retain(|tried| !tried.app.has_exited() && saved.is_on(&tried.app.path));
+        self.check(&saved, elapsed);
+        if saved.on && self.attached.is_none() {
+            self.enter(&saved, dll);
+        }
+
+        let mut shared = panel.lock();
+        shared.status = self.status(&saved);
+        if let Some(attached) = &self.attached {
+            // O texto cabe sempre: o tamanho máximo tem teste em `pcmon-overlay`.
+            let _ = attached.writer.set(&PanelState {
+                config: shared.saved.config.clone(),
+                readings: shared.readings.clone(),
+                visible: shared.saved.on,
+                reset: shared.reset,
+            });
+        }
+    }
+
+    /// Tira o painel quando ele não pode ou não precisa mais ficar.
+    fn check(&mut self, saved: &Saved, elapsed: Duration) {
+        let Some(attached) = &mut self.attached else {
+            return;
+        };
+        if attached.app.has_exited() || !saved.is_on(&attached.app.path) {
+            self.attached = None;
+            return;
+        }
+        let mut problem = None;
+        if attached.checked.elapsed() >= CHECK_ANTI_CHEAT {
+            attached.checked = Instant::now();
+            // Sem conseguir conferir, também sai.
+            problem = match anti_cheat_on_pc() {
+                Ok(None) => None,
+                Ok(Some(_)) => Some(Situation::PcProtected),
+                Err(_) => Some(Situation::Failed),
+            };
+        }
+        let drawing = attached.writer.is_drawing();
+        if drawing {
+            attached.drew = true;
+        } else if attached.drew {
+            // Saiu sozinho, como depois de o PC dormir. Entra de novo na próxima volta.
+            if problem.is_none() {
+                self.attached = None;
+                return;
+            }
+        } else {
+            let in_front = RunningApp::foreground().is_some_and(|app| app.pid == attached.app.pid);
+            if in_front {
+                attached.waited += elapsed.min(TICK * 2);
+            }
+            if attached.waited >= DRAWING_LIMIT {
+                problem = problem.or(Some(Situation::NoDirectx11));
+            }
+        }
+        if problem.is_some()
+            && let Some(attached) = self.attached.take()
+        {
+            self.tried.push(Tried {
+                app: attached.app,
+                count: 0,
+                next: Instant::now(),
+                problem,
+            });
+        }
+    }
+
+    fn enter(&mut self, saved: &Saved, dll: &Path) {
+        if !saved.games.iter().any(|game| game.on) {
+            return;
+        }
+        for app in RunningApp::with_window() {
+            if !saved.is_on(&app.path) {
+                continue;
+            }
+            let known = self.tried.iter().position(|tried| tried.app.pid == app.pid);
+            if known.is_some_and(|index| {
+                let tried = &self.tried[index];
+                tried.problem.is_some() || tried.next > Instant::now()
+            }) {
+                continue;
+            }
+            match attach(app.pid, dll) {
+                Ok(writer) => {
+                    if let Some(index) = known {
+                        self.tried.remove(index);
+                    }
+                    self.attached = Some(Attached {
+                        app,
+                        writer,
+                        drew: false,
+                        waited: Duration::ZERO,
+                        checked: Instant::now(),
+                    });
+                    return;
+                }
+                Err(error) => {
+                    let index = known.unwrap_or_else(|| {
+                        self.tried.push(Tried {
+                            app,
+                            count: 0,
+                            next: Instant::now(),
+                            problem: None,
+                        });
+                        self.tried.len() - 1
+                    });
+                    let tried = &mut self.tried[index];
+                    tried.count += 1;
+                    tried.next = Instant::now() + RETRY;
+                    tried.problem = final_problem(&error, tried.count);
+                }
+            }
+        }
+    }
+
+    fn status(&self, saved: &Saved) -> Status {
+        let named = |situation, app: &RunningApp| Status {
+            situation,
+            game: saved.game(&app.path).map(|game| game.name.clone()),
+            path: Some(app.path.clone()),
+        };
+        let plain = |situation| Status {
+            situation,
+            game: None,
+            path: None,
+        };
+        if !saved.on {
+            return match &self.attached {
+                // Escondido, ele continua contando no jogo.
+                Some(attached) => named(Situation::Off, &attached.app),
+                None => plain(Situation::Off),
+            };
+        }
+        if let Some(attached) = &self.attached {
+            let situation = if attached.drew {
+                Situation::Showing
+            } else {
+                Situation::Opening
+            };
+            return named(situation, &attached.app);
+        }
+        if let Some(tried) = self.tried.last() {
+            return named(tried.problem.unwrap_or(Situation::Opening), &tried.app);
+        }
+        plain(if saved.games.iter().any(|game| game.on) {
+            Situation::Waiting
+        } else {
+            Situation::NoGames
+        })
+    }
+}
+
+/// `None` enquanto ainda vale tentar.
+fn final_problem(error: &anyhow::Error, count: u32) -> Option<Situation> {
+    if let Some(protected) = error.downcast_ref::<Protected>() {
+        return Some(if protected.in_game {
+            Situation::Protected
+        } else {
+            Situation::PcProtected
+        });
+    }
+    match error.downcast_ref::<Unsupported>() {
+        Some(Unsupported::Bits32) => Some(Situation::Bits32),
+        Some(Unsupported::NoDirectX11) => {
+            (count >= TRIES_DIRECTX).then_some(Situation::NoDirectx11)
+        }
+        None => (count >= TRIES).then_some(Situation::Failed),
+    }
+}
+
+type Shown<'a> = State<'a, Arc<Panel>>;
+
+#[tauri::command]
+pub fn panel_info(panel: Shown<'_>) -> Info {
+    panel.info()
+}
+
+#[tauri::command]
+pub fn set_panel_on(panel: Shown<'_>, on: bool) {
+    panel.change(|saved| saved.on = on);
+}
+
+#[tauri::command]
+pub fn set_panel(panel: Shown<'_>, config: PanelConfig) {
+    panel.change(|saved| {
+        let fahrenheit = saved.config.fahrenheit;
+        saved.config = PanelConfig {
+            fahrenheit,
+            ..config.normalized()
+        };
+    });
+}
+
+#[tauri::command]
+pub fn reset_panel_config(panel: Shown<'_>) {
+    panel.change(|saved| {
+        saved.config = PanelConfig {
+            fahrenheit: saved.config.fahrenheit,
+            style: saved.config.style,
+            items: saved.config.items.clone(),
+            ..Default::default()
+        };
+    });
+}
+
+/// A unidade é a mesma do resto do app.
+#[tauri::command]
+pub fn set_panel_fahrenheit(panel: Shown<'_>, fahrenheit: bool) {
+    if panel.lock().saved.config.fahrenheit != fahrenheit {
+        panel.change(|saved| saved.config.fahrenheit = fahrenheit);
+    }
+}
+
+#[tauri::command]
+pub fn reset_panel_stats(panel: Shown<'_>) {
+    panel.reset();
+}
+
+#[tauri::command]
+pub fn retry_panel(panel: Shown<'_>) {
+    panel.lock().retry = true;
+    panel.wake();
+}
+
+/// Ligar um jogo também liga o overlay: é o que a pessoa acabou de pedir.
+#[tauri::command]
+pub fn set_panel_game(panel: Shown<'_>, path: PathBuf, name: String, on: bool) {
+    panel.change(|saved| {
+        saved.on |= on;
+        match saved
+            .games
+            .iter_mut()
+            .find(|game| same_program(&game.path, &path))
+        {
+            Some(game) => game.on = on,
+            None => saved.games.push(SavedGame { path, name, on }),
+        }
+    });
+}
+
+/// Jogos já escolhidos e programas abertos agora.
+#[tauri::command]
+pub async fn panel_games(panel: Shown<'_>) -> Result<Vec<GameInfo>, String> {
+    let panel = Arc::clone(&panel);
+    tauri::async_runtime::spawn_blocking(move || games(&panel))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+fn games(panel: &Panel) -> anyhow::Result<Vec<GameInfo>> {
+    let saved = panel.lock().saved.clone();
+    let mut apps = panel.apps.lock().unwrap();
+    let Apps { reader, protected } = &mut *apps;
+    let reader = match reader {
+        Some(reader) => reader,
+        None => reader.insert(AppsReader::new()?),
+    };
+    let own = std::env::current_exe()?;
+    let mut games: Vec<GameInfo> = saved
+        .games
+        .into_iter()
+        .map(|game| GameInfo {
+            path: game.path,
+            name: game.name,
+            on: game.on,
+            protected: false,
+            game: true,
+        })
+        .collect();
+    for app in reader.sample(false)? {
+        let Some(path) = app.path else { continue };
+        if same_program(&path, &own) || games.iter().any(|game| same_program(&game.path, &path)) {
+            continue;
+        }
+        games.push(GameInfo {
+            path,
+            name: app.name,
+            on: false,
+            protected: false,
+            game: app.kind != AppKind::App,
+        });
+    }
+    for game in &mut games {
+        game.protected = *protected
+            .entry(game.path.clone())
+            .or_insert_with(|| anti_cheat_in_game(&game.path).is_some());
+    }
+    Ok(games)
+}
+
+/// Solta as teclas enquanto a pessoa escolhe outras; `false` volta ao que estava.
+#[tauri::command]
+pub fn capture_hotkeys(panel: Shown<'_>, on: bool) -> Result<(), String> {
+    let bindings = if on {
+        Vec::new()
+    } else {
+        panel.lock().saved.hotkeys.clone()
+    };
+    let states = panel.register(bindings)?;
+    if !on {
+        panel.lock().hotkeys = states;
+        panel.wake();
+    }
+    Ok(())
+}
+
+/// Só guarda se o Windows aceitar. `replace` tira a tecla da outra ação do Coolhead.
+#[tauri::command]
+pub fn set_hotkey(
+    panel: Shown<'_>,
+    action: HotkeyAction,
+    hotkey: Hotkey,
+    replace: bool,
+) -> Result<HotkeyState, String> {
+    let old = panel.lock().saved.hotkeys.clone();
+    let mut bindings = old.clone();
+    bindings.retain(|(other, keys)| *other != action && !(replace && *keys == hotkey));
+    // No fim da lista, a tecla repetida é acusada nesta ação, não na que já existia.
+    bindings.push((action, hotkey));
+    let states = panel.register(bindings.clone())?;
+    let state = find(&states, action).ok_or("o atalho sumiu")?;
+    if state == HotkeyState::Active {
+        panel.lock().hotkeys = states;
+        panel.change(|saved| saved.hotkeys = bindings);
+    } else {
+        panel.register(old)?;
+    }
+    Ok(state)
+}
+
+#[tauri::command]
+pub fn reset_hotkeys(panel: Shown<'_>) -> Result<(), String> {
+    panel.use_hotkeys(first_hotkeys())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn starts_off_with_only_the_working_hotkeys() {
+        let saved = Saved::read(Path::new(r"X:\nada\overlay.json"));
+        assert!(!saved.on && saved.games.is_empty());
+        assert_eq!(saved.hotkeys.len(), ACTIONS.len());
+    }
+
+    #[test]
+    fn choices_survive_closing_the_app() {
+        let folder = std::env::temp_dir().join(format!("coolhead-painel-{}", std::process::id()));
+        let file = folder.join("overlay.json");
+        let mut saved = Saved {
+            on: true,
+            ..Default::default()
+        };
+        saved.config.opacity_pct = 40;
+        saved.games.push(SavedGame {
+            path: r"C:\Jogos\Um\Jogo.exe".into(),
+            name: "Jogo".into(),
+            on: true,
+        });
+        save_settings(&file, &saved).unwrap();
+        let read = Saved::read(&file);
+        std::fs::remove_dir_all(folder).unwrap();
+        assert_eq!(read.config, saved.config);
+        assert_eq!(read.hotkeys, saved.hotkeys);
+        assert!(read.on && read.is_on(Path::new(r"c:\jogos\um\jogo.exe")));
+        assert!(!read.is_on(Path::new(r"C:\Jogos\Outro\Jogo.exe")));
+    }
+
+    #[test]
+    fn only_final_reasons_stop_the_retries() {
+        let protected = |in_game| {
+            Protected {
+                found: "x".into(),
+                in_game,
+            }
+            .into()
+        };
+        assert_eq!(
+            final_problem(&protected(true), 1),
+            Some(Situation::Protected)
+        );
+        assert_eq!(
+            final_problem(&protected(false), 1),
+            Some(Situation::PcProtected)
+        );
+        let directx = Unsupported::NoDirectX11.into();
+        assert_eq!(final_problem(&directx, 1), None);
+        assert_eq!(
+            final_problem(&directx, TRIES_DIRECTX),
+            Some(Situation::NoDirectx11)
+        );
+        let other = anyhow::anyhow!("x");
+        assert_eq!(final_problem(&other, 1), None);
+        assert_eq!(final_problem(&other, TRIES), Some(Situation::Failed));
+    }
+}
