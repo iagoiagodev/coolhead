@@ -1,6 +1,6 @@
 //! "Jogo" de teste: uma cor só na tela, e conta os pixels que alguém desenhou por cima.
 //!
-//! `alvo SEGUNDOS [--tela-cheia]`
+//! `alvo SEGUNDOS [--tela-cheia]`. Com `COOLHEAD_PRINT=arquivo.bmp`, salva a tela com o painel.
 
 use std::time::{Duration, Instant};
 
@@ -34,7 +34,11 @@ fn main() -> Result<()> {
             ..Default::default()
         });
         let window = CreateWindowExW(
-            WS_EX_NOACTIVATE,
+            if fullscreen {
+                WS_EX_TOPMOST
+            } else {
+                WS_EX_NOACTIVATE
+            },
             w!("CoolheadAlvo"),
             w!("Coolhead: teste do painel"),
             WS_OVERLAPPEDWINDOW,
@@ -89,17 +93,23 @@ fn main() -> Result<()> {
         )?;
         let (chain, device, context) = (chain.unwrap(), device.unwrap(), context.unwrap());
         if fullscreen {
-            chain.SetFullscreenState(true, None)?;
+            // O Windows só aceita com a janela na frente: espera até 20 s por isso.
+            let _ = SetForegroundWindow(window);
+            let start = Instant::now();
+            while let Err(error) = chain.SetFullscreenState(true, None) {
+                if start.elapsed() > Duration::from_secs(20) {
+                    return Err(error);
+                }
+                pump();
+                std::thread::sleep(Duration::from_millis(100));
+            }
             chain.ResizeBuffers(0, 0, 0, DXGI_FORMAT_UNKNOWN, DXGI_SWAP_CHAIN_FLAG(0))?;
         }
 
         let start = Instant::now();
         let mut next = Duration::ZERO;
         while start.elapsed() < Duration::from_secs(seconds) {
-            let mut message = MSG::default();
-            while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
-                DispatchMessageW(&message);
-            }
+            pump();
             let buffer: ID3D11Texture2D = chain.GetBuffer(0)?;
             let mut view = None;
             device.CreateRenderTargetView(&buffer, None, Some(&mut view))?;
@@ -121,6 +131,16 @@ fn main() -> Result<()> {
     Ok(())
 }
 
+fn pump() {
+    let mut message = MSG::default();
+    // SAFETY: `message` vive durante as chamadas.
+    unsafe {
+        while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
+            DispatchMessageW(&message);
+        }
+    }
+}
+
 unsafe fn changed_pixels(
     device: &ID3D11Device,
     context: &ID3D11DeviceContext,
@@ -140,6 +160,7 @@ unsafe fn changed_pixels(
         let mut data = D3D11_MAPPED_SUBRESOURCE::default();
         context.Map(&copy, 0, D3D11_MAP_READ, 0, Some(&mut data))?;
         let mut changed = 0;
+        let mut image = Vec::new();
         for y in 0..desc.Height as usize {
             let row = data.pData.cast::<u8>().add(y * data.RowPitch as usize);
             let row = std::slice::from_raw_parts(row, desc.Width as usize * 4);
@@ -149,8 +170,32 @@ unsafe fn changed_pixels(
                 .iter()
                 .filter(|p| p[..3] != [0, 0, 255])
                 .count();
+            image.extend(
+                row.as_chunks::<4>()
+                    .0
+                    .iter()
+                    .flat_map(|p| [p[2], p[1], p[0], 255]),
+            );
         }
         context.Unmap(&copy, 0);
+        if changed > 500
+            && let Some(file) = std::env::var_os("COOLHEAD_PRINT")
+        {
+            std::fs::write(file, bitmap(desc.Width, desc.Height, &image)).expect("salvar o print");
+        }
         Ok(changed)
     }
+}
+
+/// BMP de 32 bits, com a primeira linha em cima.
+fn bitmap(width: u32, height: u32, pixels: &[u8]) -> Vec<u8> {
+    let mut file = b"BM".to_vec();
+    let height = -(height as i32);
+    for value in [54 + pixels.len() as u32, 0, 54, 40, width, height as u32] {
+        file.extend(value.to_le_bytes());
+    }
+    file.extend([1, 0, 32, 0]);
+    file.extend([0; 24]);
+    file.extend(pixels);
+    file
 }

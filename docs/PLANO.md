@@ -146,9 +146,10 @@ de banimento em jogo on-line.
 
 Estado do painel dentro do jogo:
 
-- Compila, e a troca de texto e a lista de bloqueio têm teste. O desenho dentro de um programa ainda
-  NÃO foi testado: o teste (`crates/pcmon-ingame/tests/painel.rs`) recusou porque havia anti-cheat
-  ativo no PC.
+- Testado num programa próprio de DirectX 11 (`crates/pcmon-ingame/tests/painel.rs`), em janela e em
+  tela cheia exclusiva (1920x1080): o painel aparece, troca o texto e sai sem derrubar o programa.
+  Ainda NÃO foi testado num jogo de verdade.
+- Em 1920x1080 o texto fica pequeno: falta ajustar o tamanho à resolução.
 - Só DirectX 11 de 64 bits. Faltam DirectX 9, OpenGL e 32 bits. A base não tem Vulkan nem DirectX 10.
 - Ainda não está ligado ao aplicativo. Ao ligar: desligado por padrão, ativado por jogo, com aviso
   claro do risco de banimento.

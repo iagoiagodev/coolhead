@@ -18,6 +18,8 @@ const SERVICES: &[&str] = &[
     "EasyAntiCheat_EOS",
     "FACEIT",
     "FACEITService",
+    "xhunter1",
+    "xhunter2",
 ];
 
 /// Trechos de nomes de arquivos, pastas, módulos e processos de anti-cheats.

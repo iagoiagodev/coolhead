@@ -23,10 +23,16 @@ fn panel_appears_and_leaves() {
     }
     let mut game = game.spawn().unwrap();
     let output = BufReader::new(game.stdout.take().unwrap());
-    let lines =
-        std::thread::spawn(move || output.lines().map_while(Result::ok).collect::<Vec<_>>());
+    let (started, start) = std::sync::mpsc::channel();
+    let lines = std::thread::spawn(move || {
+        let lines = output.lines().map_while(Result::ok);
+        lines.inspect(|_| _ = started.send(())).collect::<Vec<_>>()
+    });
 
-    std::thread::sleep(Duration::from_millis(1_500));
+    start
+        .recv_timeout(Duration::from_secs(25))
+        .expect("o jogo não abriu; em tela cheia, a janela dele precisa estar na frente");
+    std::thread::sleep(Duration::from_secs(1));
     let panel = pcmon_overlay::attach(game.id(), &debug.join("coolhead_ingame.dll")).unwrap();
     for second in 0..4 {
         panel.set_text(&format!("FPS 60\nCPU 50 °C\nteste {second}"));
