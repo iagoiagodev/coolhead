@@ -68,11 +68,62 @@ WinRing0 e parecidos estão fora do projeto.
 - A temperatura da CPU ainda não muda o estado: falta comparar com o HWMonitor.
 - A curva da última hora fica só na memória e recomeça quando o app abre.
 
+## Jogos: detecção, atalhos, sessões e sobreposição
+
+Pedido em 27/12/2026. Nada desta seção está implementado.
+
+### Detecção de apps e perfis
+
+- Lista de apps e janelas abertos, com consumo por app: CPU, RAM, disco e GPU. Consumo em watts por
+  app não tem medição direta, então não entra. Rede por app: a investigar.
+- Jogo detectado por lista de programas conhecidos (bibliotecas das lojas instaladas) mais sinais ao
+  vivo: janela em primeiro plano, quadros no PresentMon e uso de GPU. Nenhum sinal sozinho decide.
+- O usuário pode adicionar um `.exe` na mão, e também dizer "isto não é jogo".
+- Perfil por jogo: sobreposição, layout e gravação automática. Identificado pelo caminho do `.exe`.
+- Só informações que o Windows dá sobre o processo. Nunca ler a memória do jogo nem injetar código.
+
+### Atalhos
+
+- Ações: mostrar/esconder a sobreposição, iniciar/parar a gravação, trocar o layout, marcar um
+  momento, tirar print dos números. Todas podem ser trocadas ou desligadas.
+- `RegisterHotKey` do Windows, com `MOD_NOREPEAT`. Não usar gancho de teclado.
+- Conflito: entre as nossas ações, checado na tela; com outro programa, o Windows recusa o registro.
+  Ele não diz qual programa é. Teclas usadas dentro do jogo não dá para detectar.
+- Recusar F12 e combinações com a tecla Windows, que são reservadas.
+- Testar com jogo em tela cheia e com jogo aberto como administrador.
+
+### Gravação de sessão
+
+- Início e fim por atalho ou por tempo fixo. Também para se o jogo fechar, e salva o que já tem.
+- Guarda o tempo de cada quadro e, uma vez por segundo, uso, temperatura e clock de CPU e GPU.
+  Sensor sem leitura fica vazio na sessão, nunca zero.
+- Resultado: FPS médio (quadros ÷ tempo), 1% e 0,1% mais lentos, gráfico de tempo de quadro e marcas.
+- 1% e 0,1% usam a mesma conta da tela ao vivo (média dos quadros mais demorados), só que na sessão
+  inteira. O 0,1% precisa de pelo menos 1000 quadros; abaixo disso, mostra "sessão curta demais".
+- Salva por jogo, no PC do usuário, com data, configuração do PC e uma anotação livre.
+- Comparação de duas sessões do mesmo jogo, com a diferença em cada número. Avisar quando a duração
+  for muito diferente ou o PC tiver mudado.
+- O FPS precisa de administrador, como hoje.
+
+### Sobreposição
+
+- Janela nossa, transparente, sempre por cima e que deixa o clique passar. Sem injeção no jogo.
+- Funciona com jogo em janela ou janela sem borda. Em tela cheia exclusiva ela pode não aparecer:
+  isso exigiria interceptar o desenho do jogo, o que traz risco com anti-cheat. Nesse caso, avisar e
+  sugerir janela sem borda. Os atalhos e a gravação não dependem dela.
+- Muitos jogos em "tela cheia" rodam sem borda por baixo (otimização do Windows). Testar jogo a jogo.
+- Sem injeção o risco com anti-cheat é menor, não zero. Não prometer compatibilidade.
+- Medir o custo em FPS com a sobreposição ligada e desligada.
+
 ## Etapas
 
 1. Núcleo, terminal e janela provisória (feito).
-2. FPS com PresentMon e temperatura da CPU (lendo a CPU; falta teste de FPS com jogo), histórico e gravação de logs.
+2. FPS com PresentMon e temperatura da CPU (lendo a CPU; falta teste de FPS com jogo).
 3. Telas do app: Início Simples e Avançado e temas (feito). Meu PC e Ajustes são provisórias; Testes e Histórico ainda não existem. Falta o desenho final dessas quatro.
-4. Benchmarks de CPU, memória, disco e GPU, com resultado salvo. Sempre com aviso antes.
-5. Sobreposição em jogo.
-6. Instalador.
+4. Detecção de apps e jogos, consumo por app e perfis.
+5. Atalhos e gravação de sessão, com histórico salvo, logs e comparação.
+6. Sobreposição em jogo.
+7. Benchmarks de CPU, memória, disco e GPU, com resultado salvo. Sempre com aviso antes.
+8. Instalador.
+
+As telas das etapas 4 a 7 dependem do desenho do app e de aprovação. O núcleo de cada uma pode ser feito antes.
