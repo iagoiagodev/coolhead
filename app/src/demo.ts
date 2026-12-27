@@ -76,7 +76,7 @@ export function demoHour(state: string): Snapshot[] {
 }
 
 /** `?overlay=` com uma situação de `panel.ts`. */
-export function demoPanel(situation: Situation): PanelInfo {
+export function demoPanel(situation: Situation, fahrenheit = false): PanelInfo {
   const base: Metric[] = ["fps", "average", "low_1", "low_01", "cpu_temperature", "gpu_temperature"];
   const all: Metric[] = [
     ...base,
@@ -92,7 +92,7 @@ export function demoPanel(situation: Situation): PanelInfo {
     opacity_pct: 86,
     accent: "#ff7f5c",
     items: { line: base, compact: base, text: base, full: all, bar: all },
-    fahrenheit: false,
+    fahrenheit,
   };
   const quiet = ["off", "no_games", "waiting"].includes(situation);
   const key = (number: number) => ({ ctrl: true, alt: true, shift: false, key: number });
@@ -128,6 +128,7 @@ export function demoView(config: PanelConfig): PanelView {
   return {
     style: config.style,
     outline: config.style === "text" || config.opacity_pct < 80,
+    fahrenheit: config.fahrenheit,
     fps: has("fps") ? "—" : null,
     frame_time: has("frame_time") ? "—" : null,
     averages: (
@@ -140,8 +141,8 @@ export function demoView(config: PanelConfig): PanelView {
       .filter(([metric]) => has(metric))
       .map(([, label]) => ({ label, value: "—" })),
     parts: [
-      part("cpu", ["63°", "48%", "4,6 GHz", "82 W"], false),
-      part("gpu", ["87°", "94%", "2,7 GHz", "212 W"], has("gpu_temperature")),
+      part("cpu", [config.fahrenheit ? "145°F" : "63°", "48%", "4,6 GHz", "82 W"], false),
+      part("gpu", [config.fahrenheit ? "188°F" : "87°", "94%", "2,7 GHz", "212 W"], has("gpu_temperature")),
     ].filter((item) => item.temperature ?? item.usage ?? item.clock ?? item.power),
     memories: [
       { on: has("vram"), label: "VRAM", used: 9.1, total: 12 },

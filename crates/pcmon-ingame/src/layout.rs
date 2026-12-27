@@ -66,6 +66,10 @@ pub const WARNING_WIDTH: f32 = 13.0;
 const WARNING_GAP: f32 = 5.0;
 /// Temperatura, uso, clock e watts, com letras de 16.
 const COLUMNS: [f32; 4] = [52.0, 52.0, 76.0, 60.0];
+/// Em °F a temperatura é mais larga, e o uso fica mais longe dela.
+const COLUMNS_FAHRENHEIT: [f32; 4] = [64.0, 60.0, 76.0, 60.0];
+/// Espaço sempre guardado na Linha e na Barra: elas não mudam de largura entre 9 e 999 FPS.
+const THREE_DIGITS: &str = "000";
 
 /// Altura da Figtree acima e abaixo da base, em relação ao tamanho.
 pub const ASCENT: f32 = 0.95;
@@ -204,7 +208,8 @@ impl Page<'_> {
         self.text(x, base, look, reading.text)
     }
 
-    fn fps(&mut self, x: f32, base: f32, sizes: [u8; 2], value: &str) -> f32 {
+    /// `reserved` é o texto que sempre cabe no espaço do número.
+    fn fps(&mut self, x: f32, base: f32, sizes: [u8; 2], value: &str, reserved: &str) -> f32 {
         let [number, word] = sizes;
         let weight = if number > 30 {
             Weight::Medium
@@ -213,7 +218,8 @@ impl Page<'_> {
         };
         let mut look = self.look(number, weight, Ink::Text);
         look.spacing = f32::from(number) * if self.out.outline { 0.02 } else { -0.03 };
-        let x = self.text(x, base, look, value) + 6.0;
+        let free = self.width(look, reserved) - self.width(look, value);
+        let x = self.text(x + free.max(0.0), base, look, value) + 6.0;
         let word = self.look(word, Weight::SemiBold, Ink::Accent);
         self.text(x, base, word, "FPS")
     }
@@ -241,7 +247,7 @@ impl Page<'_> {
         let (label, value) = (self.label(14), self.value(16));
         let mut x = PADDING;
         if let Some(fps) = &view.fps {
-            x = self.fps(x, centered(&[21, 14]), [21, 14], fps) + GAP;
+            x = self.fps(x, centered(&[21, 14]), [21, 14], fps, THREE_DIGITS) + GAP;
         }
         if let Some(time) = &view.frame_time {
             let look = self.look(16, Weight::Medium, Ink::Text);
@@ -257,7 +263,9 @@ impl Page<'_> {
         }
         for average in &view.averages {
             x = self.text(x, base, label, average.label) + 6.0;
-            let width = self.width(value, &average.value).max(28.0);
+            let width = self
+                .width(value, &average.value)
+                .max(self.width(value, THREE_DIGITS));
             self.text_right(x + width, base, value, &average.value);
             x += width + GAP;
         }
@@ -295,7 +303,13 @@ impl Page<'_> {
         let mut x = PADDING;
         if let Some(fps) = &view.fps {
             let (height, base) = line(&[32, 14]);
-            x = self.fps(x, (HEIGHT - height) / 2.0 + base, [32, 14], fps) + GAP;
+            x = self.fps(
+                x,
+                (HEIGHT - height) / 2.0 + base,
+                [32, 14],
+                fps,
+                THREE_DIGITS,
+            ) + GAP;
         }
         if view.frame_time.is_some() {
             self.out.chart = Some(Rect {
@@ -382,7 +396,12 @@ impl Page<'_> {
             (self.label(15), self.value(16))
         };
         let zoom = f32::from(value.face.size) / 16.0;
-        let columns = COLUMNS.map(|width| width * zoom);
+        let columns = if view.fahrenheit {
+            COLUMNS_FAHRENHEIT
+        } else {
+            COLUMNS
+        };
+        let columns = columns.map(|width| width * zoom);
 
         // Duas temperaturas cabem lado a lado; mais que isso, uma linha por peça.
         let side_by_side = view.style == PanelStyle::Compact
@@ -422,7 +441,7 @@ impl Page<'_> {
                 line(&[16])
             };
             if let Some(fps) = &view.fps {
-                self.fps(left, y + base, sizes, fps);
+                self.fps(left, y + base, sizes, fps, "");
             }
             if let Some(time) = &view.frame_time {
                 let look = self.look(16, Weight::Medium, Ink::Text);
@@ -599,7 +618,45 @@ mod tests {
         ];
         assert_eq!(size(PanelStyle::Compact, Some(&base))[0], 212.0);
         assert_eq!(size(PanelStyle::Full, Some(&Metric::ALL))[0], 316.0);
+        let fahrenheit = PanelConfig {
+            style: PanelStyle::Full,
+            fahrenheit: true,
+            ..Default::default()
+        };
+        let stats = FrameStats::default();
+        let view = view(&fahrenheit, &Readings::default(), &stats, None);
+        assert_eq!(layout(&view, &|_, _| 0.0).width, 336.0);
         assert_eq!(size(PanelStyle::Line, Some(&base))[1], 40.0);
         assert_eq!(size(PanelStyle::Bar, Some(&Metric::ALL))[1], 60.0);
+    }
+
+    #[test]
+    fn line_and_bar_keep_their_width() {
+        for style in [PanelStyle::Line, PanelStyle::Bar] {
+            for opacity_pct in [86, 40] {
+                let config = PanelConfig {
+                    style,
+                    opacity_pct,
+                    ..Default::default()
+                };
+                let stats = FrameStats::default();
+                let mut view = view(&config, &Readings::default(), &stats, None);
+                let mut width = |number: &str| {
+                    view.fps = Some(number.into());
+                    for average in &mut view.averages {
+                        average.value = number.into();
+                    }
+                    let measure = |face: Face, text: &str| {
+                        f32::from(face.size) * 0.62 * text.chars().count() as f32
+                    };
+                    layout(&view, &measure).width
+                };
+                let usual = width("144");
+                for number in ["—", "9", "60"] {
+                    assert!((width(number) - usual).abs() < 0.01, "{style:?} {number}");
+                }
+                assert!(width("1000") > usual);
+            }
+        }
     }
 }

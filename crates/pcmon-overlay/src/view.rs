@@ -255,6 +255,7 @@ pub struct View {
     pub style: PanelStyle,
     /// Sem fundo, ou com fundo fraco, as letras ganham contorno escuro.
     pub outline: bool,
+    pub fahrenheit: bool,
     pub fps: Option<String>,
     pub frame_time: Option<String>,
     pub averages: Vec<AverageView>,
@@ -322,6 +323,7 @@ pub fn view(
     View {
         style: config.style,
         outline: config.background_pct() < SOLID_PCT,
+        fahrenheit: config.fahrenheit,
         fps: config.shows(Fps).then(|| number(stats.fps(), 0, "")),
         frame_time: config
             .shows(FrameTime)

@@ -16,7 +16,7 @@ export function usePanel(fahrenheit: boolean) {
     if (DEMO) {
       const situation = new URLSearchParams(location.search).get("overlay") ?? "showing";
       void import("./demo").then(({ demoPanel }) =>
-        setInfo(demoPanel(situation as PanelInfo["status"]["situation"])),
+        setInfo(demoPanel(situation as PanelInfo["status"]["situation"], fahrenheit)),
       );
       return;
     }
@@ -26,7 +26,7 @@ export function usePanel(fahrenheit: boolean) {
     const listener = listen<PanelInfo>("panel", ({ payload }) => receive(payload));
     void invoke<PanelInfo>("panel_info").then(receive);
     return () => void listener.then((stop) => stop());
-  }, []);
+  }, [DEMO && fahrenheit]);
 
   /** Mostra a mudança na hora e depois o que o app guardou. */
   const send = useCallback(

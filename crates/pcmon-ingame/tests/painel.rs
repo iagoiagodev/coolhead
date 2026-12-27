@@ -2,7 +2,8 @@
 //! --lib --example alvo`. Com `COOLHEAD_TELA_CHEIA=1`, testa em tela cheia exclusiva.
 //!
 //! `COOLHEAD_ESTILO` (`line`, `compact`, `text`, `full` ou `bar`) e `COOLHEAD_FUNDO` (0 a 100) mudam
-//! a aparência, `COOLHEAD_ZERAR=1` zera a média perto do fim e `COOLHEAD_SEGUNDOS` deixa o overlay
+//! a aparência, `COOLHEAD_TAMANHO` (em %) e `COOLHEAD_FAHRENHEIT=1` também, `COOLHEAD_LIVRE=1` deixa
+//! o jogo passar de 100 FPS, `COOLHEAD_ZERAR=1` zera a média perto do fim e `COOLHEAD_SEGUNDOS` deixa o overlay
 //! mais tempo.
 
 use std::io::{BufRead, BufReader};
@@ -71,10 +72,13 @@ fn panel_appears_and_leaves() {
     if let Ok(opacity) = std::env::var("COOLHEAD_FUNDO") {
         state.config.opacity_pct = opacity.parse().expect("fundo");
     }
+    state.config.fahrenheit = std::env::var_os("COOLHEAD_FAHRENHEIT").is_some();
+    let scale: u16 =
+        std::env::var("COOLHEAD_TAMANHO").map_or(100, |text| text.parse().expect("tamanho"));
     let reset = std::env::var_os("COOLHEAD_ZERAR").is_some();
     for second in 0..seconds {
         // Tamanho novo refaz as letras com o jogo rodando.
-        state.config.scale_pct = if second == 0 { 200 } else { 100 };
+        state.config.scale_pct = if second == 0 { 200 } else { scale };
         state.reset = u32::from(reset && second + 2 >= seconds);
         panel.set(&state).unwrap();
         std::thread::sleep(Duration::from_secs(1));

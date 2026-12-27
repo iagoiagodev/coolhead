@@ -20,24 +20,33 @@ type Scene = keyof typeof SCENES;
 /** Tamanho na prévia: ela é bem menor que a tela do jogo. */
 const ZOOM: Record<PanelStyle, number> = { line: 0.86, compact: 1, text: 1, full: 0.8, bar: 0.47 };
 const MARGIN = 16;
-/** Espaço da escolha da cena, embaixo. */
-const BOTTOM = 62;
+/** Altura guardada para a escolha da cena, quando ela não cabe ao lado do overlay. */
+const SCENES_HEIGHT = 62;
+/** O que a escolha da cena ocupa além das palavras, com a folga até o overlay. */
+const SCENES_EDGES = 28;
 
 export function PanelPreview({ view, config }: { view: PanelView; config: PanelConfig }) {
   const [scene, setScene] = useState<Scene>("dia");
   const [stage, room] = useSize<HTMLDivElement>();
   const [box, size] = useSize<HTMLDivElement>();
+  const [scenes, scenesSize] = useSize<HTMLFieldSetElement>();
   const [vertical, horizontal] = config.position.split("_");
-  const scale = Math.min(
-    (ZOOM[view.style] * config.scale_pct) / 100,
-    (room.width - 2 * MARGIN) / (size.width || 1),
-    (room.height - MARGIN - (vertical === "top" ? MARGIN : BOTTOM)) / (size.height || 1),
-  );
+  const fit = (height: number) =>
+    Math.min(
+      (ZOOM[view.style] * config.scale_pct) / 100,
+      (room.width - 2 * MARGIN) / (size.width || 1),
+      height / (size.height || 1),
+    );
+  const whole = fit(room.height - 2 * MARGIN);
+  const left = room.width - size.width * whole;
+  const beside = horizontal === "center" ? left / 2 : left - MARGIN;
+  const scale =
+    beside >= scenesSize.width + SCENES_EDGES ? whole : fit(room.height - MARGIN - SCENES_HEIGHT);
   const place: CSSProperties = {
     left: { left: MARGIN, center: "50%" }[horizontal],
     right: horizontal === "right" ? MARGIN : undefined,
     top: vertical === "top" ? MARGIN : undefined,
-    bottom: vertical === "bottom" ? BOTTOM : undefined,
+    bottom: vertical === "bottom" ? MARGIN : undefined,
     transformOrigin: `${vertical} ${horizontal === "center" ? "left" : horizontal}`,
     transform: `scale(${Math.max(0, scale)})${horizontal === "center" ? " translateX(-50%)" : ""}`,
   };
@@ -53,7 +62,11 @@ export function PanelPreview({ view, config }: { view: PanelView; config: PanelC
       <div className="overlay-place" ref={box} style={place} role="img" aria-label="Prévia do overlay">
         <Overlay view={view} config={config} />
       </div>
-      <fieldset className="scenes" aria-label="Testar em outra cena">
+      <fieldset
+        className={`scenes ${vertical === "top" ? "at-bottom" : "at-top"} ${horizontal === "right" ? "at-left" : "at-right"}`}
+        ref={scenes}
+        aria-label="Testar em outra cena"
+      >
         {Object.entries(SCENES).map(([id, { name }]) => (
           <label key={id}>
             <input
@@ -111,7 +124,7 @@ function Overlay({ view, config }: { view: PanelView; config: PanelConfig }) {
   const background = view.style === "text" ? 0 : config.opacity_pct;
   return (
     <div
-      className={`overlay ${view.style === "line" ? "one-line" : view.style}${view.outline ? " outline" : ""}`}
+      className={`overlay ${view.style === "line" ? "one-line" : view.style}${view.outline ? " outline" : ""}${view.fahrenheit ? " fahrenheit" : ""}`}
       style={
         {
           "--cor": config.accent,

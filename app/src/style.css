@@ -1061,8 +1061,6 @@ kbd {
 }
 .scenes {
   position: absolute;
-  right: 14px;
-  bottom: 14px;
   display: flex;
   gap: 2px;
   padding: 3px;
@@ -1072,6 +1070,18 @@ kbd {
   font-size: 14px;
   font-weight: 500;
   line-height: 18px;
+}
+.scenes.at-top {
+  top: 14px;
+}
+.scenes.at-bottom {
+  bottom: 14px;
+}
+.scenes.at-left {
+  left: 14px;
+}
+.scenes.at-right {
+  right: 14px;
 }
 .scenes label {
   padding: 6px 12px;
@@ -1603,6 +1613,18 @@ kbd {
 :is(.compact, .full, .text) .sensor.is-power {
   width: 3.75em;
 }
+:is(.compact, .full, .text) .parts:not(.side) > div > span {
+  min-width: 44px;
+}
+.text .parts > div > span {
+  min-width: 52px;
+}
+.fahrenheit:is(.compact, .full, .text) .sensor.is-temperature {
+  width: 4em;
+}
+.fahrenheit:is(.compact, .full, .text) .sensor.is-usage {
+  width: 3.75em;
+}
 .compact .parts.side {
   flex-direction: row;
   justify-content: space-between;
@@ -1684,9 +1706,21 @@ kbd {
   align-items: baseline;
   gap: 6px;
 }
-.one-line .averages b {
-  min-width: 28px;
+/* Três algarismos: 1,87em, e o espaço entre as letras. */
+:is(.one-line, .bar) .fps b {
+  display: inline-block;
+  min-width: 1.78em;
   text-align: right;
+}
+.outline:is(.one-line, .bar) .fps b {
+  min-width: 1.93em;
+}
+.one-line .averages b {
+  min-width: 1.88em;
+  text-align: right;
+}
+.one-line.outline .averages b {
+  min-width: 2.08em;
 }
 .one-line :is(.averages, .top-row, .chart) + :is(.parts, .memories) {
   padding-left: 16px;

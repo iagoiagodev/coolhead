@@ -170,10 +170,8 @@ impl Pen<'_> {
             })
         };
         // Todo algarismo ocupa o mesmo espaço: o overlay não treme quando o número muda.
-        let digit = ['0', '4', '8']
-            .map(&mut width)
-            .into_iter()
-            .fold(0.0, f32::max);
+        // O do 4 é o que a Figtree usa nos números de largura fixa.
+        let digit = width('4');
         let mut bytes = [0; 4];
         let mut x = 0.0;
         for letter in text.chars() {

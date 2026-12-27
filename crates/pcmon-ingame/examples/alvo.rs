@@ -1,6 +1,7 @@
 //! "Jogo" de teste: uma cor só na tela, e conta os pixels que alguém desenhou por cima.
 //!
 //! `alvo SEGUNDOS [--tela-cheia]`. Com `COOLHEAD_PRINT=arquivo.bmp`, salva a tela com o painel.
+//! Com `COOLHEAD_LIVRE=1`, passa de 100 FPS: espera 4 ms entre os quadros, e não o monitor.
 
 use std::time::{Duration, Instant};
 
@@ -114,6 +115,7 @@ fn main() -> Result<()> {
 
         let start = Instant::now();
         let mut next = Duration::ZERO;
+        let free = std::env::var_os("COOLHEAD_LIVRE").is_some();
         while start.elapsed() < Duration::from_secs(seconds) {
             pump();
             let buffer: ID3D11Texture2D = chain.GetBuffer(0)?;
@@ -122,7 +124,10 @@ fn main() -> Result<()> {
             let view = view.unwrap();
             let [red, green, blue] = SKY.map(|part| f32::from(part) / 255.0);
             context.ClearRenderTargetView(&view, &[red, green, blue, 1.0]);
-            chain.Present(1, DXGI_PRESENT(0)).ok()?;
+            chain.Present(u32::from(!free), DXGI_PRESENT(0)).ok()?;
+            if free {
+                std::thread::sleep(Duration::from_millis(4));
+            }
             if start.elapsed() >= next {
                 next += Duration::from_secs(1);
                 // `GetFullscreenState` diz sim até quando o Windows troca por "tela cheia otimizada".

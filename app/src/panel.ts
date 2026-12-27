@@ -43,6 +43,7 @@ export interface PanelConfig {
 export interface PanelView {
   style: PanelStyle;
   outline: boolean;
+  fahrenheit: boolean;
   fps: string | null;
   frame_time: string | null;
   averages: { label: string; value: string }[];
