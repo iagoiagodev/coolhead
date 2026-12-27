@@ -184,6 +184,6 @@ com anti-cheat, o painel de dentro continua recusando e fica só a janela por ci
 5. Atalhos e gravação de sessão, com histórico salvo, logs e comparação (núcleo feito, sem tela).
 6. Sobreposição em jogo: janela nossa e painel dentro do jogo (primeira versão do painel, sem teste em jogo).
 7. Benchmarks de CPU, memória, disco e GPU, com resultado salvo. Sempre com aviso antes.
-8. Instalador.
+8. Instalador e releases: [plano](INSTALADOR.md).
 
 As telas das etapas 4 a 7 dependem do desenho do app e de aprovação. O núcleo de cada uma pode ser feito antes.
