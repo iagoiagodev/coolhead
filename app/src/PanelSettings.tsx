@@ -39,6 +39,8 @@ const COLORS = [
   { name: "Verde", color: "#7fe0a8" },
   { name: "Azul", color: "#7cc4ff" },
 ];
+/** Abaixo disso um jogo claro passa pelo fundo e o overlay parece cinza. */
+const MIN_OPACITY = 80;
 const TABS = [
   ["visual", "Visual"],
   ["itens", "Itens"],
@@ -200,13 +202,21 @@ function Visual({ panel, info }: Props) {
         </p>
         <input
           type="range"
-          min={0}
+          min={MIN_OPACITY}
           max={100}
           disabled={plain}
-          value={plain ? 0 : config.opacity_pct}
-          style={{ "--valor": `${plain ? 0 : config.opacity_pct}%` } as CSSProperties}
+          value={plain ? MIN_OPACITY : config.opacity_pct}
+          style={
+            {
+              "--valor": `${plain ? 0 : ((config.opacity_pct - MIN_OPACITY) * 100) / (100 - MIN_OPACITY)}%`,
+            } as CSSProperties
+          }
           onChange={(event) => panel.configure({ opacity_pct: Number(event.target.value) })}
         />
+        <small className="ends">
+          <span>{MIN_OPACITY}%</span>
+          <span>100%</span>
+        </small>
       </label>
       <div>
         <p>

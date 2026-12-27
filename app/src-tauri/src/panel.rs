@@ -757,7 +757,7 @@ mod tests {
             on: true,
             ..Default::default()
         };
-        saved.config.opacity_pct = 40;
+        saved.config.opacity_pct = 90;
         saved.games.push(SavedGame {
             path: r"C:\Jogos\Um\Jogo.exe".into(),
             name: "Jogo".into(),

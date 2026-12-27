@@ -11,8 +11,8 @@ const GB: f64 = (1u64 << 30) as f64;
 const MISSING: &str = "—";
 /// Por quanto tempo o aviso "Zerado há 3 s" fica no jogo.
 const NOTE_SECONDS: u64 = 6;
-/// Com o fundo mais transparente que isto, o texto precisa de contorno.
-const SOLID_PCT: u8 = 80;
+/// Abaixo disto um jogo claro passa pelo fundo e o overlay parece cinza.
+const MIN_OPACITY_PCT: u8 = 80;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -136,7 +136,7 @@ impl PanelConfig {
     /// Troca o que estiver fora do limite, venha da tela ou de um arquivo mexido à mão.
     pub fn normalized(mut self) -> Self {
         self.scale_pct = self.scale_pct.clamp(50, 200);
-        self.opacity_pct = self.opacity_pct.min(100);
+        self.opacity_pct = self.opacity_pct.clamp(MIN_OPACITY_PCT, 100);
         if rgb(&self.accent).is_none() {
             self.accent = Self::default().accent;
         }
@@ -322,7 +322,7 @@ pub fn view(
     };
     View {
         style: config.style,
-        outline: config.background_pct() < SOLID_PCT,
+        outline: config.style == PanelStyle::Text,
         fahrenheit: config.fahrenheit,
         fps: config.shows(Fps).then(|| number(stats.fps(), 0, "")),
         frame_time: config
@@ -426,14 +426,13 @@ mod tests {
 
         config.style = PanelStyle::Full;
         config.fahrenheit = true;
-        config.opacity_pct = 79;
         let full = view(&config, &readings, &stats, Some(Duration::from_secs(3)));
         assert_eq!(full.frame_time.as_deref(), Some("8,0 ms"));
         assert_eq!(part(&full.parts[0]), "CPU — — — —");
         assert_eq!(part(&full.parts[1]), "GPU 188°F 94% 2,7 GHz 212 W");
         assert_eq!(full.memories[0].value, "—");
         assert_eq!(full.memories[1].value, "22,7 / 32 GB");
-        assert!(full.outline);
+        assert!(!full.outline);
         assert_eq!(full.note.as_deref(), Some("Zerado há 3 s"));
         config.style = PanelStyle::Bar;
         let bar = view(&config, &readings, &stats, Some(Duration::from_secs(6)));
@@ -444,12 +443,14 @@ mod tests {
     #[test]
     fn bad_settings_are_fixed() {
         let config: PanelConfig = serde_json::from_str(
-            r##"{"scale_pct":9,"accent":"#12","items":{"line":["memory","fps","fps"]}}"##,
+            r##"{"scale_pct":9,"opacity_pct":40,"accent":"#12","items":{"line":["memory","fps","fps"]}}"##,
         )
         .unwrap();
         let config = config.normalized();
         let default = PanelConfig::default();
         assert_eq!(config.scale_pct, 50);
+        assert_eq!(config.opacity_pct, 80);
+        assert!(!config.fahrenheit);
         assert_eq!(config.accent, default.accent);
         assert_eq!(
             config.items[&PanelStyle::Line],

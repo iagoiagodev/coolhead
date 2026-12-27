@@ -127,7 +127,7 @@ export function demoView(config: PanelConfig): PanelView {
   });
   return {
     style: config.style,
-    outline: config.style === "text" || config.opacity_pct < 80,
+    outline: config.style === "text",
     fahrenheit: config.fahrenheit,
     fps: has("fps") ? "—" : null,
     frame_time: has("frame_time") ? "—" : null,

@@ -79,7 +79,7 @@ export function Simple({ sensors, fahrenheit }: { sensors: Sensors; fahrenheit: 
         {cards.map(([icon, name, value, note]) => (
           <div key={name}>
             <h3>
-              <Icon name={icon} />
+              <Icon name={icon} size={18} />
               {name}
             </h3>
             {loading ? (
@@ -140,7 +140,7 @@ function Temperature(props: { part: Part; sensors: Sensors; fahrenheit: boolean 
         )}
         <div className="status">
           <p className="word" role="status">
-            <Icon name={STATE_ICONS[status.state]} size={24} />
+            <Icon name={STATE_ICONS[status.state]} size={20} />
             {status.word}
           </p>
           {status.canTurnOn ? (
@@ -202,7 +202,7 @@ function LastHour({ points, gpuState }: { points: Point[]; gpuState: State }) {
                 <path className="empty" d={`M0 ${start[1]}H${start[0] - 8}`} />
               )}
               <Curve line={line} floor={height} />
-              {line.last && <circle className="dot" cx={now} cy={line.last[1]} r="6" />}
+              {line.last && <circle className="dot" cx={now} cy={line.last[1]} r={part === "gpu" ? 5 : 4} />}
             </g>
           );
         })}

@@ -633,7 +633,7 @@ mod tests {
     #[test]
     fn line_and_bar_keep_their_width() {
         for style in [PanelStyle::Line, PanelStyle::Bar] {
-            for opacity_pct in [86, 40] {
+            for opacity_pct in [86, 80] {
                 let config = PanelConfig {
                     style,
                     opacity_pct,
