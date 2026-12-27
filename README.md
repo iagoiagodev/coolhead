@@ -7,6 +7,8 @@ Monitor e benchmark de PC para Windows. Plano e sensores: [docs/PLANO.md](docs/P
 cargo run -p pcmon-cli -- watch
 cargo run -p pcmon-cli -- watch --fps   # FPS: terminal aberto como administrador
 cargo run -p pcmon-cli -- info
+cargo run -p pcmon-cli -- apps          # programas abertos e uso de cada um
+cargo run -p pcmon-cli -- hotkeys       # os atalhos padrão estão livres?
 
 # janela, em modo de desenvolvimento
 cd app

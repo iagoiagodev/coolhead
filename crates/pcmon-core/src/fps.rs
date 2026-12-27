@@ -24,6 +24,7 @@ use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 
 use crate::model::{FpsSample, FpsState};
+use crate::session::Recording;
 
 const SESSION: &str = "pcmon";
 /// Janela do FPS médio.
@@ -102,6 +103,26 @@ impl FpsReader {
         let sample = lock(&self.tracker).sample(foreground_pid(), Instant::now());
         (self.state, sample)
     }
+
+    pub fn state(&self) -> FpsState {
+        self.state
+    }
+
+    pub fn start_recording(&self, recording: Recording) {
+        lock(&self.tracker).recording = Some(recording);
+    }
+
+    /// Acesso à gravação em andamento, se houver.
+    pub fn with_recording<T>(&self, action: impl FnOnce(&mut Recording) -> T) -> Option<T> {
+        lock(&self.tracker).recording.as_mut().map(action)
+    }
+
+    /// Tira a gravação, junto com o zero do relógio do PresentMon.
+    pub fn take_recording(&self) -> Option<(Recording, Option<Instant>)> {
+        let mut tracker = lock(&self.tracker);
+        let clock = tracker.clock;
+        Some((tracker.recording.take()?, clock))
+    }
 }
 
 impl Drop for FpsReader {
@@ -175,12 +196,12 @@ fn lines(output: impl BufRead) -> impl Iterator<Item = String> {
 }
 
 #[derive(Debug, PartialEq)]
-struct Frame {
-    app: String,
-    pid: u32,
-    swap_chain: String,
-    time_ms: f64,
-    frame_ms: f64,
+pub(crate) struct Frame {
+    pub app: String,
+    pub pid: u32,
+    pub swap_chain: String,
+    pub time_ms: f64,
+    pub frame_ms: f64,
 }
 
 /// As colunas são achadas pelo nome, porque mudam entre versões do PresentMon.
@@ -240,10 +261,19 @@ struct Tracker {
     /// Um programa pode desenhar em mais de uma superfície.
     chains: HashMap<(u32, String), Chain>,
     current: Option<u32>,
+    /// Quando o relógio do PresentMon marcava zero. O quadro que chegou com menos atraso dá a
+    /// melhor estimativa.
+    clock: Option<Instant>,
+    recording: Option<Recording>,
 }
 
 impl Tracker {
     fn add(&mut self, frame: Frame, now: Instant) {
+        let zero = now.checked_sub(Duration::from_secs_f64(frame.time_ms.max(0.0) / 1000.0));
+        self.clock = [self.clock, zero].into_iter().flatten().min();
+        if let Some(recording) = &mut self.recording {
+            recording.add_frame(&frame);
+        }
         let chain = self
             .chains
             .entry((frame.pid, frame.swap_chain))
@@ -287,18 +317,18 @@ impl Tracker {
             pid,
             fps: 1000.0 / frame_time_ms,
             frame_time_ms,
-            low_1pct_fps: low_1pct(chain.recent(LOW_MS)),
+            low_1pct_fps: slowest_fps(chain.recent(LOW_MS), 100, LOW_MIN_FRAMES),
         })
     }
 }
 
-/// FPS médio do 1% de quadros mais lentos.
-fn low_1pct(mut frames: Vec<f64>) -> Option<f64> {
-    if frames.len() < LOW_MIN_FRAMES {
+/// FPS médio dos quadros mais lentos: um a cada `one_in`.
+pub(crate) fn slowest_fps(mut frames: Vec<f64>, one_in: usize, minimum: usize) -> Option<f64> {
+    if frames.len() < minimum {
         return None;
     }
     frames.sort_unstable_by(|a, b| b.total_cmp(a));
-    let slowest = &frames[..frames.len() / 100];
+    let slowest = &frames[..frames.len() / one_in];
     Some(1000.0 * slowest.len() as f64 / slowest.iter().sum::<f64>())
 }
 
@@ -369,7 +399,8 @@ mod tests {
 
     #[test]
     fn low_needs_enough_frames() {
-        assert_eq!(low_1pct(vec![10.0; LOW_MIN_FRAMES - 1]), None);
+        let frames = vec![10.0; LOW_MIN_FRAMES - 1];
+        assert_eq!(slowest_fps(frames, 100, LOW_MIN_FRAMES), None);
     }
 
     #[test]

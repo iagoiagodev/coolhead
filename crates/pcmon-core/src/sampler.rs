@@ -1,12 +1,14 @@
 //! Junta uma leitura de todos os sensores.
 
 use std::collections::BTreeMap;
+use std::os::windows::io::OwnedHandle;
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use anyhow::Result;
+use anyhow::{Context, Result, bail};
 use sysinfo::System;
 
+use crate::apps::{has_exited, open};
 use crate::cpu_driver::CpuDriver;
 use crate::fps::FpsReader;
 use crate::gpu::GpuReader;
@@ -14,6 +16,7 @@ use crate::model::{
     CpuSample, DiskSample, FpsState, MemorySample, NetworkSample, Snapshot, ThreadSample,
 };
 use crate::pdh::{Counter, Query};
+use crate::session::{Game, PcSetup, Recording, RecordingStatus, Session};
 
 const TOTAL: &str = "_Total";
 
@@ -31,6 +34,9 @@ pub struct Sampler {
     gpu: GpuReader,
     cpu_driver: CpuDriver,
     fps: Result<FpsReader, FpsState>,
+    /// O jogo da gravação em andamento, para saber quando ele fecha.
+    recorded_game: Option<OwnedHandle>,
+    finished: Option<Result<Session>>,
 }
 
 impl Sampler {
@@ -57,6 +63,8 @@ impl Sampler {
             fps: presentmon.map_or(Err(FpsState::Off), |exe| {
                 FpsReader::start(exe).map_err(|_| FpsState::Failed)
             }),
+            recorded_game: None,
+            finished: None,
         };
         sampler.query.collect()?;
         sampler.gpu.sample();
@@ -71,10 +79,8 @@ impl Sampler {
             Ok(reader) => reader.sample(),
             Err(state) => (*state, None),
         };
-        Ok(Snapshot {
-            timestamp_ms: SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_or(0, |d| d.as_millis() as u64),
+        let snapshot = Snapshot {
+            timestamp_ms: unix_ms(),
             cpu: self.cpu(),
             memory: MemorySample {
                 total_bytes: self.system.total_memory(),
@@ -86,7 +92,76 @@ impl Sampler {
             networks: self.networks(),
             fps_state,
             fps,
-        })
+        };
+        self.record(&snapshot);
+        Ok(snapshot)
+    }
+
+    /// Começa a gravar os quadros de um programa. Sem `limit`, vai até [`Sampler::stop_recording`].
+    pub fn start_recording(
+        &mut self,
+        game: Game,
+        pc: PcSetup,
+        pid: u32,
+        limit: Option<Duration>,
+    ) -> Result<()> {
+        let Ok(reader) = &self.fps else {
+            bail!("o medidor de FPS está desligado");
+        };
+        if reader.state() != FpsState::Ready {
+            bail!("falta permissão para medir FPS");
+        }
+        if self.recording_status().is_some() || reader.with_recording(|_| ()).is_some() {
+            bail!("já existe uma gravação em andamento");
+        }
+        self.recorded_game = Some(open(pid).context("o programa já fechou")?);
+        reader.start_recording(Recording::new(
+            unix_ms(),
+            game,
+            pc,
+            pid,
+            limit,
+            Instant::now(),
+        ));
+        Ok(())
+    }
+
+    /// O resultado sai em [`Sampler::take_finished`], cerca de 2 s depois.
+    pub fn stop_recording(&self) {
+        self.with_recording(|recording| recording.stop(Instant::now()));
+    }
+
+    pub fn mark(&self) {
+        self.with_recording(|recording| recording.mark(Instant::now()));
+    }
+
+    pub fn recording_status(&self) -> Option<RecordingStatus> {
+        self.with_recording(|recording| recording.status(Instant::now()))?
+    }
+
+    /// A gravação que acabou de terminar, uma única vez.
+    pub fn take_finished(&mut self) -> Option<Result<Session>> {
+        self.finished.take()
+    }
+
+    fn with_recording<T>(&self, action: impl FnOnce(&mut Recording) -> T) -> Option<T> {
+        self.fps.as_ref().ok()?.with_recording(action)
+    }
+
+    fn record(&mut self, snapshot: &Snapshot) {
+        let now = Instant::now();
+        let closed = self.recorded_game.as_ref().is_some_and(has_exited);
+        let done = self.with_recording(|recording| {
+            recording.add_reading(snapshot, now);
+            recording.update(now, closed)
+        });
+        if done == Some(true)
+            && let Ok(reader) = &self.fps
+            && let Some((recording, clock)) = reader.take_recording()
+        {
+            self.recorded_game = None;
+            self.finished = Some(recording.finish(clock));
+        }
     }
 
     fn cpu(&mut self) -> CpuSample {
@@ -149,6 +224,12 @@ impl Sampler {
             })
             .collect()
     }
+}
+
+fn unix_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
 }
 
 /// O Windows nomeia cada thread como `grupo,número`. Os totais ficam de fora.

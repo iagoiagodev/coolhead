@@ -6,7 +6,10 @@ use std::path::Path;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use pcmon_core::{CpuDriverState, FpsState, Sampler, Snapshot, read_system_info};
+use pcmon_core::{
+    AppsReader, CpuDriverState, FpsState, Game, Hotkeys, PcSetup, Sampler, SessionStore, Snapshot,
+    compare, default_hotkeys, read_system_info,
+};
 
 const PRESENTMON: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -19,7 +22,11 @@ pcmon-cli watch [opções]       sensores ao vivo
     --seconds N                para depois de N leituras (padrão: sem fim)
     --json                     uma leitura JSON por linha
     --fps                      mede FPS (precisa de administrador)
-    --csv ARQUIVO              grava também em CSV (não sobrescreve)";
+    --csv ARQUIVO              grava também em CSV (não sobrescreve)
+pcmon-cli apps [--all]         programas abertos; --all inclui os escondidos
+pcmon-cli hotkeys              testa se os atalhos padrão estão livres
+pcmon-cli record PASTA PID SEG grava os quadros de um programa (precisa de administrador)
+pcmon-cli compare PASTA A B    compara duas gravações";
 
 fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
@@ -29,11 +36,84 @@ fn main() -> Result<()> {
             Ok(())
         }
         Some("watch") => watch(args),
+        Some("apps") => apps(args.next().as_deref() == Some("--all")),
+        Some("hotkeys") => {
+            let states = Hotkeys::start(|_| {})?.set(default_hotkeys())?;
+            for (action, state) in states {
+                println!("{action:?}: {state:?}");
+            }
+            Ok(())
+        }
+        Some("record") => {
+            let [folder, pid, seconds] = exactly(args)?;
+            record(&folder, pid.parse()?, seconds.parse()?)
+        }
+        Some("compare") => {
+            let [folder, before, after] = exactly(args)?;
+            let store = SessionStore::open(folder)?;
+            let load = |id: String| anyhow::Ok(store.load(id.parse()?)?.summary);
+            let result = compare(&load(before)?, &load(after)?)?;
+            println!("{}", serde_json::to_string_pretty(&result)?);
+            Ok(())
+        }
         _ => {
             println!("{HELP}");
             Ok(())
         }
     }
+}
+
+fn exactly<const N: usize>(args: impl Iterator<Item = String>) -> Result<[String; N]> {
+    let args: Vec<_> = args.collect();
+    args.try_into()
+        .ok()
+        .with_context(|| format!("faltam ou sobram opções\n{HELP}"))
+}
+
+fn apps(hidden: bool) -> Result<()> {
+    let mut reader = AppsReader::new()?;
+    std::thread::sleep(Duration::from_secs(1));
+    for app in reader.sample(hidden)? {
+        println!(
+            "{:?} | {} | pid {} | {} janela(s) | CPU {} | {} | GPU {}",
+            app.kind,
+            app.name,
+            app.pid,
+            app.windows,
+            show(app.cpu_pct, "%"),
+            show(app.memory_bytes.map(|b| b as f64 / 1024f64.powi(2)), " MB"),
+            show(app.gpu_pct, "%"),
+        );
+    }
+    Ok(())
+}
+
+fn record(folder: &str, pid: u32, seconds: u64) -> Result<()> {
+    let store = SessionStore::open(folder)?;
+    let mut sampler = Sampler::new(Some(Path::new(PRESENTMON)))?;
+    // Dá tempo de o PresentMon abrir ou recusar por falta de permissão.
+    std::thread::sleep(Duration::from_secs(1));
+    sampler.sample()?;
+    let game = Game {
+        name: format!("processo {pid}"),
+        path: None,
+    };
+    sampler.start_recording(
+        game,
+        PcSetup::from(&read_system_info()),
+        pid,
+        Some(Duration::from_secs(seconds)),
+    )?;
+    let session = loop {
+        std::thread::sleep(Duration::from_secs(1));
+        sampler.sample()?;
+        if let Some(finished) = sampler.take_finished() {
+            break finished?;
+        }
+    };
+    store.save(&session)?;
+    println!("{}", serde_json::to_string_pretty(&session.summary)?);
+    Ok(())
 }
 
 fn watch(mut args: impl Iterator<Item = String>) -> Result<()> {

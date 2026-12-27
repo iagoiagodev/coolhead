@@ -70,14 +70,19 @@ WinRing0 e parecidos estão fora do projeto.
 
 ## Jogos: detecção, atalhos, sessões e sobreposição
 
-Pedido em 27/12/2026. Nada desta seção está implementado.
+Pedido em 27/12/2026. O núcleo de detecção, atalhos e gravação existe e pode ser testado no
+terminal. Faltam as telas, a sobreposição, os perfis por jogo e salvar as escolhas do usuário.
+
+Ainda sem teste real: gravação com um jogo aberto e atalhos com jogo em tela cheia.
 
 ### Detecção de apps e perfis
 
-- Lista de apps e janelas abertos, com consumo por app: CPU, RAM, disco e GPU. Consumo em watts por
+- Lista de apps e janelas abertos, com consumo por app: CPU, RAM e GPU. Disco ficou
+  de fora: o contador do Windows por processo mistura disco com rede e outros. Consumo em watts por
   app não tem medição direta, então não entra. Rede por app: a investigar.
-- Jogo detectado por lista de programas conhecidos (bibliotecas das lojas instaladas) mais sinais ao
-  vivo: janela em primeiro plano, quadros no PresentMon e uso de GPU. Nenhum sinal sozinho decide.
+- É jogo: está na lista de jogos do próprio Windows (GameConfigStore) ou o usuário disse que é.
+- Parece jogo: está em uma pasta da Steam (que também vende programas) ou usa Unity ou Unreal. A tela
+  pergunta. Outras lojas entram pela lista do Windows; ler as bibliotecas delas fica para depois.
 - O usuário pode adicionar um `.exe` na mão, e também dizer "isto não é jogo".
 - Perfil por jogo: sobreposição, layout e gravação automática. Identificado pelo caminho do `.exe`.
 - Só informações que o Windows dá sobre o processo. Nunca ler a memória do jogo nem injetar código.
@@ -89,6 +94,7 @@ Pedido em 27/12/2026. Nada desta seção está implementado.
 - `RegisterHotKey` do Windows, com `MOD_NOREPEAT`. Não usar gancho de teclado.
 - Conflito: entre as nossas ações, checado na tela; com outro programa, o Windows recusa o registro.
   Ele não diz qual programa é. Teclas usadas dentro do jogo não dá para detectar.
+- Padrão: Ctrl + Alt + F7 a F11. Livres no PC de teste em 27/12/2026.
 - Recusar F12 e combinações com a tecla Windows, que são reservadas.
 - Testar com jogo em tela cheia e com jogo aberto como administrador.
 
@@ -103,6 +109,8 @@ Pedido em 27/12/2026. Nada desta seção está implementado.
 - Salva por jogo, no PC do usuário, com data, configuração do PC e uma anotação livre.
 - Comparação de duas sessões do mesmo jogo, com a diferença em cada número. Avisar quando a duração
   for muito diferente ou o PC tiver mudado.
+- "Quase igual" é menos de 3% de diferença. Número provisório: gravar o mesmo trecho de jogo umas 5
+  vezes sem mudar nada e usar a variação encontrada.
 - O FPS precisa de administrador, como hoje.
 
 ### Sobreposição
@@ -120,8 +128,8 @@ Pedido em 27/12/2026. Nada desta seção está implementado.
 1. Núcleo, terminal e janela provisória (feito).
 2. FPS com PresentMon e temperatura da CPU (lendo a CPU; falta teste de FPS com jogo).
 3. Telas do app: Início Simples e Avançado e temas (feito). Meu PC e Ajustes são provisórias; Testes e Histórico ainda não existem. Falta o desenho final dessas quatro.
-4. Detecção de apps e jogos, consumo por app e perfis.
-5. Atalhos e gravação de sessão, com histórico salvo, logs e comparação.
+4. Detecção de apps e jogos, consumo por app e perfis (núcleo feito, sem perfis e sem tela).
+5. Atalhos e gravação de sessão, com histórico salvo, logs e comparação (núcleo feito, sem tela).
 6. Sobreposição em jogo.
 7. Benchmarks de CPU, memória, disco e GPU, com resultado salvo. Sempre com aviso antes.
 8. Instalador.
