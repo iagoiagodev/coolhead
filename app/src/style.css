@@ -295,6 +295,7 @@ main {
   stroke-width: 8;
 }
 .temperature .unit {
+  margin-top: 0.26em;
   font-size: 0.34em;
   letter-spacing: 0;
   line-height: 1.2;
