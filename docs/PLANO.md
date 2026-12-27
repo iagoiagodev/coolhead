@@ -181,7 +181,7 @@ Fase futura. Nada implementado. Telas já desenhadas.
 
 - Dois níveis, Recomendado e Avançado. Nada vem marcado. Cada ajuste diz o que faz e o risco.
 - Fora: Defender, Windows Update, firewall e qualquer proteção do Windows.
-- Não prometer mais FPS. O app oferece medir antes e depois.
+- Não prometer mais FPS. O app oferece medir antes e depois e mostra só o que mediu.
 
 Como aplica:
 
@@ -198,13 +198,45 @@ uma chave ou um comando livre. O serviço dos sensores continua sem receber coma
 
 Fontes:
 
-- [WinUtil](https://github.com/ChrisTitusTech/winutil/blob/main/LICENSE): MIT, conferida em 27/12/2026. Serve de
-  referência para escolher os ajustes. Crédito no README; se algum trecho for copiado, o aviso de licença vai junto.
+- [WinUtil](https://github.com/ChrisTitusTech/winutil/blob/main/LICENSE): não copiar
+  código. As chaves e políticas do Windows são fatos documentados, e o código que mexe nelas é nosso. Sem crédito na
+  tela. Se um trecho for copiado, a licença MIT exige o aviso no arquivo de licenças de terceiros.
 - O&O ShutUp10++: programa fechado. Não embutir nem copiar. Os ajustes de privacidade saem da documentação da Microsoft.
 - Cada ajuste entra só com fonte oficial e teste de aplicar e desfazer. Conferir quais não valem no Windows Home.
 
 Ordem: ler o estado sem mudar nada; aplicar e desfazer poucos ajustes do usuário, sem administrador; os que pedem
 administrador; por fim Modo Jogo, inicialização e limpeza. Testar primeiro em máquina virtual.
+
+### Modo Jogo
+
+Liga quando um programa marcado como jogo abre e desfaz tudo quando ele fecha.
+
+- Prioridade alta para o jogo, nunca "tempo real". Se o anti-cheat recusar, avisa e não insiste.
+- Plano de energia de alto desempenho enquanto o jogo estiver aberto. Avisar que esquenta e gasta mais.
+- Programas de fundo escolhidos pela pessoa: fecha com o pedido normal, nunca à força, e reabre depois. Pausar só
+  entra se o teste mostrar que o programa volta bem; a alternativa é o modo de eficiência do Windows.
+- Nunca mexe em programa do Windows, antivírus, anti-cheat ou driver.
+- Memória em espera: desligado por padrão, só com menos de 1 GB livre. O Windows já libera essa memória quando
+  precisa, então só fica se o teste mostrar diferença. Precisa de administrador.
+- Guarda o estado anterior no disco. Se o PC ou o Coolhead cair, desfaz na próxima abertura.
+
+### Outros ajustes para jogos
+
+| Ajuste | Decisão |
+|---|---|
+| Gravação em segundo plano (Game DVR) | Recomendado |
+| Programas que abrem com o Windows | Tela própria; desligar não desinstala |
+| Arquivos temporários | Tela própria; só os sem uso há mais de 7 dias, com lista e confirmação. Não dá para desfazer |
+| HAGS e otimização de tela cheia | Avançado; o efeito muda de PC para PC. Tela cheia é por jogo |
+| Rede | Avançado, com explicação do que cada um muda |
+| Resolução do timer | Fora: desde o Windows 10 2004 o pedido [não muda mais o sistema todo](https://learn.microsoft.com/windows/win32/api/timeapi/nf-timeapi-timebeginperiod), então não chegaria ao jogo |
+| Proteções de segurança da CPU e serviços críticos | Fora, também no Avançado |
+
+### Medir antes e depois
+
+- Três gravações de 1 minuto de cada jeito, no mesmo trecho do jogo, com a gravação de sessão do Coolhead.
+- Só mostra diferença quando todas as de um lado ficam acima ou abaixo de todas as do outro. Senão, "Sem diferença".
+- Depende da gravação testada com jogo de verdade (etapa 5). Vale só para aquele jogo e aquele PC.
 
 ## Conectar IA (MCP)
 
@@ -222,6 +254,8 @@ Fase futura. Nada implementado. MCP é o padrão que deixa uma IA usar as ferram
 | Ação | Aplicar ou desfazer ajuste, iniciar teste | Toda vez, dentro do Coolhead |
 
 - O texto do pedido é do Coolhead. O motivo dado pela IA aparece entre aspas, como texto dela.
+- Conectar no estilo do Hando: acha as IAs instaladas, a pessoa clica em Conectar e vê o passo que falta. Antes de
+  mudar a configuração de uma IA, guarda uma cópia e mexe só na parte do Coolhead.
 - Sem "permitir sempre". Sem resposta em 2 minutos, recusa. O registro guarda quem pediu.
 - Avisar ao ligar: o que a IA lê, inclusive nomes de programas abertos, pode ir para a empresa dela.
 - Nunca expor número de série, caminho de arquivo ou nome do usuário.
