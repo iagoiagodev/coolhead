@@ -220,9 +220,17 @@ administrador; por fim Modo Jogo, inicialização e limpeza. Testar primeiro em 
 Liga quando um programa marcado como jogo abre e desfaz tudo quando ele fecha.
 
 - Prioridade alta para o jogo, nunca "tempo real". Se o anti-cheat recusar, avisa e não insiste.
+  Recusa é [comum em jogo protegido](https://bitsum.com/apps/process-lasso/docs/help/anti-cheat/). Não usar o
+  desvio de gravar a prioridade no registro do Windows.
 - Plano de energia de alto desempenho enquanto o jogo estiver aberto. Avisar que esquenta e gasta mais.
-- Programas de fundo escolhidos pela pessoa: fecha com o pedido normal, nunca à força, e reabre depois. Pausar só
-  entra se o teste mostrar que o programa volta bem; a alternativa é o modo de eficiência do Windows.
+- Programas de fundo escolhidos pela pessoa: fecha com o pedido normal, nunca à força, e reabre depois.
+- Pausar programas: recomendado tirar. A função do Windows é
+  [feita para depuradores](https://learn.microsoft.com/windows/win32/api/processthreadsapi/nf-processthreadsapi-suspendthread)
+  e pode travar quem espera pelo programa pausado. A alternativa é o modo de eficiência do Windows.
+- Segurar notificações: o Coolhead não liga isso sozinho, porque a função
+  [exige liberação da Microsoft](https://learn.microsoft.com/uwp/api/windows.ui.shell.focussessionmanager). O Windows 11 já tem
+  ["Não incomodar" automático ao jogar](https://support.microsoft.com/windows/8942c744-6198-fe56-4639-34320cf9444e): pôr um botão
+  que abre essa configuração.
 - Nunca mexe em programa do Windows, antivírus, anti-cheat ou driver.
 - Memória em espera: desligado por padrão, só com menos de 1 GB livre. O Windows já libera essa memória quando
   precisa, então só fica se o teste mostrar diferença. Precisa de administrador.
@@ -244,6 +252,8 @@ Liga quando um programa marcado como jogo abre e desfaz tudo quando ele fecha.
 
 - Três gravações de 1 minuto de cada jeito, no mesmo trecho do jogo, com a gravação de sessão do Coolhead.
 - Só mostra diferença quando todas as de um lado ficam acima ou abaixo de todas as do outro. Senão, "Sem diferença".
+- Com três de cada lado, o acaso sozinho separa os lados em 1 de cada 10 comparações (2 em 20). Dizer "diferença
+  medida", sem tratar como certeza, e oferecer repetir.
 - Depende da gravação testada com jogo de verdade (etapa 5). Vale só para aquele jogo e aquele PC.
 
 ## Conectar IA (MCP)
@@ -277,7 +287,7 @@ Ordem: só leitura, testada com cada IA; as ações entram depois que Otimizaç�
 3. Telas: Início Simples e Avançado e temas (feito). Meu PC e Ajustes são provisórias; Testes e Histórico ainda não existem. O desenho dessas quatro ainda não foi aprovado.
 4. Detecção de apps e jogos, consumo por app e perfis (núcleo feito, sem perfis e sem tela).
 5. Atalhos e gravação de sessão, com histórico salvo, logs e comparação (núcleo feito, sem tela).
-6. Sobreposição em jogo: janela nossa e painel dentro do jogo (primeira versão do painel, sem teste em jogo).
+6. Sobreposição em jogo: janela nossa e painel dentro do jogo (painel testado no menu de um jogo; falta em partida e ligar ao app).
 7. Benchmarks de CPU, memória, disco e GPU, com resultado salvo. Sempre com aviso antes.
 8. Instalador e releases: [plano](INSTALADOR.md).
 9. Otimizações do Windows, depois das etapas 4 a 7.
