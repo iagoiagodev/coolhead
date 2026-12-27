@@ -23,9 +23,9 @@ Regra: sensor sem leitura é `None`/`null`, nunca zero nem estimativa escondida.
 | Discos: atividade, leitura, escrita | Contadores do Windows (PDH) | Não | Funciona |
 | Rede: download e upload | Contadores do Windows (PDH) | Não | Funciona |
 | CPU, placa-mãe, BIOS, pentes de RAM, discos | CPUID e WMI | Não | Funciona |
-| FPS e tempo de quadro | Intel PresentMon (MIT) | Sim, ou grupo "Performance Log Users" | Escrito, falta testar com jogo ao vivo |
+| FPS e tempo de quadro | Intel PresentMon (MIT) | Sim, ou grupo "Performance Log Users" | Liga como administrador; falta testar com jogo ao vivo |
 | Temperatura e saúde dos discos | Windows Storage | Sim (negado sem admin no teste) | A fazer |
-| CPU AMD Ryzen: temperatura e consumo | Driver de kernel (PawnIO) | Sim, para instalar e para ler | Escrito, falta testar com o driver |
+| CPU AMD Ryzen: temperatura e consumo | Driver de kernel (PawnIO) | Sim, para instalar e para ler | Lê (80 °C e 71 W no Ryzen 5 5600); falta comparar com o HWMonitor |
 | CPU Intel: temperatura e consumo | Driver de kernel (PawnIO) | Sim, para instalar e para ler | A fazer |
 | Placa-mãe: ventoinhas, tensões, temperaturas | Driver de kernel (PawnIO) | Sim, para instalar e para ler | Aprovado, a fazer |
 | RAM: latências (CL, tRCD...) | Driver de kernel (PawnIO) | Sim, para instalar e para ler | A investigar |
@@ -37,6 +37,8 @@ Notas de medição:
 - FPS é do programa em primeiro plano; se o foco sai do jogo, continua no último enquanto ele
   desenhar. "1% mais lento" é a média do 1% de quadros mais demorados dos últimos 30 s, com pelo
   menos 100 quadros.
+- Navegadores desenham por um processo separado da janela, então o FPS deles não aparece.
+  Conferir também jogos da Microsoft Store, que podem ter o mesmo problema.
 - A RTX 4060 não responde à leitura direta de consumo. Usamos a média das amostras do driver.
 
 ## PawnIO: prós e contras
@@ -61,7 +63,7 @@ WinRing0 e parecidos estão fora do projeto.
 ## Etapas
 
 1. Núcleo, terminal e janela provisória (feito).
-2. FPS com PresentMon e temperatura da CPU (escrito, falta teste ao vivo), histórico e gravação de logs.
+2. FPS com PresentMon e temperatura da CPU (lendo a CPU; falta teste de FPS com jogo), histórico e gravação de logs.
 3. Telas do app: modo Simples e modo Avançado.
 4. Benchmarks de CPU, memória, disco e GPU, com resultado salvo. Sempre com aviso antes.
 5. Sobreposição em jogo.
