@@ -25,8 +25,8 @@ Regra: sensor sem leitura é `None`/`null`, nunca zero nem estimativa escondida.
 | CPU, placa-mãe, BIOS, pentes de RAM, discos | CPUID e WMI | Não | Funciona |
 | FPS e tempo de quadro | Intel PresentMon (MIT) | Sim, ou grupo "Performance Log Users" | A fazer |
 | Temperatura e saúde dos discos | Windows Storage | Sim (negado sem admin no teste) | A fazer |
-| CPU: temperatura e consumo | Driver de kernel (PawnIO) | Sim, para instalar | Decisão |
-| Placa-mãe: ventoinhas, tensões, temperaturas | Driver de kernel (PawnIO) | Sim, para instalar | Decisão |
+| CPU: temperatura e consumo | Driver de kernel (PawnIO) | Sim, para instalar | Aprovado, a fazer |
+| Placa-mãe: ventoinhas, tensões, temperaturas | Driver de kernel (PawnIO) | Sim, para instalar | Aprovado, a fazer |
 | RAM: latências (CL, tRCD...) | Driver de kernel (PawnIO) | Sim, para instalar | A investigar |
 
 Notas de medição:
@@ -37,13 +37,17 @@ Notas de medição:
 
 ## PawnIO: prós e contras
 
+Decisão em 27/12/2026: usar o PawnIO, se não houver opção melhor. O SDK de monitoramento
+da AMD só cobre Ryzen e Threadripper e não foi possível confirmar a licença dele.
+
 - A favor: assinado, usado pelo LibreHardwareMonitor no lugar do WinRing0, só executa
   módulos assinados.
 - Contra: é um driver de kernel, precisa de admin para instalar, e o anti-cheat da FACEIT
   já bloqueou versões antigas (relatos de usuários; a 2.1.0 trocou a assinatura).
-- Licença: driver GPL-2.0 com exceção para programas que falam com ele só por device IO
-  control; módulos LGPL-2.1. O caminho mais simples é o usuário instalar o PawnIO oficial
-  à parte e o app só conversar com ele. Revisar a licença antes de distribuir.
+- Licença: o código do driver é GPL-2.0 com exceção para programas que falam com ele só por
+  device IO control, e os módulos são LGPL-2.1. O instalador oficial pode ser redistribuído, mas
+  o autor recomenda mandar o usuário baixar em pawnio.eu. Revisar tudo antes de distribuir.
+- A confirmar na implementação: se o app precisa rodar como administrador para usar o driver.
 - Sem ele, o app funciona e mostra "sem leitura" nesses campos.
 
 WinRing0 e parecidos estão fora do projeto.
