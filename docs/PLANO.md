@@ -175,6 +175,59 @@ com anti-cheat, o painel de dentro continua recusando e fica só a janela por ci
   sobreposição.
 - Medir o custo em FPS com a sobreposição ligada e desligada.
 
+## Otimizações do Windows
+
+Fase futura. Nada implementado. Telas já desenhadas.
+
+- Dois níveis, Recomendado e Avançado. Nada vem marcado. Cada ajuste diz o que faz e o risco.
+- Fora: Defender, Windows Update, firewall e qualquer proteção do Windows.
+- Não prometer mais FPS. O app oferece medir antes e depois.
+
+Como aplica:
+
+1. Lê o valor atual. Se já estiver assim, diz isso e não mexe.
+2. Mostra a lista do que vai mudar e pede confirmação.
+3. Cria um ponto de restauração e confere se ele existe. O Windows pode pular a criação quando há um recente.
+   Sem ponto confirmado, não muda nada.
+4. Grava no disco o valor de antes, inclusive "não existia", e só então muda. Depois lê de novo para conferir.
+5. "Desfazer" volta ao valor gravado. Se outro programa mudou depois, avisa antes de voltar.
+
+Permissão: ajuste que vale para o PC todo precisa de administrador. Um programa separado, `coolhead-ajustes`, abre
+só na hora, com o pedido do Windows, faz os ajustes confirmados e fecha. Ele aceita só ajustes da nossa lista, nunca
+uma chave ou um comando livre. O serviço dos sensores continua sem receber comando.
+
+Fontes:
+
+- [WinUtil](https://github.com/ChrisTitusTech/winutil/blob/main/LICENSE): MIT, conferida em 27/12/2026. Serve de
+  referência para escolher os ajustes. Crédito no README; se algum trecho for copiado, o aviso de licença vai junto.
+- O&O ShutUp10++: programa fechado. Não embutir nem copiar. Os ajustes de privacidade saem da documentação da Microsoft.
+- Cada ajuste entra só com fonte oficial e teste de aplicar e desfazer. Conferir quais não valem no Windows Home.
+
+Ordem: ler o estado sem mudar nada; aplicar e desfazer poucos ajustes do usuário, sem administrador; os que pedem
+administrador; por fim Modo Jogo, inicialização e limpeza. Testar primeiro em máquina virtual.
+
+## Conectar IA (MCP)
+
+Fase futura. Nada implementado. MCP é o padrão que deixa uma IA usar as ferramentas de um programa. Vem desligado.
+
+- `coolhead-mcp.exe`, em Rust, com o [kit oficial](https://github.com/modelcontextprotocol/rust-sdk) (`rmcp`, Apache-2.0,
+  com partes antigas em MIT). A IA abre o programa por stdio. Não abre porta de rede; HTTP só entra se for preciso, em
+  127.0.0.1 e com chave.
+- Ele não lê nem muda nada sozinho: repassa o pedido ao Coolhead aberto por um pipe local. Com o app fechado ou a
+  conexão desligada, responde isso.
+
+| Tipo | Ferramentas | Confirmação |
+|---|---|---|
+| Leitura | Sensores, programas abertos, sessões gravadas, lista de otimizações e o que já foi mudado | Só ligar a conexão |
+| Ação | Aplicar ou desfazer ajuste, iniciar teste | Toda vez, dentro do Coolhead |
+
+- O texto do pedido é do Coolhead. O motivo dado pela IA aparece entre aspas, como texto dela.
+- Sem "permitir sempre". Sem resposta em 2 minutos, recusa. O registro guarda quem pediu.
+- Avisar ao ligar: o que a IA lê, inclusive nomes de programas abertos, pode ir para a empresa dela.
+- Nunca expor número de série, caminho de arquivo ou nome do usuário.
+
+Ordem: só leitura, testada com cada IA; as ações entram depois que Otimizações e os testes estiverem prontos.
+
 ## Etapas
 
 1. Núcleo, terminal e janela provisória (feito).
@@ -185,5 +238,7 @@ com anti-cheat, o painel de dentro continua recusando e fica só a janela por ci
 6. Sobreposição em jogo: janela nossa e painel dentro do jogo (primeira versão do painel, sem teste em jogo).
 7. Benchmarks de CPU, memória, disco e GPU, com resultado salvo. Sempre com aviso antes.
 8. Instalador e releases: [plano](INSTALADOR.md).
+9. Otimizações do Windows, depois das etapas 4 a 7.
+10. Conectar IA: leitura depois da etapa 5; ações depois da 9.
 
 As telas das etapas 4 a 7 dependem de desenho aprovado. O núcleo de cada uma pode ser feito antes.
