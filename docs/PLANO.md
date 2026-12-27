@@ -269,6 +269,48 @@ Liga quando um programa marcado como jogo abre e desfaz tudo quando ele fecha.
   medida", sem tratar como certeza, e oferecer repetir.
 - Depende da gravação testada com jogo de verdade (etapa 5). Vale só para aquele jogo e aquele PC.
 
+## Testes e ajustes com IA: o que dá para fazer
+
+Fase futura. Nada implementado, telas em proposta. Os limites da placa abaixo foram lidos numa RTX 4060 com driver
+621.47, sem mudar nada. Nenhuma escrita foi testada.
+
+| Ajuste | Dá pelo Windows? | Faixa lida | Some ao reiniciar? |
+|---|---|---|---|
+| Placa: limite de energia | Sim, NVML, com administrador | 90 a 115 W; o padrão já é o máximo, só dá para baixar | Sim, documentado |
+| Placa: teto de clock | Sim, NVML, com administrador | Até 3105 MHz | Sim, documentado |
+| Placa: deslocamento de clock | Sim, NVML, com administrador | Núcleo -1000 a +1000 MHz; memória -2000 a +6000 MHz | Não documentado, testar |
+| Placa: ventoinha | Sim, NVML; conferir se pede administrador | 30 a 100 %, um controle só | Não documentado, testar |
+| Placa: curva de voltagem | Fora: sem função pública encontrada na NVML nem na NVAPI | | |
+| Ryzen 5 5600: Curve Optimizer | Talvez, pelo PawnIO | Falta testar | Relato em 5800X3D: sim, e também ao suspender |
+
+- A faixa que o driver aceita não é faixa segura. O Coolhead usa limites próprios, bem menores.
+- Menos voltagem na placa só de forma indireta: subir um pouco o clock, pôr um teto e baixar o limite de energia.
+- Ventoinha manual: a NVIDIA avisa que o programa passa a responder pela temperatura e que velocidade baixa demais pode
+  queimar a placa. Se o Coolhead travar, alguém precisa voltar para Automático: isso fica num processo separado, que
+  vigia o app. Sem ele pronto, ventoinha não entra.
+- Curve Optimizer: o módulo RyzenSMU do PawnIO reconhece essa família e repassa comandos ao processador. Os comandos
+  não são documentados pela AMD, e o projeto público que os usa é GPL-3.0: não copiar código. Fica por último. O módulo
+  aceita qualquer comando de 0 a 255, então a lista do que é permitido tem de ser nossa.
+- O serviço dos sensores continua sem receber comando. Quem muda é o `coolhead-ajustes`, só com valores da nossa lista.
+- Gravar em disco o valor anterior antes de cada mudança, e conferir os valores ao abrir e ao voltar da suspensão.
+- Limite de temperatura: placa, o alvo que ela informa (83 °C na RTX 4060; ela reduz o clock por calor aos 95 °C e desliga aos 100 °C).
+  Processador, o valor de `cpu_limits.txt`. O teste para antes, com folga.
+
+Testes:
+
+- Latência da memória: dá com código próprio, sem administrador. Mede acesso aleatório num bloco maior que o cache.
+- Temperatura do disco: o Windows negou sem administrador. Precisa passar pelo serviço dos sensores.
+- Cena 3D: desenhar numa imagem fora da tela deve medir sem depender da janela visível. Confirmar no protótipo.
+  A janela mostra só uma prévia, e o custo dela entra na medição.
+
+Em aberto: uma confirmação para o plano inteiro ou uma por ajuste, e o prazo de 10 minutos. Não programar antes disso.
+
+Fontes: [NVML](https://github.com/NVIDIA/go-nvml/blob/main/gen/nvml/nvml.h),
+[RyzenSMU](https://github.com/namazso/PawnIO.Modules/blob/main/RyzenSMU.p),
+[ZenStates-Core](https://github.com/irusanov/ZenStates-Core),
+[relato sobre o 5800X3D](https://github.com/PrimeO7/How-to-undervolt-AMD-RYZEN-5800X3D-Guide-with-PBO2-Tuner),
+[NVIDIA sobre voltagem](https://forums.developer.nvidia.com/t/documentation-on-voltage-control-in-nvml/290980).
+
 ## Conectar IA (MCP)
 
 Fase futura. Nada implementado. MCP é o padrão que deixa uma IA usar as ferramentas de um programa. Vem desligado.
