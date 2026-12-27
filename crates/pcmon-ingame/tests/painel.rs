@@ -19,7 +19,9 @@ fn panel_appears_and_leaves() {
     let mut game = Command::new(debug.join(r"examples\alvo.exe"));
     game.arg("9").stdout(Stdio::piped());
     if fullscreen {
-        game.arg("--tela-cheia");
+        // Sem isto, o Windows troca a exclusiva por "tela cheia otimizada". Vale só neste processo.
+        game.arg("--tela-cheia")
+            .env("__COMPAT_LAYER", "DISABLEDXMAXIMIZEDWINDOWEDMODE");
     }
     let mut game = game.spawn().unwrap();
     let output = BufReader::new(game.stdout.take().unwrap());

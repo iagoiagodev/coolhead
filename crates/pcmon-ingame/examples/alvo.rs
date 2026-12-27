@@ -11,10 +11,15 @@ use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Dxgi::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{BOOL, Result, w};
+use windows::core::{Result, w};
 
 const COLOR: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
 
+#[link(name = "gdi32")]
+unsafe extern "system" {
+    /// 1 quando um programa é dono da tela de verdade, sem o Windows compor a imagem no meio.
+    fn D3DKMTCheckExclusiveOwnership() -> u8;
+}
 unsafe extern "system" fn window_proc(window: HWND, message: u32, a: WPARAM, b: LPARAM) -> LRESULT {
     // SAFETY: repassa exatamente o que o Windows mandou.
     unsafe { DefWindowProcW(window, message, a, b) }
@@ -118,10 +123,10 @@ fn main() -> Result<()> {
             chain.Present(1, DXGI_PRESENT(0)).ok()?;
             if start.elapsed() >= next {
                 next += Duration::from_millis(250);
-                let mut exclusive = BOOL(0);
-                chain.GetFullscreenState(Some(&mut exclusive), None)?;
+                // `GetFullscreenState` diz sim até quando o Windows troca por "tela cheia otimizada".
+                let exclusive = D3DKMTCheckExclusiveOwnership() == 1;
                 let changed = changed_pixels(&device, &context, &buffer)?;
-                println!("pixels={changed} exclusiva={}", exclusive.as_bool());
+                println!("pixels={changed} exclusiva={}", exclusive);
             }
         }
         if fullscreen {

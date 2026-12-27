@@ -148,7 +148,14 @@ Estado do painel dentro do jogo:
 
 - Testado num programa próprio de DirectX 11 (`crates/pcmon-ingame/tests/painel.rs`), em janela e em
   tela cheia exclusiva (1920x1080): o painel aparece, troca o texto e sai sem derrubar o programa.
-  Ainda NÃO foi testado num jogo de verdade.
+- Testado num jogo de verdade, It Takes Two (DirectX 11, 64 bits, só no menu): apareceu sem borda e em
+  exclusiva, trocou o texto e saiu, várias vezes, sem derrubar o jogo. Falta testar durante a partida.
+- O Windows costuma trocar a exclusiva por "tela cheia otimizada". Para testar a de verdade, é preciso
+  desligar as otimizações de tela inteira daquele jogo e desfazer depois. `D3DKMTCheckExclusiveOwnership`
+  diz qual das duas está valendo; `GetFullscreenState` diz sim nas duas.
+- Nesse jogo, a exclusiva só entrou quando a opção "Tela cheia" foi desfeita, com o menu já mostrando
+  "Janela sem borda". Não sabemos por quê.
+- Print comum em exclusiva devolve uma imagem velha. Use `print_tela`, nos exemplos de `pcmon-ingame`.
 - Em 1920x1080 o texto fica pequeno: falta ajustar o tamanho à resolução.
 - Só DirectX 11 de 64 bits. Faltam DirectX 9, OpenGL e 32 bits. A base não tem Vulkan nem DirectX 10.
 - Ainda não está ligado ao aplicativo. Ao ligar: desligado por padrão, ativado por jogo, com aviso
@@ -157,7 +164,7 @@ Estado do painel dentro do jogo:
   teste. Não esconder o painel do anti-cheat nem tentar contornar.
 - A lista não é completa. Jogo on-line fora dela ainda pode banir.
 - A DLL só desenha o texto recebido. Sai sozinha quando o Coolhead fecha ou fica 5 s sem responder.
-- Descobrir se o jogo está em tela cheia exclusiva: ver se o modo de exibição do PresentMon serve.
+- Descobrir se o jogo está em tela cheia exclusiva: usar `D3DKMTCheckExclusiveOwnership`.
 
 Meta: chegar ao nível do FPS Monitor, que desenha dentro do jogo com motor próprio. Ordem do nosso painel:
 
