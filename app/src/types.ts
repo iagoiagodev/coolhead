@@ -9,8 +9,10 @@ export interface Snapshot {
     clock_mhz: Reading;
     threads: { index: number; usage_pct: Reading; clock_mhz: Reading }[];
     temperature_c: Reading;
+    /** Limite que a AMD publica para este modelo. */
+    temperature_max_c: Reading;
     power_w: Reading;
-    driver: "ready" | "not_installed" | "needs_admin" | "unsupported_cpu" | "failed";
+    driver: "ready" | "not_installed" | "needs_service" | "unsupported_cpu" | "failed";
   };
   memory: { total_bytes: number; used_bytes: number; available_bytes: number };
   gpus: {

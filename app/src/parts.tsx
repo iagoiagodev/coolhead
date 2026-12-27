@@ -1,6 +1,6 @@
 // Peças pequenas usadas em mais de uma tela. Ícones e medidas vêm do design do app.
 import type { Theme } from "./hooks";
-import type { Line } from "./logic";
+import type { Line, State } from "./logic";
 
 const PATHS = {
   inicio:
@@ -8,7 +8,6 @@ const PATHS = {
   testes:
     "M4.5 17a8.5 8.5 0 1 1 15 0M12 13l3.5-4.5M12 14.2a1.2 1.2 0 1 0 0-2.4 1.2 1.2 0 0 0 0 2.4Z",
   pc: "M5 5h14a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 16H5a1.5 1.5 0 0 1-1.5-1.5v-8A1.5 1.5 0 0 1 5 5ZM9 20h6M12 16v4",
-  historico: "M12 7.5V12l3 2M4.5 12A7.5 7.5 0 1 0 7 6.4L4.5 8.5M4.5 4.8v3.7h3.7",
   ajustes:
     "M4 8h9M17 8h3M4 16h3M11 16h9M15 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM9 18a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z",
   cpu: "M8.5 6h7A2.5 2.5 0 0 1 18 8.5v7a2.5 2.5 0 0 1-2.5 2.5h-7A2.5 2.5 0 0 1 6 15.5v-7A2.5 2.5 0 0 1 8.5 6ZM10 10h4v4h-4ZM9.5 3v3M14.5 3v3M9.5 18v3M14.5 18v3M3 9.5h3M3 14.5h3M18 9.5h3M18 14.5h3",
@@ -23,6 +22,15 @@ const PATHS = {
   semleitura: "M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17ZM8.5 12h7",
 };
 export type IconName = keyof typeof PATHS;
+
+export const STATE_ICONS: Record<State, IconName> = {
+  ok: "ok",
+  atencao: "atencao",
+  quente: "quente",
+  semlimite: "semleitura",
+  semleitura: "semleitura",
+  carregando: "testes",
+};
 
 export function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
   return (

@@ -1,15 +1,27 @@
 // Telas provisórias: falta o desenho final.
-import { THEMES, useSystemInfo, type Mode, type Settings } from "./hooks";
-import { Icon, Logo, Pills } from "./parts";
+import { THEMES, useSystemInfo, type Mode, type Sensors, type Settings } from "./hooks";
+import { degrees, partStatus, trace } from "./logic";
+import { Curve, Icon, Logo, Pills, STATE_ICONS } from "./parts";
 
 const GB = 1024 ** 3;
 
 export function Appearance(props: {
+  sensors: Sensors;
   settings: Settings;
   shade: "claro" | "escuro";
   change: (part: Partial<Settings>) => void;
 }) {
   const { settings, shade, change } = props;
+  const { data, points, failed } = props.sensors;
+  const status = partStatus("gpu", data, points, failed);
+  const temperature = failed ? null : points.at(-1)?.gpuTemp;
+  const line = trace(
+    failed ? [] : points,
+    (point) => point.gpuTemp,
+    5 * 60_000,
+    220,
+    (celsius) => 78 - (Math.min(100, celsius) / 100) * 76,
+  );
   const modes: [Mode, string][] = [
     ["automatico", "Automático"],
     ["claro", "Claro"],
@@ -30,14 +42,14 @@ export function Appearance(props: {
         {THEMES.map((theme) => (
           <label key={theme.id}>
             <div className="sample" data-tema={theme.id} data-modo={shade} aria-hidden="true">
-              <b>54°</b>
+              <b>{temperature == null ? "—" : `${degrees(temperature, settings.fahrenheit)}°${settings.fahrenheit ? "F" : ""}`}</b>
               <Logo theme={theme.id} shade={shade} size={40} />
               <svg viewBox="0 0 220 80" preserveAspectRatio="none">
-                <path d="M3 52C34 52 44 36 72 36S108 48 132 40 160 14 184 14 206 24 217 26" />
+                <Curve line={line} floor={80} />
               </svg>
               <span>
-                <Icon name="ok" size={18} />
-                Tudo ok
+                <Icon name={STATE_ICONS[status.state]} size={18} />
+                Placa de vídeo: {status.word}
               </span>
             </div>
             <div className="name">

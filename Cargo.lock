@@ -2230,6 +2230,7 @@ dependencies = [
  "pcmon-core",
  "tauri",
  "tauri-build",
+ "windows",
 ]
 
 [[package]]
@@ -2270,6 +2271,15 @@ name = "pcmon-overlay"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "windows",
+]
+
+[[package]]
+name = "pcmon-service"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "pcmon-core",
  "windows",
 ]
 

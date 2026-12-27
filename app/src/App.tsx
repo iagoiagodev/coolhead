@@ -7,12 +7,11 @@ import { Appearance, ThisPc } from "./Pages";
 import { Icon, Logo, Pills, type IconName } from "./parts";
 import { Simple } from "./Simple";
 
-type Page = "inicio" | "testes" | "pc" | "historico" | "ajustes";
-const MENU: [Page & IconName, string, soon?: boolean][] = [
+type Page = "inicio" | "pc" | "ajustes";
+/** Só telas que já funcionam. */
+const MENU: [Page & IconName, string][] = [
   ["inicio", "Início"],
-  ["testes", "Testes", true],
   ["pc", "Meu PC"],
-  ["historico", "Histórico", true],
   ["ajustes", "Ajustes"],
 ];
 const LEVELS: [Level, string][] = [
@@ -55,15 +54,14 @@ export function App() {
           <span data-tauri-drag-region>Coolhead</span>
         </div>
         <nav>
-          {MENU.map(([id, name, soon]) => (
+          {MENU.map(([id, name]) => (
             <button
               key={id}
               type="button"
               aria-current={page === id ? "page" : undefined}
-              aria-disabled={soon}
-              aria-label={soon ? `${name}, em breve` : name}
-              title={soon ? `${name}: em breve` : name}
-              onClick={() => soon || setPage(id)}
+              aria-label={name}
+              title={name}
+              onClick={() => setPage(id)}
             >
               <Icon name={id} size={18} />
               <span>{name}</span>
@@ -84,7 +82,9 @@ export function App() {
       <main>
         {page === "inicio" && <View sensors={sensors} fahrenheit={settings.fahrenheit} />}
         {page === "pc" && <ThisPc />}
-        {page === "ajustes" && <Appearance settings={settings} shade={shade} change={change} />}
+        {page === "ajustes" && (
+          <Appearance sensors={sensors} settings={settings} shade={shade} change={change} />
+        )}
       </main>
     </>
   );

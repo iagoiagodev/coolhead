@@ -6,6 +6,7 @@
 |---|---|---|
 | Núcleo | `crates/pcmon-core` | Lê sensores e informações do PC. Não sabe nada de tela. |
 | Terminal | `crates/pcmon-cli` | Protótipo e diagnóstico: `info`, `watch`, JSON e CSV. |
+| Serviço dos sensores | `crates/pcmon-service` | `coolhead-sensores.exe`: lê a CPU para o app abrir sem administrador. |
 | Janela | `app` | Tauri 2 (Rust) com React e TypeScript. |
 
 Tauri 2 estável, não a versão 3 (ainda alfa em dezembro de 2026).
@@ -25,7 +26,7 @@ Regra: sensor sem leitura é `None`/`null`, nunca zero nem estimativa escondida.
 | CPU, placa-mãe, BIOS, pentes de RAM, discos | CPUID e WMI | Não | Funciona |
 | FPS e tempo de quadro | Intel PresentMon (MIT) | Sim, ou grupo "Performance Log Users" | Liga como administrador; falta testar com jogo ao vivo |
 | Temperatura e saúde dos discos | Windows Storage | Sim (negado sem admin no teste) | A fazer |
-| CPU AMD Ryzen: temperatura e consumo | Driver de kernel (PawnIO) | Sim, para instalar e para ler | Lê (80 °C e 71 W no Ryzen 5 5600); falta comparar com o HWMonitor |
+| CPU AMD Ryzen: temperatura e consumo | Driver de kernel (PawnIO) | Uma vez, para instalar o serviço | Lê como administrador (80 °C e 71 W no Ryzen 5 5600); serviço instalado ainda sem teste; falta comparar com o HWMonitor |
 | CPU Intel: temperatura e consumo | Driver de kernel (PawnIO) | Sim, para instalar e para ler | A fazer |
 | Placa-mãe: ventoinhas, tensões, temperaturas | Driver de kernel (PawnIO) | Sim, para instalar e para ler | Aprovado, a fazer |
 | RAM: latências (CL, tRCD...) | Driver de kernel (PawnIO) | Sim, para instalar e para ler | A investigar |
@@ -54,18 +55,34 @@ proíbe distribuir. O texto da versão 3.1.1 não foi conferido.
 - Licença: o código do driver é GPL-2.0 com exceção para programas que falam com ele só por
   device IO control, e os módulos são LGPL-2.1. O instalador oficial pode ser redistribuído, mas
   o autor recomenda mandar o usuário baixar em pawnio.eu. Revisar tudo antes de distribuir.
-- O driver só aceita SYSTEM e administradores, então o app precisa rodar como administrador para
-  ler a CPU. Hoje ele abre sem isso e diz o que falta; decidir o padrão junto com o instalador.
 - Sem ele, o app funciona e mostra "sem leitura" nesses campos.
 
 WinRing0 e parecidos estão fora do projeto.
 
+## Serviço dos sensores
+
+Pedido em 27/12/2026: abrir sem administrador e já mostrar as temperaturas. O driver só aceita
+SYSTEM e administradores, então quem lê é um serviço do Windows.
+
+- `coolhead-sensores ligar` copia o arquivo para `Arquivos de Programas\Coolhead`, cria o serviço
+  `CoolheadSensores` e inicia. O Windows pede permissão nessa hora e não pede mais. `desligar` remove tudo.
+- O app chama `ligar` pelo botão "Ligar leitura", só se a pessoa clicar.
+- O serviço só envia: temperatura e consumo, uma vez por segundo, por um pipe local. Não recebe comando
+  nenhum e recusa outro computador. Sem app conectado, não lê nada.
+- Inicia com o Windows. Se faltar, o app funciona sem a temperatura do processador e diz o motivo.
+- O instalador precisa levar `coolhead-sensores.exe` na mesma pasta do app, ligar o serviço e remover na
+  desinstalação.
+
 ## Regras da tela Simples
 
-- Médias dos últimos 10 s. Fôlego é 100% menos o maior uso entre CPU, GPU e memória.
-- Atenção: fôlego abaixo de 20%. De 20% a 40%, está ok, mas sem convidar a abrir o jogo.
-- Quente: a GPU chegou ao limite que ela mesma informa (na RTX 4060, 83 °C). Sem essa informação, 87 °C.
-- A temperatura da CPU ainda não muda o estado: falta comparar com o HWMonitor.
+- Mostra a temperatura do processador e da placa de vídeo, cada uma com o próprio estado, pela média dos
+  últimos 10 s. Uma sem leitura não esconde a outra.
+- Quente: chegou ao limite da própria peça. Perto do limite: faltam 10 °C ou menos. Fora disso, normal.
+- Limite da placa: o que ela mesma informa (na RTX 4060, 83 °C). Limite do processador: a temperatura
+  máxima da lista de especificações da AMD, por modelo exato, em `crates/pcmon-core/src/cpu_limits.txt`.
+  Sem limite conhecido, mostra só o número e "Limite desconhecido".
+- Texto só com informação concreta: número, nome da peça, motivo ou o que fazer. Sem frase de efeito.
+- "Na última hora" só com uma hora de leitura; antes, "desde que abriu".
 - A curva da última hora fica só na memória e recomeça quando o app abre.
 
 ## Jogos: detecção, atalhos, sessões e sobreposição

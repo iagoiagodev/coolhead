@@ -1,18 +1,33 @@
-import { Fragment } from "react";
+import { Fragment, type ReactNode } from "react";
 import { useSize, type Sensors } from "./hooks";
-import { format, readings, trace, type Point, type Reading, type Unit } from "./logic";
+import {
+  format,
+  partStatus,
+  readings,
+  trace,
+  type Point,
+  type Reading,
+  type Unit,
+} from "./logic";
 import { Curve } from "./parts";
+import { TurnOn } from "./TurnOn";
 
 const MINUTES = 5;
 const CHARTS: [string, keyof Omit<Point, "t">, Unit][] = [
   ["Temperatura da placa de vídeo", "gpuTemp", "temp"],
+  ["Temperatura do processador", "cpuTemp", "temp"],
   ["Uso da placa de vídeo", "gpuUse", "pct"],
-  ["Uso do processador", "cpuUse", "pct"],
 ];
 
 export function Advanced({ sensors, fahrenheit }: { sensors: Sensors; fahrenheit: boolean }) {
   const { data, points, ranges, failed } = sensors;
   const last = failed ? undefined : points.at(-1);
+  const missing = (key: keyof Point) => {
+    if (!last || last[key] != null) return null;
+    const status = partStatus(key === "cpuTemp" ? "cpu" : "gpu", data, points, failed);
+    if (status.canTurnOn) return <TurnOn note={status.note} />;
+    return <p>{status.note ?? status.word}</p>;
+  };
   return (
     <div className="advanced">
       <section className="charts">
@@ -23,12 +38,13 @@ export function Advanced({ sensors, fahrenheit }: { sensors: Sensors; fahrenheit
             value={format(last?.[key], unit, fahrenheit)}
             points={points}
             pick={(point) => point[key]}
+            missing={missing(key)}
           />
         ))}
       </section>
       <section className="sensors">
         {!data || failed ? (
-          <p>{failed ? "Não consegui ler os sensores. Tentando de novo." : "Lendo os sensores..."}</p>
+          <p>{failed ? "Os sensores pararam de responder. Tentando de novo." : "Lendo os sensores..."}</p>
         ) : (
           <table>
             <thead>
@@ -79,6 +95,7 @@ function Chart(props: {
   value: string;
   points: Point[];
   pick: (point: Point) => Reading;
+  missing: ReactNode;
 }) {
   const [ref, { width, height }] = useSize<HTMLDivElement>();
   const toY = (value: number) => height - 2 - (Math.min(100, value) / 100) * (height - 4);
@@ -94,6 +111,7 @@ function Chart(props: {
         <svg width={width} height={height} aria-hidden="true">
           <Curve line={line} floor={height} />
         </svg>
+        {props.missing}
       </div>
     </figure>
   );

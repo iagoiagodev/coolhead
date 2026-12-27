@@ -22,6 +22,8 @@ pub struct CpuSample {
     pub threads: Vec<ThreadSample>,
     /// Vem do driver PawnIO, assim como o consumo. `driver` diz o motivo quando falta.
     pub temperature_c: Option<f64>,
+    /// Limite que a AMD publica para este modelo. `None` quando o modelo não está na lista.
+    pub temperature_max_c: Option<f64>,
     pub power_w: Option<f64>,
     pub driver: CpuDriverState,
 }
@@ -32,7 +34,8 @@ pub enum CpuDriverState {
     Ready,
     #[default]
     NotInstalled,
-    NeedsAdmin,
+    /// O driver só aceita administradores e o serviço do Coolhead ainda não está ligado.
+    NeedsService,
     /// Por enquanto só AMD Ryzen é lido.
     UnsupportedCpu,
     Failed,

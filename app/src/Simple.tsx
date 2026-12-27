@@ -2,83 +2,79 @@ import { useSize, type Sensors } from "./hooks";
 import {
   busiestDisk,
   degrees,
-  effort,
+  diskLabel,
   format,
+  gb,
   HOUR,
   mainGpu,
-  summarize,
+  mb,
+  partStatus,
+  peak,
+  sum,
   trace,
+  type Part,
+  type Point,
   type Reading,
+  type State,
 } from "./logic";
-import { Curve, Icon, type IconName } from "./parts";
+import { Curve, Icon, STATE_ICONS, type IconName } from "./parts";
+import { TurnOn } from "./TurnOn";
 
-const GB = 1024 ** 3;
 /** Onde fica o "Agora" na largura da tela. */
-const NOW = 0.88;
+const NOW = 0.86;
 /** Faixa de temperatura desenhada na curva, em °C. */
 const COLD = 22;
 const HOT = 102;
+/** Distância mínima entre os nomes das duas linhas. */
+const LABEL_GAP = 24;
+
+const NAMES: Record<Part, string> = { cpu: "Processador", gpu: "Placa de vídeo" };
+const PICK: Record<Part, (point: Point) => Reading> = {
+  cpu: (point) => point.cpuTemp,
+  gpu: (point) => point.gpuTemp,
+};
 
 export function Simple({ sensors, fahrenheit }: { sensors: Sensors; fahrenheit: boolean }) {
   const { data, points, failed } = sensors;
-  const summary = summarize(data, points, failed);
-  const loading = summary.state === "carregando";
+  const loading = !data && !failed;
   const live = failed ? null : data;
-  const gpu = live && mainGpu(live);
-  const temperature = gpu?.temperature_c;
   const last = live ? points.at(-1) : undefined;
-  const memory = live?.memory;
+  const gpu = live && mainGpu(live);
   const disk = live && busiestDisk(live);
+  const size = (used: Reading | undefined, total: Reading | undefined, suffix: string) =>
+    used == null || !total
+      ? "Sem leitura"
+      : `${format(gb(used), "gb", false, true)} de ${Math.round(gb(total)!)} GB${suffix}`;
 
   const cards: [IconName, string, Reading | undefined, string][] = [
-    ["cpu", "Processador", last?.cpuUse, effort(last?.cpuUse ?? null)],
-    ["gpu", "Placa de vídeo", last?.gpuUse, effort(last?.gpuUse ?? null)],
+    ["cpu", "Uso do processador", last?.cpuUse, ghz(live?.cpu.clock_mhz)],
     [
-      "ram",
-      "Memória",
-      last?.memUse,
-      memory?.total_bytes
-        ? `${format(memory.used_bytes / GB, "gb", false, true)} de ${Math.round(memory.total_bytes / GB)} GB em uso`
+      "gpu",
+      "Uso da placa de vídeo",
+      last?.gpuUse,
+      size(gpu?.vram_used_bytes, gpu?.vram_total_bytes, " de vídeo"),
+    ],
+    ["ram", "Memória em uso", last?.memUse, size(live?.memory.used_bytes, live?.memory.total_bytes, "")],
+    [
+      "disco",
+      "Atividade do disco",
+      disk?.active_pct,
+      disk
+        ? `${diskLabel(disk.name).replace(/^(?!Disco)/, "Disco ")}, ${format(mb(sum([disk.read_bytes_per_s, disk.write_bytes_per_s])), "mbs")}`
         : "Sem leitura",
     ],
-    ["disco", "Disco", disk, effort(disk)],
   ];
 
   return (
-    <div className={`simple ${summary.state}`}>
+    <div className="simple">
       <section className="hero">
-        <div>
-          <h2>Placa de vídeo agora</h2>
-          {loading ? (
-            <div className="skeleton big" />
-          ) : (
-            <p className="temperature">
-              {temperature == null ? "—" : degrees(temperature, fahrenheit)}
-              {temperature != null && (
-                <>
-                  <svg viewBox="0 0 52 96" aria-hidden="true">
-                    <circle cx="26" cy="64" r="19" />
-                  </svg>
-                  <span className="hidden">{fahrenheit ? "graus Fahrenheit" : "graus Celsius"}</span>
-                </>
-              )}
-            </p>
-          )}
-        </div>
-        <div className="summary">
-          <p className="status" role="status">
-            <Icon name={loading ? "testes" : (summary.state as IconName)} size={24} />
-            {summary.status}
-          </p>
-          <h1>
-            {summary.title[0]}
-            <br />
-            {summary.title[1]}
-          </h1>
-          <p>{summary.hint}</p>
-        </div>
+        <Temperature part="cpu" sensors={sensors} fahrenheit={fahrenheit} />
+        <Temperature part="gpu" sensors={sensors} fahrenheit={fahrenheit} />
       </section>
-      <LastHour sensors={sensors} live={temperature != null} />
+      <LastHour
+        points={live ? points : []}
+        gpuState={partStatus("gpu", data, points, failed).state}
+      />
       <section className="cards">
         {cards.map(([icon, name, value, note]) => (
           <div key={name}>
@@ -104,7 +100,64 @@ export function Simple({ sensors, fahrenheit }: { sensors: Sensors; fahrenheit: 
   );
 }
 
-function LastHour({ sensors, live }: { sensors: Sensors; live: boolean }) {
+const ghz = (mhz: Reading | undefined) =>
+  mhz == null
+    ? "Sem leitura"
+    : `${(mhz / 1000).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} GHz`;
+
+function Temperature(props: { part: Part; sensors: Sensors; fahrenheit: boolean }) {
+  const { part, fahrenheit } = props;
+  const { data, points, failed } = props.sensors;
+  const status = partStatus(part, data, points, failed);
+  const now = failed || !data ? null : PICK[part](points.at(-1)!);
+  const top = now == null ? null : peak(points, PICK[part]);
+
+  return (
+    <div className={`part ${status.state}`}>
+      <h2>
+        <Icon name={part} />
+        {NAMES[part]}
+      </h2>
+      <div className="reading">
+        {status.state === "carregando" ? (
+          <div className="skeleton big" />
+        ) : (
+          now != null && (
+            <p className="temperature">
+              {degrees(now, fahrenheit)}
+              <svg viewBox="0 0 52 96" aria-hidden="true">
+                <circle cx="26" cy="64" r="19" />
+              </svg>
+              {/* 127° sem a letra parece superaquecimento. */}
+              {fahrenheit && (
+                <span className="unit" aria-hidden="true">
+                  F
+                </span>
+              )}
+              <span className="hidden">{fahrenheit ? "graus Fahrenheit" : "graus Celsius"}</span>
+            </p>
+          )
+        )}
+        <div className="status">
+          <p className="word" role="status">
+            <Icon name={STATE_ICONS[status.state]} size={24} />
+            {status.word}
+          </p>
+          {status.canTurnOn ? (
+            <TurnOn note={status.note} />
+          ) : (
+            <p>
+              {status.note ??
+                (top && `Máxima ${top.period}: ${degrees(top.value, fahrenheit)}°${fahrenheit ? "F" : ""}`)}
+            </p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function LastHour({ points, gpuState }: { points: Point[]; gpuState: State }) {
   const [ref, { width, height }] = useSize<HTMLDivElement>();
   const now = width * NOW;
   const base = height * 0.8;
@@ -112,12 +165,22 @@ function LastHour({ sensors, live }: { sensors: Sensors; live: boolean }) {
     const level = Math.min(1, Math.max(0, (celsius - COLD) / (HOT - COLD)));
     return base - level * (base - 12);
   };
-  const line = trace(live ? sensors.points : [], (point) => point.gpuTemp, HOUR, now, toY);
-  const start = line.parts[0]?.[0];
-  const middle = height * 0.48;
+  const lines = (["cpu", "gpu"] as const).map((part) => ({
+    part,
+    line: trace(points, PICK[part], HOUR, now, toY),
+  }));
+  const ends = lines
+    .flatMap(({ part, line }) => (line.last ? [{ part, y: line.last[1] }] : []))
+    .sort((a, b) => a.y - b.y);
+  // Com temperaturas parecidas, afasta os dois nomes por igual.
+  const push = ends.length === 2 ? Math.max(0, LABEL_GAP - (ends[1].y - ends[0].y)) / 2 : 0;
 
   return (
-    <section className="hour" ref={ref} aria-label="Temperatura da placa de vídeo na última hora">
+    <section
+      className={`hour ${gpuState}`}
+      ref={ref}
+      aria-label="Temperatura do processador e da placa de vídeo na última hora"
+    >
       <svg width={width} height={height} aria-hidden="true">
         <defs>
           <linearGradient id="fade" x1="0" y1="0" x2="0" y2="1">
@@ -125,25 +188,41 @@ function LastHour({ sensors, live }: { sensors: Sensors; live: boolean }) {
             <stop className="bottom" offset="1" />
           </linearGradient>
         </defs>
-        {/* Tracejado: ainda não havia leitura aqui. */}
-        {!line.last && <path className="empty" d={`M0 ${middle}H${width}`} />}
-        {start && start[0] > 12 && (
-          <path className="empty" d={`M0 ${start[1]}H${start[0] - 8}`} />
+        {ends.length ? (
+          <path className="guide" d={`M${now} 4V${base}`} />
+        ) : (
+          <path className="empty" d={`M0 ${height * 0.48}H${width}`} />
         )}
-        <Curve line={line} floor={height} />
-        {line.last && (
-          <>
-            <path className="guide" d={`M${now} ${line.last[1] + 20}V${height * 0.79}`} />
-            <circle className="halo" cx={now} cy={line.last[1]} r="13" />
-            <circle className="dot" cx={now} cy={line.last[1]} r="6.5" />
-          </>
-        )}
+        {lines.map(({ part, line }) => {
+          const start = line.parts[0]?.[0];
+          return (
+            <g key={part} className={part}>
+              {/* Tracejado: ainda não havia leitura aqui. */}
+              {start && start[0] > 12 && (
+                <path className="empty" d={`M0 ${start[1]}H${start[0] - 8}`} />
+              )}
+              <Curve line={line} floor={height} />
+              {line.last && <circle className="dot" cx={now} cy={line.last[1]} r="6" />}
+            </g>
+          );
+        })}
       </svg>
-      <span style={{ left: "var(--inside)" }}>Há 1 hora</span>
-      <span className="centre" style={{ left: `${NOW * 50}%` }}>
+      {ends.map(({ part, y }, index) => (
+        <span
+          key={part}
+          className={`name-of ${part}`}
+          style={{ left: now + 16, top: y + (index ? push : -push) }}
+        >
+          {NAMES[part]}
+        </span>
+      ))}
+      <span className="time" style={{ left: "var(--inside)" }}>
+        Há 1 hora
+      </span>
+      <span className="time centre" style={{ left: `${NOW * 50}%` }}>
         Há 30 min
       </span>
-      <strong className="centre" style={{ left: `${NOW * 100}%` }}>
+      <strong className="time centre" style={{ left: `${NOW * 100}%` }}>
         Agora
       </strong>
     </section>

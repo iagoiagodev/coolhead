@@ -9,11 +9,13 @@ use anyhow::{Context, Result, bail};
 use sysinfo::System;
 
 use crate::apps::{has_exited, open};
-use crate::cpu_driver::CpuDriver;
+use crate::cpu_driver::{CpuDriver, temperature_max_c};
+use crate::cpu_link::{CpuLink, Reading};
 use crate::fps::FpsReader;
 use crate::gpu::GpuReader;
 use crate::model::{
-    CpuSample, DiskSample, FpsState, MemorySample, NetworkSample, Snapshot, ThreadSample,
+    CpuDriverState, CpuSample, DiskSample, FpsState, MemorySample, NetworkSample, Snapshot,
+    ThreadSample,
 };
 use crate::pdh::{Counter, Query};
 use crate::session::{Game, PcSetup, Recording, RecordingStatus, Session};
@@ -33,6 +35,9 @@ pub struct Sampler {
     system: System,
     gpu: GpuReader,
     cpu_driver: CpuDriver,
+    /// Só quando o app não pode abrir o driver.
+    cpu_link: Option<CpuLink>,
+    cpu_max_c: Option<f64>,
     fps: Result<FpsReader, FpsState>,
     /// O jogo da gravação em andamento, para saber quando ele fecha.
     recorded_game: Option<OwnedHandle>,
@@ -46,6 +51,7 @@ impl Sampler {
     /// `presentmon` é o caminho do PresentMon; sem ele, o FPS fica desligado.
     pub fn new(presentmon: Option<&Path>) -> Result<Self> {
         let query = Query::new()?;
+        let cpu_driver = CpuDriver::open();
         let mut sampler = Self {
             // Tempo ocupado. % Processor Utility infla o uso quando o turbo está ativo.
             cpu_usage: query.add(r"\Processor Information(*)\% Processor Time"),
@@ -59,7 +65,9 @@ impl Sampler {
             query,
             system: System::new()?,
             gpu: GpuReader::new(),
-            cpu_driver: CpuDriver::open(),
+            cpu_link: (cpu_driver.state() == CpuDriverState::NeedsService).then(CpuLink::new),
+            cpu_driver,
+            cpu_max_c: temperature_max_c(),
             fps: presentmon.map_or(Err(FpsState::Off), |exe| {
                 FpsReader::start(exe).map_err(|_| FpsState::Failed)
             }),
@@ -179,6 +187,16 @@ impl Sampler {
         threads.sort_unstable();
         threads.dedup();
 
+        let chip = self
+            .cpu_link
+            .as_ref()
+            .and_then(CpuLink::latest)
+            .unwrap_or_else(|| Reading {
+                state: self.cpu_driver.state(),
+                temperature_c: self.cpu_driver.temperature_c(),
+                power_w: self.cpu_driver.power_w(),
+            });
+
         CpuSample {
             usage_pct: usage_of(TOTAL),
             clock_mhz: clock_of(TOTAL),
@@ -191,9 +209,10 @@ impl Sampler {
                     clock_mhz: clock_of(name),
                 })
                 .collect(),
-            temperature_c: self.cpu_driver.temperature_c(),
-            power_w: self.cpu_driver.power_w(),
-            driver: self.cpu_driver.state(),
+            temperature_c: chip.temperature_c,
+            temperature_max_c: self.cpu_max_c,
+            power_w: chip.power_w,
+            driver: chip.state,
         }
     }
 

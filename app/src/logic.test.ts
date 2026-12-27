@@ -3,29 +3,32 @@ import { test } from "node:test";
 import { example } from "./demo.ts";
 import {
   diskLabel,
-  effort,
   format,
+  HOUR,
+  partStatus,
+  peak,
   readings,
-  summarize,
   toPoint,
   trace,
   widen,
+  type Part,
   type Point,
 } from "./logic.ts";
 
 const point = (t: number, gpuTemp: number | null): Point => ({
   t,
+  cpuTemp: null,
   gpuTemp,
   gpuUse: 0,
   cpuUse: 0,
   memUse: 0,
 });
-const summaryOf = (data: ReturnType<typeof example>) => summarize(data, [toPoint(data)], false);
+const statusOf = (part: Part, data: ReturnType<typeof example>) =>
+  partStatus(part, data, [toPoint(data)], false);
 
 test("sem leitura nunca vira zero", () => {
   assert.equal(format(null, "pct"), "—");
   assert.equal(format(0, "pct"), "0%");
-  assert.equal(effort(null), "Sem leitura");
 });
 
 test("números em português e temperatura em °F", () => {
@@ -35,36 +38,52 @@ test("números em português e temperatura em °F", () => {
   assert.equal(format(54, "temp", false, true), "54");
 });
 
-test("estados do resumo", () => {
-  assert.equal(summarize(null, [], false).state, "carregando");
-  assert.equal(summarize(null, [], true).title[1], "os sensores.");
-  assert.equal(summaryOf(example({ gpuTemp: null })).state, "semleitura");
+test("cada peça usa o próprio limite", () => {
+  assert.deepEqual(statusOf("gpu", example({ gpuTemp: 76 })), { state: "ok", word: "Normal" });
+  assert.equal(statusOf("gpu", example({ gpuTemp: 78 })).word, "Perto do limite");
+  assert.equal(statusOf("gpu", example({ gpuTemp: 87 })).word, "Quente");
+  // 78 °C ainda é normal para um processador de 90 °C.
+  assert.equal(statusOf("cpu", example({ cpuTemp: 78 })).word, "Normal");
+  assert.equal(statusOf("cpu", example({ cpuTemp: 90 })).word, "Quente");
 
-  const ok = summaryOf(example({}));
-  assert.equal(ok.state, "ok");
-  assert.equal(ok.hint, "Sobram 62% de força. Pode abrir o jogo.");
-
-  assert.equal(summaryOf(example({ gpuUse: 88 })).state, "atencao");
-  assert.equal(summaryOf(example({ gpuUse: 97, gpuTemp: 95 })).state, "quente");
+  const unknown = example({ cpuTemp: 99 });
+  unknown.cpu.temperature_max_c = null;
+  assert.equal(statusOf("cpu", unknown).word, "Limite desconhecido");
 });
 
-test("com pouca folga ou jogo aberto, não manda abrir o jogo", () => {
-  assert.doesNotMatch(summaryOf(example({ gpuUse: 70 })).hint, /Pode abrir/);
-  const playing = example({ gpuUse: 97 });
-  playing.fps = { app: "jogo.exe", pid: 1, fps: 90, frame_time_ms: 11, low_1pct_fps: null };
-  assert.match(summaryOf(playing).hint, /isso é normal/);
+test("sem leitura diz o motivo e uma peça não derruba a outra", () => {
+  assert.equal(partStatus("cpu", null, [], false).state, "carregando");
+  assert.equal(partStatus("cpu", null, [], true).state, "semleitura");
+  assert.match(statusOf("gpu", example({ gpuTemp: null })).note!, /NVIDIA não respondeu/);
+
+  const off = example({ cpuTemp: null, t: 60_000 });
+  const points = [toPoint(example({ cpuTemp: null })), toPoint(off)];
+  assert.equal(partStatus("cpu", off, points, false).canTurnOn, true);
+  assert.equal(partStatus("gpu", off, points, false).word, "Normal");
+  // Recém-aberto, o serviço ainda pode responder: não oferece o botão.
+  assert.equal(partStatus("cpu", off, [toPoint(off)], false).state, "carregando");
 });
 
 test("um pico curto não muda o estado", () => {
   const calm = Array.from({ length: 9 }, (_, i) => toPoint(example({ t: i * 1000 })));
-  const spike = example({ t: 9000, gpuUse: 100 });
-  assert.equal(summarize(spike, [...calm, toPoint(spike)], false).state, "ok");
+  const spike = example({ t: 9000, gpuTemp: 95 });
+  assert.equal(partStatus("gpu", spike, [...calm, toPoint(spike)], false).word, "Normal");
+});
+
+test("a máxima só fala em última hora quando há uma hora de leitura", () => {
+  const temp = (p: Point) => p.gpuTemp;
+  assert.deepEqual(peak([point(0, 50), point(60_000, 71), point(90_000, 60)], temp), {
+    value: 71,
+    period: "desde que abriu",
+  });
+  assert.equal(peak([point(0, 50), point(HOUR, 60)], temp)!.period, "na última hora");
+  assert.equal(peak([point(0, null)], temp), null);
 });
 
 test("mínimo e máximo ignoram falta de leitura", () => {
-  let ranges = widen({}, readings(example({ gpuTemp: 54 })));
-  ranges = widen(ranges, readings(example({ gpuTemp: null })));
-  ranges = widen(ranges, readings(example({ gpuTemp: 41 })));
+  let ranges = widen({}, readings(example({ gpuTemp: 54, cpuTemp: null })));
+  ranges = widen(ranges, readings(example({ gpuTemp: null, cpuTemp: null })));
+  ranges = widen(ranges, readings(example({ gpuTemp: 41, cpuTemp: null })));
   assert.deepEqual(ranges["gpu.temp"], { min: 41, max: 54 });
   assert.equal(ranges["cpu.temp"], undefined);
 });

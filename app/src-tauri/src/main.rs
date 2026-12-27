@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod permission;
+
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -14,6 +16,16 @@ use tauri::{AppHandle, Emitter, Manager, RunEvent};
 async fn system_info() -> Result<SystemInfo, String> {
     tauri::async_runtime::spawn_blocking(read_system_info)
         .await
+        .map_err(|e| e.to_string())
+}
+
+/// Liga o serviço que lê o processador. O Windows mostra o pedido de permissão ao usuário.
+/// Devolve `false` se ele recusar.
+#[tauri::command]
+async fn turn_on_cpu_reading() -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(permission::turn_on_service)
+        .await
+        .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())
 }
 
@@ -48,7 +60,7 @@ fn main() {
     let sampling = Arc::new(Mutex::new(None));
     let (stop, running) = (Arc::clone(&closing), Arc::clone(&sampling));
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![system_info])
+        .invoke_handler(tauri::generate_handler![system_info, turn_on_cpu_reading])
         .setup(move |app| {
             let handle = app.handle().clone();
             let presentmon = app.path().resolve(

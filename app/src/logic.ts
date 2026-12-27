@@ -5,6 +5,7 @@ export type Reading = number | null;
 
 export interface Point {
   t: number;
+  cpuTemp: Reading;
   gpuTemp: Reading;
   gpuUse: Reading;
   cpuUse: Reading;
@@ -27,32 +28,30 @@ export interface Group {
 export type Ranges = Record<string, { min: number; max: number }>;
 
 export const HOUR = 3_600_000;
-/** O resumo usa a média dos últimos segundos, para não piscar entre um estado e outro. */
+/** O estado usa a média dos últimos segundos, para não piscar entre um e outro. */
 const AVERAGE_MS = 10_000;
-const LOW_HEADROOM = 20;
-const PLAY_HEADROOM = 40;
-/** Só para placas que não informam o próprio limite. */
-const FALLBACK_MAX_C = 87;
+const NEAR_LIMIT_C = 10;
+const SERVICE_START_MS = 5000;
 
 const CPU_REASON = {
   ready: undefined,
-  not_installed: "falta o driver",
-  needs_admin: "abra como admin",
-  unsupported_cpu: "sem suporte ainda",
+  not_installed: "falta o driver PawnIO",
+  needs_service: "ligue a leitura",
+  unsupported_cpu: "só lê AMD Ryzen",
   failed: "driver sem resposta",
 };
 const FPS_REASON = {
   off: "desligado",
   ready: "nenhum jogo aberto",
-  needs_permission: "abra como admin",
+  needs_permission: "precisa de administrador",
   failed: "o medidor parou",
 };
 
-const gb = (bytes: Reading) => (bytes == null ? null : bytes / 1024 ** 3);
-const mb = (bytes: Reading) => (bytes == null ? null : bytes / 1024 ** 2);
+export const gb = (bytes: Reading) => (bytes == null ? null : bytes / 1024 ** 3);
+export const mb = (bytes: Reading) => (bytes == null ? null : bytes / 1024 ** 2);
 
 const known = (values: Reading[]) => values.filter((value) => value != null);
-const sum = (values: Reading[]) => {
+export const sum = (values: Reading[]) => {
   const read = known(values);
   return read.length ? read.reduce((a, b) => a + b, 0) : null;
 };
@@ -69,13 +68,18 @@ const average = (values: Reading[]) => {
 export const mainGpu = (data: Snapshot) =>
   data.gpus.find((gpu) => gpu.temperature_c != null) ?? data.gpus[0];
 
-export const busiestDisk = (data: Snapshot) => highest(data.disks.map((d) => d.active_pct));
+export const busiestDisk = (data: Snapshot) =>
+  data.disks.reduce<Snapshot["disks"][number] | undefined>(
+    (busiest, disk) => ((disk.active_pct ?? -1) > (busiest?.active_pct ?? -1) ? disk : busiest),
+    undefined,
+  );
 
 export function toPoint(data: Snapshot): Point {
   const gpu = mainGpu(data);
   const { used_bytes, total_bytes } = data.memory;
   return {
     t: data.timestamp_ms,
+    cpuTemp: data.cpu.temperature_c,
     gpuTemp: gpu?.temperature_c ?? null,
     gpuUse: gpu?.usage_pct ?? null,
     cpuUse: data.cpu.usage_pct,
@@ -237,81 +241,73 @@ export function format(value: Reading | undefined, unit: Unit, fahrenheit = fals
   return bare ? number : number + SUFFIX[unit];
 }
 
-export function effort(pct: Reading) {
-  if (pct == null) return "Sem leitura";
-  if (pct < 5) return "Quase parado";
-  if (pct < 60) return "Trabalhando leve";
-  if (pct < 85) return "Trabalhando bastante";
-  if (pct < 95) return "Quase no máximo";
-  return "No máximo";
-}
-
-export type State = "ok" | "atencao" | "quente" | "semleitura" | "carregando";
-export interface Summary {
+export type State = "ok" | "atencao" | "quente" | "semlimite" | "semleitura" | "carregando";
+export type Part = "cpu" | "gpu";
+export interface Status {
   state: State;
-  status: string;
-  title: [string, string];
-  hint: string;
+  word: string;
+  /** O que aconteceu e o que fazer. Vazio quando basta a máxima. */
+  note?: string;
+  /** A pessoa resolve com o botão "Ligar leitura". */
+  canTurnOn?: boolean;
 }
 
-const NO_GPU: Summary = {
-  state: "semleitura",
-  status: "Sem leitura",
-  title: ["Não consegui ler", "a placa de vídeo."],
-  hint: "O driver dela não respondeu. O resto segue normal.",
+const LOADING: Status = { state: "carregando", word: "Lendo o sensor" };
+const missing = (note: string): Status => ({ state: "semleitura", word: "Sem leitura", note });
+
+const CPU_MISSING: Record<Snapshot["cpu"]["driver"], Status> = {
+  ready: missing("O processador não respondeu."),
+  needs_service: { ...missing("O Windows pede sua permissão uma vez."), canTurnOn: true },
+  not_installed: missing("Falta instalar o driver PawnIO."),
+  unsupported_cpu: missing("Por enquanto, só processadores AMD Ryzen."),
+  failed: missing("O driver PawnIO não respondeu."),
 };
-const NO_SENSORS: Summary = {
-  state: "semleitura",
-  status: "Sem leitura",
-  title: ["Não consegui ler", "os sensores."],
-  hint: "Estou tentando de novo sozinho.",
-};
-const LOADING: Summary = {
-  state: "carregando",
-  status: "Lendo os sensores",
-  title: ["Só um instante,", "já vou te dizer."],
-  hint: "A primeira leitura leva alguns segundos.",
+const HOT: Record<Part, string> = {
+  cpu: "Chegou ao limite do processador. Feche o programa mais pesado e confira a ventoinha.",
+  gpu: "Chegou ao limite da placa. Pause o jogo e confira se a saída de ar está livre.",
 };
 
-export function summarize(data: Snapshot | null, points: Point[], failed: boolean): Summary {
-  if (failed) return NO_SENSORS;
+export function partStatus(
+  part: Part,
+  data: Snapshot | null,
+  points: Point[],
+  failed: boolean,
+): Status {
+  if (failed) return missing("Os sensores pararam de responder. Tentando de novo.");
   const now = points.at(-1);
   if (!data || !now) return LOADING;
-  if (now.gpuTemp == null) return NO_GPU;
+  const pick = (point: Point) => (part === "cpu" ? point.cpuTemp : point.gpuTemp);
 
+  if (pick(now) == null) {
+    if (part === "gpu") {
+      return missing(
+        data.gpus.length
+          ? "O driver da NVIDIA não respondeu."
+          : "Nenhuma placa NVIDIA encontrada.",
+      );
+    }
+    // O serviço leva alguns segundos para mandar a primeira leitura.
+    if (data.cpu.driver === "needs_service" && now.t - points[0].t < SERVICE_START_MS) {
+      return LOADING;
+    }
+    return CPU_MISSING[data.cpu.driver];
+  }
+
+  const limit = part === "cpu" ? data.cpu.temperature_max_c : mainGpu(data)?.temperature_max_c;
+  if (limit == null) return { state: "semlimite", word: "Limite desconhecido" };
   const recent = points.filter((point) => now.t - point.t <= AVERAGE_MS);
-  const temperature = average(recent.map((point) => point.gpuTemp))!;
-  if (Math.round(temperature) >= (mainGpu(data)?.temperature_max_c ?? FALLBACK_MAX_C)) {
-    return {
-      state: "quente",
-      status: "Quente",
-      title: ["Sua placa de vídeo", "esquentou demais."],
-      hint: "Pause o jogo e veja se a saída de ar está livre.",
-    };
-  }
+  const temperature = Math.round(average(recent.map(pick))!);
+  if (temperature >= limit) return { state: "quente", word: "Quente", note: HOT[part] };
+  if (temperature >= limit - NEAR_LIMIT_C) return { state: "atencao", word: "Perto do limite" };
+  return { state: "ok", word: "Normal" };
+}
 
-  const busiest = highest([
-    average(recent.map((point) => point.cpuUse)),
-    average(recent.map((point) => point.gpuUse)),
-    average(recent.map((point) => point.memUse)),
-  ]);
-  const left = Math.max(0, Math.round(100 - (busiest ?? 0)));
-  if (left < LOW_HEADROOM) {
-    return {
-      state: "atencao",
-      status: "Atenção",
-      title: ["Seu PC está no", "limite da força."],
-      hint: data.fps
-        ? `Sobram só ${left}%. Com o jogo aberto, isso é normal.`
-        : `Sobram só ${left}%. Feche algum programa antes de jogar.`,
-    };
-  }
-  return {
-    state: "ok",
-    status: "Tudo ok",
-    title: ["Seu PC está", left < PLAY_HEADROOM ? "dando conta." : "fresco e folgado."],
-    hint: `Sobram ${left}% de força.${left < PLAY_HEADROOM || data.fps ? "" : " Pode abrir o jogo."}`,
-  };
+/** A maior leitura guardada, dizendo de quanto tempo ela é. */
+export function peak(points: Point[], pick: (point: Point) => Reading) {
+  const value = highest(points.map(pick));
+  if (value == null) return null;
+  const wholeHour = points.at(-1)!.t - points[0].t >= HOUR - 60_000;
+  return { value, period: wholeHour ? "na última hora" : "desde que abriu" };
 }
 
 export interface Line {

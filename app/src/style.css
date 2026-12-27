@@ -4,8 +4,8 @@
   --side: clamp(24px, calc(24px + (100vw - 960px) * 0.05), 40px);
   --inside: calc(var(--side) * 1.6);
   --bar: clamp(72px, calc(72px + (100vh - 640px) * 0.1), 88px);
-  /* A temperatura encolhe com a altura da janela. */
-  --number: clamp(150px, calc(150px + (100vh - 640px) * 0.5125), 232px);
+  /* As temperaturas encolhem com a janela. */
+  --number: clamp(120px, min(calc(120px + (100vh - 640px) * 0.375), 14vw), 180px);
 }
 * {
   box-sizing: border-box;
@@ -117,11 +117,8 @@ nav button {
   font-weight: 500;
   white-space: nowrap;
 }
-nav button:hover:not([aria-disabled="true"], [aria-current]) {
+nav button:hover:not([aria-current]) {
   color: var(--texto);
-}
-nav [aria-disabled="true"] {
-  opacity: 0.5;
 }
 nav [aria-current] {
   background: var(--selecao);
@@ -214,40 +211,73 @@ main {
   fill-opacity: 0.14;
 }
 
+/* Botão "Ligar leitura" */
+.turn-on {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+.turn-on button {
+  height: 44px;
+  padding: 0 22px;
+  border-radius: 999px;
+  background: var(--selecao);
+  color: var(--texto);
+  font-weight: 600;
+}
+.turn-on button:hover {
+  background: var(--destaque);
+  color: var(--sobre-destaque);
+}
+[data-modo="claro"] .turn-on button:not(:hover) {
+  box-shadow: 0 1px 3px rgb(20 23 26 / 0.2);
+}
+
 /* Início simples */
 .simple {
-  --cor: var(--destaque);
   display: flex;
   flex-direction: column;
   height: 100%;
   padding-bottom: var(--side);
 }
-.simple.atencao {
+.atencao {
   --cor: var(--atencao);
 }
-.simple.quente {
+.quente {
   --cor: var(--quente);
 }
-.simple.semleitura,
-.simple.carregando {
+.semleitura,
+.carregando {
   --cor: var(--apoio);
 }
 .hero {
   position: relative;
   z-index: 1;
-  display: flex;
+  display: grid;
   flex: none;
-  justify-content: space-between;
-  padding: calc(var(--number) * 0.086) var(--inside) 0;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+  padding: calc(var(--number) * 0.1) var(--inside) 0;
 }
-.hero h2 {
+.part h2 {
+  display: flex;
+  align-items: center;
+  gap: 11px;
   color: var(--apoio);
   font-size: 18px;
   font-weight: 500;
   line-height: 24px;
 }
+.reading {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--number) * 0.2);
+  height: calc(var(--number) * 1.02);
+}
 .temperature {
   display: flex;
+  flex: none;
   height: 0.966em;
   margin-left: -0.078em;
   font-size: var(--number);
@@ -264,33 +294,38 @@ main {
   stroke: currentColor;
   stroke-width: 8;
 }
-.summary {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  width: 440px;
-  padding-top: calc((var(--number) - 150px) * 0.41);
+.temperature .unit {
+  font-size: 0.34em;
+  letter-spacing: 0;
+  line-height: 1.2;
+}
+.semleitura .reading {
+  align-items: flex-start;
+  height: auto;
+  min-height: calc(var(--number) * 1.02);
+  padding-top: 14px;
 }
 .status {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--cor);
-  font-size: 18px;
-  font-weight: 600;
+  min-width: 0;
+  max-width: 260px;
+  color: var(--apoio);
+  font-size: 17px;
   line-height: 24px;
 }
-.summary h1 {
-  font-size: 46px;
+.semleitura .status {
+  max-width: 340px;
+}
+.word {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 4px;
+  color: var(--cor, var(--texto));
+  font-size: 26px;
   font-weight: 600;
   letter-spacing: -0.03em;
-  line-height: 50px;
+  line-height: 32px;
   white-space: nowrap;
-}
-.summary p:last-child {
-  color: var(--apoio);
-  font-size: 18px;
-  line-height: 26px;
 }
 .hour {
   position: relative;
@@ -301,19 +336,32 @@ main {
   position: absolute;
   inset: 0;
 }
+.hour .gpu {
+  --linha-da-peca: var(--cor, var(--destaque));
+}
+.hour .cpu {
+  --linha-da-peca: var(--apoio);
+}
+.hour .line {
+  stroke: var(--linha-da-peca);
+  stroke-width: 2.5;
+}
+.hour .cpu .line {
+  stroke-width: 2;
+}
 .hour .area {
   fill: url(#fade);
   fill-opacity: 1;
 }
-.hour .line {
-  stroke-width: 2.5;
+.hour .cpu .area {
+  display: none;
 }
 #fade .top {
-  stop-color: var(--cor);
+  stop-color: var(--cor, var(--destaque));
   stop-opacity: 0.26;
 }
 #fade .bottom {
-  stop-color: var(--cor);
+  stop-color: var(--cor, var(--destaque));
   stop-opacity: 0;
 }
 .empty,
@@ -325,30 +373,34 @@ main {
   stroke-linecap: round;
 }
 .guide {
-  stroke: var(--cor);
-  stroke-opacity: 0.5;
   stroke-width: 1.5;
   stroke-dasharray: 2 6;
 }
-.dot,
-.halo {
-  fill: var(--cor);
+.dot {
+  fill: var(--linha-da-peca);
 }
-.halo {
-  fill-opacity: 0.24;
-}
-.hour > span,
-.hour > strong {
+.name-of {
   position: absolute;
-  bottom: 28px;
+  color: var(--linha-da-peca);
+  font-size: 15px;
+  line-height: 20px;
+  transform: translateY(-50%);
+  white-space: nowrap;
+}
+.name-of.gpu {
+  font-weight: 600;
+}
+.time {
+  position: absolute;
+  bottom: 12px;
   color: var(--apoio);
   font-size: 15px;
 }
-.hour > strong {
+strong.time {
   color: var(--texto);
   font-weight: 600;
 }
-.hour > .centre {
+.time.centre {
   transform: translateX(-50%);
 }
 .cards {
@@ -380,6 +432,12 @@ main {
   gap: 8px;
   color: var(--apoio);
   font-weight: 500;
+  white-space: nowrap;
+}
+@media (max-width: 1119px) {
+  .cards h3 {
+    font-size: 14px;
+  }
 }
 .cards .value {
   font-size: 44px;
@@ -454,6 +512,11 @@ main {
   position: absolute;
   inset: 0;
 }
+.charts figure > div > :not(svg) {
+  position: absolute;
+  inset: 0;
+  color: var(--apoio);
+}
 .charts figcaption {
   display: flex;
   align-items: baseline;
@@ -491,6 +554,10 @@ main {
   /* Margem dentro do cartão: a barra de rolagem não encosta nos cantos redondos. */
   padding: 0 24px;
   border-block: 20px solid var(--cartao);
+}
+/* O motivo da falta de leitura quebra a linha em vez de alargar a tabela. */
+.sensors td[colspan] {
+  white-space: normal;
 }
 table {
   width: 100%;
@@ -617,6 +684,9 @@ label:has(:checked) > .sample::after {
   font-weight: 300;
   letter-spacing: -0.05em;
   line-height: 52px;
+}
+.sample .area {
+  display: none;
 }
 .sample > svg {
   position: absolute;

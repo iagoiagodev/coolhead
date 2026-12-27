@@ -21,6 +21,8 @@ use windows::core::w;
 
 use crate::model::CpuDriverState;
 
+/// Uma linha por limite: a temperatura e os modelos.
+const LIMITS: &str = include_str!("cpu_limits.txt");
 const DEVICE: &str = r"\\?\GLOBALROOT\Device\PawnIO";
 const MODULE: &[u8] = include_bytes!("../pawnio/AMDFamily17.bin");
 
@@ -58,15 +60,12 @@ impl CpuDriver {
             Err(error) => {
                 return Self::without_reader(match error.kind() {
                     ErrorKind::NotFound => CpuDriverState::NotInstalled,
-                    ErrorKind::PermissionDenied => CpuDriverState::NeedsAdmin,
+                    ErrorKind::PermissionDenied => CpuDriverState::NeedsService,
                     _ => CpuDriverState::Failed,
                 });
             }
         };
-        let name = cpuid
-            .get_processor_brand_string()
-            .map_or_else(String::new, |b| b.as_str().to_string());
-        match AmdReader::new(device, tctl_offset(&name)) {
+        match AmdReader::new(device, tctl_offset(&cpu_name())) {
             Ok(reader) => Self {
                 state: CpuDriverState::Ready,
                 reader: Some(reader),
@@ -94,6 +93,31 @@ impl CpuDriver {
     pub fn power_w(&mut self) -> Option<f64> {
         self.reader.as_mut()?.power_w()
     }
+}
+
+fn cpu_name() -> String {
+    CpuId::new()
+        .get_processor_brand_string()
+        .map_or_else(String::new, |brand| brand.as_str().to_string())
+}
+
+/// Temperatura máxima deste processador, segundo a AMD.
+pub fn temperature_max_c() -> Option<f64> {
+    limit_of(&cpu_name())
+}
+
+fn limit_of(name: &str) -> Option<f64> {
+    // "AMD Ryzen 5 5600 6-Core Processor", "AMD Ryzen 7 PRO 5850U with Radeon Graphics".
+    let mut words = name.strip_prefix("AMD Ryzen ")?.split_whitespace().skip(1);
+    let model = match words.next()? {
+        "PRO" => format!("PRO-{}", words.next()?),
+        model => model.to_string(),
+    };
+    LIMITS.lines().find_map(|line| {
+        let mut parts = line.split(' ');
+        let limit = parts.next()?.parse().ok()?;
+        parts.any(|part| part == model).then_some(limit)
+    })
 }
 
 struct AmdReader {
@@ -275,6 +299,19 @@ mod tests {
     fn only_old_models_have_an_offset() {
         assert_eq!(tctl_offset("AMD Ryzen 5 5600 6-Core Processor"), 0.0);
         assert_eq!(tctl_offset("AMD Ryzen 7 2700X Eight-Core Processor"), -10.0);
+    }
+
+    #[test]
+    fn limit_is_the_one_of_the_exact_model() {
+        assert_eq!(limit_of("AMD Ryzen 5 5600 6-Core Processor"), Some(90.0));
+        assert_eq!(limit_of("AMD Ryzen 5 5600X 6-Core Processor"), Some(95.0));
+        assert_eq!(limit_of("AMD Ryzen 7 7800X3D 8-Core Processor"), Some(89.0));
+        assert_eq!(
+            limit_of("AMD Ryzen 7 PRO 5850U with Radeon Graphics"),
+            Some(105.0)
+        );
+        assert_eq!(limit_of("AMD Ryzen 9 1234Z 12-Core Processor"), None);
+        assert_eq!(limit_of("Intel(R) Core(TM) i7-9700K"), None);
     }
 
     /// Sem o driver ou sem admin, o motivo aparece e nenhum valor é inventado.

@@ -1,10 +1,11 @@
-//! Leitura de sensores e informações do PC. FPS e temperatura da CPU precisam de administrador;
-//! sem ele, o resto continua funcionando.
+//! Leitura de sensores e informações do PC. O FPS precisa de administrador, e a temperatura da
+//! CPU, de administrador ou do serviço do Coolhead. Sem isso, o resto continua funcionando.
 //!
 //! Regra do projeto: um sensor sem leitura é `None`, nunca zero.
 
 mod apps;
 mod cpu_driver;
+mod cpu_link;
 mod fps;
 mod gpu;
 mod hotkeys;
@@ -17,6 +18,7 @@ mod session;
 mod store;
 
 pub use apps::{AppSample, AppsReader};
+pub use cpu_link::serve_cpu_sensors;
 pub use hotkeys::{
     BindingStates, Bindings, Hotkey, HotkeyAction, HotkeyState, Hotkeys, default_hotkeys,
 };
