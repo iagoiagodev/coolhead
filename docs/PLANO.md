@@ -140,6 +140,17 @@ Estado do painel dentro do jogo:
 - A lista não é completa. Jogo on-line fora dela ainda pode banir.
 - A DLL só desenha o texto recebido. Sai sozinha quando o Coolhead fecha ou fica 5 s sem responder.
 - Descobrir se o jogo está em tela cheia exclusiva: ver se o modo de exibição do PresentMon serve.
+Meta: chegar ao nível do FPS Monitor, que
+desenha dentro do jogo com motor próprio. Ordem do nosso painel:
+
+1. DirectX 11 no programa de teste, depois num jogo offline sem anti-cheat. Antes do primeiro jogo,
+   explicar como funciona e o risco.
+2. DirectX 12, que a base já aceita.
+3. DirectX 9, OpenGL e jogos de 32 bits.
+4. Vulkan, que a base não tem: precisa de código nosso.
+
+O fabricante do FPS Monitor diz ser compatível com alguns anti-cheats. Isso não vale para o nosso:
+com anti-cheat, o painel de dentro continua recusando e fica só a janela por cima.
 - Widget da Game Bar: descartado. Exige um app UWP separado, não aceita WebView e a própria Microsoft
   [avisa](https://learn.microsoft.com/en-us/gaming/game-bar/known-issues) que ele pode não aparecer em tela cheia.
 - Nenhum caminho garante compatibilidade com anti-cheat. Não prometer.
