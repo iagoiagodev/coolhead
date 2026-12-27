@@ -1,0 +1,72 @@
+// Espelho de crates/pcmon-core/src/model.rs. `null` significa "sem leitura".
+type Reading = number | null;
+type Text = string | null;
+
+export interface Snapshot {
+  timestamp_ms: number;
+  cpu: {
+    usage_pct: Reading;
+    clock_mhz: Reading;
+    threads: { index: number; usage_pct: Reading; clock_mhz: Reading }[];
+    temperature_c: Reading;
+    power_w: Reading;
+  };
+  memory: { total_bytes: number; used_bytes: number; available_bytes: number };
+  gpus: {
+    name: string;
+    usage_pct: Reading;
+    temperature_c: Reading;
+    core_clock_mhz: Reading;
+    memory_clock_mhz: Reading;
+    vram_used_bytes: Reading;
+    vram_total_bytes: Reading;
+    fan_pct: Reading;
+    power_w: Reading;
+    power_limit_w: Reading;
+  }[];
+  disks: {
+    name: string;
+    active_pct: Reading;
+    read_bytes_per_s: Reading;
+    write_bytes_per_s: Reading;
+  }[];
+  networks: { name: string; received_bytes_per_s: Reading; sent_bytes_per_s: Reading }[];
+}
+
+export interface SystemInfo {
+  os: Text;
+  cpu: {
+    name: Text;
+    vendor: Text;
+    family: Reading;
+    model: Reading;
+    stepping: Reading;
+    cores: Reading;
+    threads: Reading;
+    base_clock_mhz: Reading;
+    socket: Text;
+    l2_kb: Reading;
+    l3_kb: Reading;
+    instructions: string[];
+  };
+  board: { manufacturer: Text; product: Text; version: Text } | null;
+  bios: { manufacturer: Text; version: Text } | null;
+  memory_modules: {
+    slot: Text;
+    manufacturer: Text;
+    part_number: Text;
+    capacity_bytes: Reading;
+    configured_speed: Reading;
+    voltage_mv: Reading;
+  }[];
+  gpus: {
+    name: Text;
+    driver: Text;
+    vbios: Text;
+    cores: Reading;
+    vram_bytes: Reading;
+    memory_bus_bits: Reading;
+  }[];
+  disks: { model: Text; size_bytes: Reading; bus: Text; kind: Text }[];
+  warnings: string[];
+}

@@ -1,0 +1,141 @@
+//! Formato dos dados entregues à interface. Espelhado em `app/src/types.ts`.
+
+use serde::Serialize;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Snapshot {
+    pub timestamp_ms: u64,
+    pub cpu: CpuSample,
+    pub memory: MemorySample,
+    pub gpus: Vec<GpuSample>,
+    pub disks: Vec<DiskSample>,
+    pub networks: Vec<NetworkSample>,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct CpuSample {
+    pub usage_pct: Option<f64>,
+    pub clock_mhz: Option<f64>,
+    pub threads: Vec<ThreadSample>,
+    /// Precisa de driver de kernel: fica `None` até haver uma decisão.
+    pub temperature_c: Option<f64>,
+    /// Precisa de driver de kernel: fica `None` até haver uma decisão.
+    pub power_w: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ThreadSample {
+    pub index: u32,
+    pub usage_pct: Option<f64>,
+    pub clock_mhz: Option<f64>,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct MemorySample {
+    pub total_bytes: u64,
+    pub used_bytes: u64,
+    pub available_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct GpuSample {
+    pub name: String,
+    pub usage_pct: Option<f64>,
+    pub temperature_c: Option<f64>,
+    pub core_clock_mhz: Option<f64>,
+    pub memory_clock_mhz: Option<f64>,
+    pub vram_used_bytes: Option<u64>,
+    pub vram_total_bytes: Option<u64>,
+    pub fan_pct: Option<f64>,
+    pub power_w: Option<f64>,
+    pub power_limit_w: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DiskSample {
+    /// Nome dado pelo Windows, por exemplo `0 C:`.
+    pub name: String,
+    pub active_pct: Option<f64>,
+    pub read_bytes_per_s: Option<f64>,
+    pub write_bytes_per_s: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct NetworkSample {
+    pub name: String,
+    pub received_bytes_per_s: Option<f64>,
+    pub sent_bytes_per_s: Option<f64>,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct SystemInfo {
+    pub os: Option<String>,
+    pub cpu: CpuInfo,
+    pub board: Option<BoardInfo>,
+    pub bios: Option<BiosInfo>,
+    pub memory_modules: Vec<MemoryModule>,
+    pub gpus: Vec<GpuInfo>,
+    pub disks: Vec<DiskInfo>,
+    /// Partes que não puderam ser lidas, com o motivo.
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct CpuInfo {
+    pub name: Option<String>,
+    pub vendor: Option<String>,
+    pub family: Option<u8>,
+    pub model: Option<u8>,
+    pub stepping: Option<u8>,
+    pub cores: Option<u32>,
+    pub threads: Option<u32>,
+    pub base_clock_mhz: Option<u32>,
+    pub socket: Option<String>,
+    pub l2_kb: Option<u32>,
+    pub l3_kb: Option<u32>,
+    pub instructions: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BoardInfo {
+    pub manufacturer: Option<String>,
+    pub product: Option<String>,
+    pub version: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BiosInfo {
+    pub manufacturer: Option<String>,
+    pub version: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct MemoryModule {
+    pub slot: Option<String>,
+    pub manufacturer: Option<String>,
+    pub part_number: Option<String>,
+    pub capacity_bytes: Option<u64>,
+    /// Velocidade em uso, em MT/s.
+    pub configured_speed: Option<u32>,
+    pub voltage_mv: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct GpuInfo {
+    pub name: Option<String>,
+    pub driver: Option<String>,
+    pub vbios: Option<String>,
+    pub cores: Option<u32>,
+    pub vram_bytes: Option<u64>,
+    pub memory_bus_bits: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DiskInfo {
+    pub model: Option<String>,
+    pub size_bytes: Option<u64>,
+    /// NVMe, SATA, USB...
+    pub bus: Option<String>,
+    /// SSD ou HDD.
+    pub kind: Option<String>,
+}

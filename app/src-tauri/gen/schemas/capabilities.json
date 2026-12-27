@@ -1,0 +1,1 @@
+{"default":{"identifier":"default","description":"A janela principal só escuta eventos e chama os comandos do app","local":true,"windows":["main"],"permissions":["core:default"]}}

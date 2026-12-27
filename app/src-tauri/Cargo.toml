@@ -1,0 +1,12 @@
+[package]
+name = "pcmon-app"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+pcmon-core = { path = "../../crates/pcmon-core" }
+tauri = { version = "2", features = [] }
