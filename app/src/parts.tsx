@@ -28,6 +28,10 @@ const PATHS = {
   trocar: "M4 8.5h15M19 8.5 15.5 5M19 8.5 15.5 12M20 15.5H5M5 15.5 8.5 12M5 15.5 8.5 19",
   reiniciar: "M19.5 12A7.5 7.5 0 1 1 17 6.4L19.5 8.5M19.5 4.8v3.7h-3.7",
   mais: "M12 5v14M5 12h14",
+  app: "M5.5 4.5h13A1.5 1.5 0 0 1 20 6v12a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18V6a1.5 1.5 0 0 1 1.5-1.5ZM4 9h16",
+  voltar: "M14.5 5.5 8 12l6.5 6.5",
+  jogos:
+    "M8 7.5h8a5 5 0 0 1 4.9 4.1l.6 3.7a2.3 2.3 0 0 1-4.1 1.7L16 15.5H8L6.6 17a2.3 2.3 0 0 1-4.1-1.7l.6-3.7A5 5 0 0 1 8 7.5ZM8.5 10v3M7 11.5h3M15 11.5h.1M17 11.5h.1",
   escudo:
     "M12 3.5 19 6v5.5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6ZM9 12l2.2 2.2L15 10",
   semleitura: "M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17ZM8.5 12h7",
@@ -56,6 +60,16 @@ const LOGOS = import.meta.glob<string>("./assets/coolhead-*.svg", {
   query: "?url",
   import: "default",
 });
+
+/** O símbolo sem fundo, para a barra do topo. O ícone completo é o do programa. */
+export function Mark() {
+  return (
+    <svg className="mark" width="23" height="18" viewBox="0 0 23 18" aria-hidden="true">
+      <path d="M8.8 9L14.3 13.5A7.5 7.5 0 1 1 14.3 4.5Z" />
+      <path d="M13 9.8L15.3 7.4L17.3 9.5L21.5 4" />
+    </svg>
+  );
+}
 
 export function Logo({ theme, shade, size }: { theme: Theme; shade: string; size: number }) {
   return (

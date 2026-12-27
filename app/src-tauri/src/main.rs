@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod floating;
 mod panel;
 mod permission;
 mod updates;
@@ -12,7 +13,7 @@ use std::time::Duration;
 use panel::Panel;
 use pcmon_core::{Sampler, SystemInfo, read_system_info};
 use tauri::path::BaseDirectory;
-use tauri::{AppHandle, Emitter, Manager, RunEvent};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 
 /// Informações fixas do PC. Roda fora da thread da interface.
 #[tauri::command]
@@ -58,6 +59,9 @@ fn sample_until_error(
         }
         let snapshot = sampler.sample()?;
         panel.set_readings(Some(&snapshot));
+        panel.add_frames(snapshot.fps_state, |pid, after| {
+            sampler.frames_after(pid, after)
+        });
         app.emit("snapshot", snapshot)?;
     }
 }
@@ -83,12 +87,22 @@ fn main() {
             panel::retry_panel,
             panel::set_panel_game,
             panel::panel_games,
+            panel::open_windows,
+            panel::pick_window,
+            panel::floating,
+            panel::set_floating_size,
             panel::capture_hotkeys,
             panel::set_hotkey,
             panel::reset_hotkeys,
             updates::download_update,
             updates::install_update
         ])
+        // A janela do overlay sozinha não pode manter o app aberto.
+        .on_window_event(|window, event| {
+            if window.label() == "main" && matches!(event, WindowEvent::Destroyed) {
+                window.app_handle().exit(0);
+            }
+        })
         .setup(move |app| {
             let handle = app.handle().clone();
             let presentmon = app.path().resolve(

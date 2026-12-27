@@ -4,9 +4,9 @@ import { useState } from "react";
 import { Advanced } from "./Advanced";
 import { useSensors, useSettings, type Level } from "./hooks";
 import { SettingsPage, ThisPc } from "./Pages";
-import { Icon, Logo, Pills, type IconName } from "./parts";
+import { Icon, Mark, Pills, type IconName } from "./parts";
 import { Simple } from "./Simple";
-import { Update } from "./Update";
+import { UpdateButton, useUpdate } from "./Update";
 import { usePanel } from "./usePanel";
 
 type Page = "inicio" | "pc" | "ajustes";
@@ -46,6 +46,7 @@ export function App() {
   const sensors = useSensors();
   const { settings, shade, change } = useSettings();
   const panel = usePanel(settings.fahrenheit);
+  const update = useUpdate();
   const [page, setPage] = useState<Page>("inicio");
   const View = settings.level === "simples" ? Simple : Advanced;
 
@@ -53,8 +54,10 @@ export function App() {
     <>
       <header className="top" data-tauri-drag-region>
         <div className="brand" data-tauri-drag-region>
-          <Logo theme={settings.theme} shade={shade} size={36} />
+          <Mark />
           <span data-tauri-drag-region>Coolhead</span>
+          {update.current && <small data-tauri-drag-region>{update.current}</small>}
+          <UpdateButton {...update} />
         </div>
         <nav>
           {MENU.map(([id, name]) => (
@@ -82,7 +85,11 @@ export function App() {
         />
         <WindowButtons />
       </header>
-      <Update />
+      {update.problem && (
+        <p className="update-problem" role="alert">
+          {update.problem}
+        </p>
+      )}
       <main>
         {page === "inicio" && <View sensors={sensors} fahrenheit={settings.fahrenheit} />}
         {page === "pc" && <ThisPc />}

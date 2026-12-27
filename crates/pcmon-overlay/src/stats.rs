@@ -71,8 +71,7 @@ impl FrameStats {
             return;
         }
         if ms >= PAUSE_MS {
-            self.recent.clear();
-            self.recent_ms = 0.0;
+            self.pause();
             return;
         }
         self.recent.push_back(ms);
@@ -95,6 +94,12 @@ impl FrameStats {
         self.all.add(ms);
         let band = ((ms / FIRST_MS).ln() / STEP.ln()).max(0.0) as usize;
         self.bands[band.min(BANDS - 1)].add(ms);
+    }
+
+    /// Parou de desenhar: não há FPS agora. As contas continuam.
+    pub fn pause(&mut self) {
+        self.recent.clear();
+        self.recent_ms = 0.0;
     }
 
     /// A média, o 1% e o 0,1% recomeçam. O FPS atual e o gráfico continuam.

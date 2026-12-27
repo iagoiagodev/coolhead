@@ -104,6 +104,11 @@ impl FpsReader {
         (self.state, sample)
     }
 
+    /// Quadros de um programa depois de `after_ms`, no relógio do PresentMon: (instante, duração).
+    pub fn frames_after(&self, pid: u32, after_ms: f64) -> Vec<(f64, f64)> {
+        lock(&self.tracker).frames_after(pid, after_ms)
+    }
+
     pub fn state(&self) -> FpsState {
         self.state
     }
@@ -305,12 +310,7 @@ impl Tracker {
             .find(|pid| draws(*pid));
         let pid = self.current?;
 
-        let (chain, recent) = self
-            .chains
-            .iter()
-            .filter(|((owner, _), _)| *owner == pid)
-            .map(|(_, chain)| (chain, chain.recent(AVERAGE_MS)))
-            .max_by_key(|(_, recent)| recent.len())?;
+        let (chain, recent) = self.busiest(pid)?;
         let frame_time_ms = recent.iter().sum::<f64>() / recent.len() as f64;
         Some(FpsSample {
             app: chain.app.clone(),
@@ -318,6 +318,22 @@ impl Tracker {
             fps: 1000.0 / frame_time_ms,
             frame_time_ms,
             low_1pct_fps: slowest_fps(chain.recent(LOW_MS), 100, LOW_MIN_FRAMES),
+        })
+    }
+
+    /// A superfície com mais quadros no último segundo, e eles.
+    fn busiest(&self, pid: u32) -> Option<(&Chain, Vec<f64>)> {
+        self.chains
+            .iter()
+            .filter(|((owner, _), _)| *owner == pid)
+            .map(|(_, chain)| (chain, chain.recent(AVERAGE_MS)))
+            .max_by_key(|(_, recent)| recent.len())
+    }
+
+    fn frames_after(&self, pid: u32, after_ms: f64) -> Vec<(f64, f64)> {
+        self.busiest(pid).map_or_else(Vec::new, |(chain, _)| {
+            let known = chain.frames.partition_point(|(time, _)| *time <= after_ms);
+            chain.frames.range(known..).copied().collect()
         })
     }
 }
@@ -422,6 +438,9 @@ mod tests {
         tracker.add(frame(1, "jogo", 90.0, 10.0), now);
         tracker.add(frame(1, "jogo", 100.0, 10.0), now);
         assert!((tracker.sample(1, now).unwrap().fps - 100.0).abs() < 0.001);
+        assert_eq!(tracker.frames_after(1, 90.0), [(100.0, 10.0)]);
+        assert_eq!(tracker.frames_after(1, f64::NEG_INFINITY).len(), 2);
+        assert!(tracker.frames_after(2, 0.0).is_empty());
     }
 
     #[test]

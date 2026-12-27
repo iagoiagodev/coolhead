@@ -1,7 +1,7 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Hotkey, HotkeyAction, HotkeyState, PanelConfig, PanelGame, PanelInfo } from "./panel";
+import type { Hotkey, HotkeyAction, HotkeyState, OpenWindow, PanelConfig, PanelGame, PanelInfo } from "./panel";
 
 const DEMO = import.meta.env.DEV && !isTauri();
 
@@ -77,6 +77,23 @@ export function usePanel(fahrenheit: boolean) {
     capture: (on: boolean) => send("capture_hotkeys", { on }),
     setGame: (game: PanelGame, on: boolean) =>
       send("set_panel_game", { path: game.path, name: game.name, on }),
+    /** `false` quando a janela já fechou. */
+    pickWindow: async (window: OpenWindow | null): Promise<boolean> => {
+      if (DEMO) {
+        setInfo((old) => {
+          const { status } = old!;
+          return {
+            ...old!,
+            window: window && { name: window.name, no_fps: window.game ? null : "no_frames" },
+            status: { ...status, situation: window ? "showing" : "waiting", game: window?.name ?? null },
+          };
+        });
+        return true;
+      }
+      const found = await invoke<boolean>("pick_window", { id: window?.id ?? null });
+      setInfo(await invoke<PanelInfo>("panel_info"));
+      return found;
+    },
     setHotkey: async (
       action: HotkeyAction,
       hotkey: Hotkey,
@@ -90,21 +107,21 @@ export function usePanel(fahrenheit: boolean) {
   };
 }
 
-/** Jogos escolhidos e programas abertos, enquanto a lista está na tela. */
-export function usePanelGames() {
-  const [games, setGames] = useState<PanelGame[] | null>(null);
+/** Lê a lista a cada 2 s, enquanto ela está na tela. */
+function useList<T>(command: string, demo: () => Promise<T[]>) {
+  const [list, setList] = useState<T[] | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     if (DEMO) {
-      void import("./demo").then(({ demoGames }) => setGames(demoGames));
+      void demo().then(setList);
       return;
     }
     let timer = 0;
     let closed = false;
     const read = async () => {
       try {
-        const next = await invoke<PanelGame[]>("panel_games");
-        if (!closed) setGames(next);
+        const next = await invoke<T[]>(command);
+        if (!closed) setList(next);
         setFailed(false);
       } catch {
         setFailed(true);
@@ -117,8 +134,22 @@ export function usePanelGames() {
       clearTimeout(timer);
     };
   }, []);
+  return { list, failed, setList };
+}
+
+/** Janelas abertas, com a que está na frente primeiro. */
+export const useOpenWindows = () =>
+  useList<OpenWindow>("open_windows", async () => (await import("./demo")).demoWindows);
+
+/** Jogos escolhidos e programas abertos. */
+export function usePanelGames() {
+  const {
+    list: games,
+    failed,
+    setList,
+  } = useList<PanelGame>("panel_games", async () => (await import("./demo")).demoGames);
   /** Mostra a chave virar sem esperar a próxima leitura. */
   const turn = (path: string, on: boolean) =>
-    setGames((old) => old && old.map((game) => (game.path === path ? { ...game, on } : game)));
+    setList((old) => old && old.map((game) => (game.path === path ? { ...game, on } : game)));
   return { games, failed, turn };
 }

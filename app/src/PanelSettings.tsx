@@ -2,17 +2,20 @@ import { useState, type CSSProperties } from "react";
 import {
   gameNotice,
   hotkeyNames,
+  noFps,
   notice,
   POSITIONS,
   STYLES,
+  windowNotice,
   withMetric,
   type Metric,
+  type OpenWindow,
   type PanelInfo,
   type PanelStyle,
 } from "./panel";
 import { PanelPreview } from "./PanelPreview";
 import { Icon, Pills, Switch } from "./parts";
-import { usePanelGames, type Panel } from "./usePanel";
+import { useOpenWindows, usePanelGames, type Panel } from "./usePanel";
 
 const DRAWINGS: Record<PanelStyle, { box?: [number, number, number, number, number]; line: string }> = {
   line: { box: [4, 22, 80, 20, 7], line: "M13 32H25M34 32H40M48 32H54M63 32H75" },
@@ -53,6 +56,7 @@ export function PanelSettings({ panel }: { panel: Panel }) {
   if (!info) return <h1>Overlay</h1>;
   const { config } = info;
   const line = notice(info.status);
+  const reason = line.tone === "ok" && noFps(info.window);
   return (
     <>
       <header>
@@ -61,6 +65,7 @@ export function PanelSettings({ panel }: { panel: Panel }) {
           <p className={`notice ${line.tone ?? ""}`} role="status">
             {line.icon && <Icon name={line.icon} />}
             {line.text}
+            {reason && `. ${reason}`}
           </p>
         </div>
         <div className="actions">
@@ -324,10 +329,28 @@ function Items({ panel, info }: Props) {
 function Games({ panel, info }: Props) {
   const { games, failed, turn } = usePanelGames();
   const [all, setAll] = useState(false);
+  const [choosing, setChoosing] = useState(false);
+  if (choosing) return <Windows panel={panel} info={info} onClose={() => setChoosing(false)} />;
+  const { window } = info;
+  const chosen = window && windowNotice(window, info.on);
   const shown = games?.filter((game) => all || game.game || game.on);
   return (
     <div className="games">
       <ul>
+        {chosen && (
+          <li>
+            <label>
+              <span>
+                {window.name}
+                <small className={`notice ${chosen.tone ?? ""}`}>
+                  {chosen.icon && <Icon name={chosen.icon} size={18} />}
+                  {chosen.text}
+                </small>
+              </span>
+              <Switch checked onChange={() => void panel.pickWindow(null)} />
+            </label>
+          </li>
+        )}
         {shown?.map((game) => {
           const line = gameNotice(game, info.status);
           return (
@@ -353,7 +376,7 @@ function Games({ panel, info }: Props) {
           );
         })}
       </ul>
-      {!shown?.length && (
+      {!shown?.length && !chosen && (
         <p className="none">
           {failed
             ? "Não consegui ver os programas abertos."
@@ -367,11 +390,77 @@ function Games({ panel, info }: Props) {
           {all ? "Mostrar só jogos" : "Meu jogo não está na lista"}
         </button>
       )}
+      <button type="button" className="button choose" onClick={() => setChoosing(true)}>
+        <Icon name="app" size={18} />
+        {window ? "Trocar janela" : "Escolher janela"}
+      </button>
       <p className="warning">
         <Icon name="atencao" />
         Jogo online com anti-cheat pode bloquear o overlay ou punir sua conta. Nesses jogos, deixe o
         overlay desligado.
       </p>
+    </div>
+  );
+}
+
+function Windows({ panel, info, onClose }: Props & { onClose: () => void }) {
+  const { list, failed } = useOpenWindows();
+  const [gone, setGone] = useState(false);
+  const hotkey = info.hotkeys.find(({ action }) => action === "pick_window")?.hotkey;
+  const pick = async (window: OpenWindow) => {
+    const found = await panel.pickWindow(window).catch(() => false);
+    if (found) onClose();
+    else setGone(true);
+  };
+  return (
+    <div className="windows">
+      <button type="button" className="back" onClick={onClose}>
+        <Icon name="voltar" />
+        Escolher janela
+      </button>
+      {hotkey && (
+        <p className="focused">
+          <Icon name="teclado" size={22} />
+          <span>
+            Usar a janela em foco
+            <small>No app, aperte {hotkeyNames(hotkey).join(" + ")}</small>
+          </span>
+        </p>
+      )}
+      <h2>Janelas abertas</h2>
+      {gone && <p role="alert">Essa janela já fechou. Escolha outra.</p>}
+      <ul>
+        {list?.map((window) => (
+          <li key={window.id}>
+            <button type="button" disabled={window.protected} onClick={() => void pick(window)}>
+              <i>
+                <Icon name={window.game ? "jogos" : "app"} size={18} />
+              </i>
+              <span>
+                {window.name}
+                {window.protected ? (
+                  <small className="notice atencao">
+                    <Icon name="escudo" size={16} />
+                    Tem anti-cheat
+                  </small>
+                ) : (
+                  <small>{window.title}</small>
+                )}
+              </span>
+              <b>{window.chosen ? "Em uso" : "Usar"}</b>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {!list?.length && (
+        <p className="none">
+          {failed
+            ? "Não consegui ver as janelas abertas."
+            : list
+              ? "Abra um app e ele aparece aqui."
+              : "Procurando janelas abertas..."}
+        </p>
+      )}
     </div>
   );
 }

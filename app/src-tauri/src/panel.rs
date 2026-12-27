@@ -1,6 +1,7 @@
 //! O overlay no app: escolhas salvas, atalhos e a thread que põe e tira o painel dos jogos.
 //!
-//! Só entra em jogo que a pessoa ligou na lista, e só com o overlay ligado.
+//! Só entra em jogo que a pessoa ligou na lista, e só com o overlay ligado. Com uma janela
+//! escolhida, o overlay vai para cima dela e não entra em programa nenhum.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -11,15 +12,18 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use pcmon_core::{
-    AppKind, AppsReader, BindingStates, Bindings, Hotkey, HotkeyAction, HotkeyState, Hotkeys,
-    RunningApp, Snapshot, default_hotkeys, load_settings, same_program, save_settings,
+    AppKind, AppWindow, AppsReader, BindingStates, Bindings, FpsState, Hotkey, HotkeyAction,
+    HotkeyState, Hotkeys, RunningApp, Snapshot, default_hotkeys, load_settings, same_program,
+    save_settings,
 };
 use pcmon_overlay::{
-    FrameStats, MemoryReadings, PanelConfig, PanelState, PanelWriter, PartReadings, Protected,
-    Readings, Unsupported, View, anti_cheat_in_game, anti_cheat_on_pc, attach, view,
+    FrameStats, MemoryReadings, PanelConfig, PanelState, PanelWriter, PartReadings, Position,
+    Protected, Readings, Unsupported, View, anti_cheat_in_game, anti_cheat_on_pc, attach, view,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
+
+use crate::floating::{self, Size};
 
 const TICK: Duration = Duration::from_secs(1);
 const CHECK_ANTI_CHEAT: Duration = Duration::from_secs(5);
@@ -31,10 +35,15 @@ const TRIES_DIRECTX: u32 = 10;
 const DRAWING_LIMIT: Duration = Duration::from_secs(15);
 /// Por quanto tempo a tela mostra "Zerado há 3 s".
 const RESET_NOTE: Duration = Duration::from_secs(8);
+/// Por quanto tempo a tela mostra que a janela escolhida tem anti-cheat.
+const REFUSED_NOTE: Duration = Duration::from_secs(8);
+/// Sem quadros novos por esse tempo, a janela parou de desenhar.
+const NO_FRAMES: Duration = Duration::from_secs(2);
 /// Só os atalhos que já fazem alguma coisa.
-const ACTIONS: [HotkeyAction; 3] = [
+const ACTIONS: [HotkeyAction; 4] = [
     HotkeyAction::TogglePanel,
     HotkeyAction::PanelStyle,
+    HotkeyAction::PickWindow,
     HotkeyAction::ResetStats,
 ];
 
@@ -76,6 +85,14 @@ impl Saved {
         let mut saved: Self = load_settings(path).unwrap_or_default();
         saved.config = saved.config.normalized();
         saved.hotkeys.retain(|(action, _)| ACTIONS.contains(action));
+        // Quem já usava o app também ganha os atalhos novos, se as teclas estiverem livres.
+        for (action, keys) in first_hotkeys() {
+            let used =
+                |(other, chosen): &(HotkeyAction, Hotkey)| *other == action || *chosen == keys;
+            if !saved.hotkeys.iter().any(used) {
+                saved.hotkeys.push((action, keys));
+            }
+        }
         saved
     }
 
@@ -114,6 +131,26 @@ struct Status {
     path: Option<PathBuf>,
 }
 
+/// Janela que a pessoa escolheu. Vale até ela fechar e não fica salva.
+struct Chosen {
+    window: Arc<AppWindow>,
+    name: String,
+    stats: FrameStats,
+    /// Instante do último quadro contado, no relógio do PresentMon.
+    counted_ms: f64,
+    last_frame: Instant,
+    fps: FpsState,
+    size: Option<Size>,
+    room: Size,
+}
+
+/// Janela que não pode ter o overlay.
+struct Refused {
+    name: String,
+    path: PathBuf,
+    at: Instant,
+}
+
 struct Shared {
     saved: Saved,
     unsaved: bool,
@@ -123,6 +160,10 @@ struct Shared {
     hotkeys: BindingStates,
     status: Status,
     retry: bool,
+    chosen: Option<Chosen>,
+    refused: Option<Refused>,
+    /// Jogo que está com o overlay por dentro.
+    in_game: Option<u32>,
 }
 
 pub struct Panel {
@@ -131,6 +172,8 @@ pub struct Panel {
     hotkeys: Mutex<Option<Hotkeys>>,
     apps: Mutex<Apps>,
     wake: Sender<()>,
+    /// Acorda a thread que abre a janela do overlay.
+    open: Sender<()>,
 }
 
 #[derive(Default)]
@@ -138,6 +181,23 @@ struct Apps {
     reader: Option<AppsReader>,
     /// Procurar nas pastas a cada atualização da lista seria desperdício.
     protected: HashMap<PathBuf, bool>,
+}
+
+impl Apps {
+    fn reader(&mut self) -> anyhow::Result<&mut AppsReader> {
+        let reader = match self.reader.take() {
+            Some(reader) => reader,
+            None => AppsReader::new()?,
+        };
+        Ok(self.reader.insert(reader))
+    }
+
+    fn is_protected(&mut self, path: &Path) -> bool {
+        *self
+            .protected
+            .entry(path.to_owned())
+            .or_insert_with(|| anti_cheat_in_game(path).is_some())
+    }
 }
 
 /// O que a tela mostra.
@@ -150,6 +210,43 @@ pub struct Info {
     /// Há quantos segundos as contas foram zeradas, enquanto for novidade.
     reset_seconds: Option<u64>,
     hotkeys: Vec<HotkeyInfo>,
+    window: Option<ChosenInfo>,
+}
+
+#[derive(Clone, Serialize)]
+struct ChosenInfo {
+    name: String,
+    /// Por que não há FPS. `None` quando há, ou enquanto ainda pode aparecer.
+    no_fps: Option<NoFps>,
+}
+
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum NoFps {
+    NeedsPermission,
+    /// Navegadores e muitos programas não mostram os quadros ao Windows.
+    NoFrames,
+    Failed,
+}
+
+/// O que a janela do overlay desenha.
+#[derive(Clone, Serialize)]
+pub struct Floating {
+    view: View,
+    config: PanelConfig,
+    /// Tempo dos últimos quadros, em ms.
+    chart: Vec<f32>,
+    room: Size,
+}
+
+#[derive(Serialize)]
+pub struct WindowInfo {
+    id: isize,
+    name: String,
+    title: String,
+    game: bool,
+    protected: bool,
+    chosen: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -178,6 +275,7 @@ impl Panel {
         closing: Arc<AtomicBool>,
     ) -> (Arc<Self>, JoinHandle<()>) {
         let (wake, wakes) = channel();
+        let (open, opens) = channel();
         let saved = Saved::read(&file);
         let bindings = saved.hotkeys.clone();
         let panel = Arc::new(Self {
@@ -195,13 +293,19 @@ impl Panel {
                     path: None,
                 },
                 retry: false,
+                chosen: None,
+                refused: None,
+                in_game: None,
             }),
             hotkeys: Mutex::default(),
             apps: Mutex::default(),
             wake,
+            open,
         });
+        let (floating, handle) = (Arc::clone(&panel), app.clone());
+        std::thread::spawn(move || floating::run(&handle, &floating, &opens));
         let pressed = Arc::clone(&panel);
-        if let Ok(hotkeys) = Hotkeys::start(move |action| pressed.press(action)) {
+        if let Ok(hotkeys) = Hotkeys::start(move |action| press(&pressed, action)) {
             if let Ok(states) = hotkeys.set(bindings) {
                 panel.lock().hotkeys = states;
             }
@@ -222,7 +326,134 @@ impl Panel {
     }
 
     pub fn set_readings(&self, snapshot: Option<&Snapshot>) {
-        self.lock().readings = snapshot.map(readings).unwrap_or_default();
+        let mut shared = self.lock();
+        shared.readings = snapshot.map(readings).unwrap_or_default();
+        if snapshot.is_none()
+            && let Some(chosen) = &mut shared.chosen
+        {
+            // O medidor vai abrir de novo, com o relógio do zero.
+            chosen.counted_ms = f64::NEG_INFINITY;
+            chosen.stats.pause();
+        }
+    }
+
+    /// Conta os quadros da janela escolhida. `frames` recebe o processo e o último instante já
+    /// contado.
+    pub fn add_frames(&self, fps: FpsState, frames: impl FnOnce(u32, f64) -> Vec<(f64, f64)>) {
+        let mut shared = self.lock();
+        let Some(chosen) = &mut shared.chosen else {
+            return;
+        };
+        chosen.fps = fps;
+        for (time, ms) in frames(chosen.window.pid(), chosen.counted_ms) {
+            chosen.stats.add(ms);
+            chosen.counted_ms = time;
+            chosen.last_frame = Instant::now();
+        }
+        if chosen.last_frame.elapsed() >= NO_FRAMES {
+            chosen.stats.pause();
+        }
+    }
+
+    pub fn window(&self) -> Option<Arc<AppWindow>> {
+        let shared = self.lock();
+        shared
+            .chosen
+            .as_ref()
+            .map(|chosen| Arc::clone(&chosen.window))
+    }
+
+    /// Se o overlay aparece, em que canto e com que tamanho.
+    pub fn floating_place(&self) -> (bool, Position, Option<Size>) {
+        let shared = self.lock();
+        let size = shared.chosen.as_ref().and_then(|chosen| chosen.size);
+        (shared.saved.on, shared.saved.config.position, size)
+    }
+
+    pub fn set_floating_size(&self, size: Option<Size>) {
+        if let Some(chosen) = &mut self.lock().chosen {
+            chosen.size = size;
+        }
+    }
+
+    pub fn set_room(&self, room: Size) {
+        if let Some(chosen) = &mut self.lock().chosen {
+            chosen.room = room;
+        }
+    }
+
+    fn floating(&self) -> Option<Floating> {
+        let shared = self.lock();
+        let chosen = shared.chosen.as_ref()?;
+        let config = shared.saved.config.clone();
+        let since_reset = shared.reset_at.map(|at| at.elapsed());
+        Some(Floating {
+            view: view(
+                &config,
+                &shared.readings,
+                &chosen.stats,
+                since_reset.filter(|time| *time < RESET_NOTE),
+            ),
+            config,
+            chart: chosen.stats.chart().collect(),
+            room: chosen.room,
+        })
+    }
+
+    /// Liga o overlay nesta janela, se ela não tiver anti-cheat.
+    fn choose(&self, window: AppWindow) {
+        let path = window.path().to_owned();
+        let (name, protected) = {
+            let mut apps = self.apps.lock().unwrap();
+            let name = apps.reader().map(|reader| reader.library.name(&path));
+            let name = name.unwrap_or_else(|_| window.title());
+            (name, apps.is_protected(&path))
+        };
+        let mut shared = self.lock();
+        if protected {
+            shared.refused = Some(Refused {
+                name,
+                path,
+                at: Instant::now(),
+            });
+        } else {
+            shared.refused = None;
+            shared.reset_at = None;
+            shared.chosen = Some(Chosen {
+                window: Arc::new(window),
+                name,
+                stats: FrameStats::default(),
+                counted_ms: f64::NEG_INFINITY,
+                last_frame: Instant::now(),
+                fps: FpsState::Ready,
+                size: None,
+                room: Size::default(),
+            });
+            shared.saved.on = true;
+            shared.unsaved = true;
+            let _ = self.open.send(());
+        }
+        drop(shared);
+        self.wake();
+    }
+
+    fn leave_window(&self) {
+        self.lock().chosen = None;
+        self.wake();
+    }
+
+    /// O atalho: põe o overlay na janela em foco ou, se ele já está nela, tira.
+    fn choose_focused(&self, window: AppWindow) {
+        let shared = self.lock();
+        let same = |chosen: &Chosen| chosen.window.id() == window.id();
+        let already = shared.chosen.as_ref().is_some_and(same);
+        let in_game = shared.in_game == Some(window.pid());
+        drop(shared);
+        if already {
+            self.leave_window();
+        } else if !in_game {
+            self.choose(window);
+        }
     }
 
     fn change(&self, change: impl FnOnce(&mut Saved)) {
@@ -233,21 +464,13 @@ impl Panel {
         self.wake();
     }
 
-    fn press(&self, action: HotkeyAction) {
-        match action {
-            HotkeyAction::TogglePanel => self.change(|saved| saved.on = !saved.on),
-            HotkeyAction::PanelStyle => {
-                self.change(|saved| saved.config.style = saved.config.style.next());
-            }
-            HotkeyAction::ResetStats => self.reset(),
-            _ => {}
-        }
-    }
-
     fn reset(&self) {
         let mut shared = self.lock();
         shared.reset = shared.reset.wrapping_add(1);
         shared.reset_at = Some(Instant::now());
+        if let Some(chosen) = &mut shared.chosen {
+            chosen.stats.reset();
+        }
         drop(shared);
         self.wake();
     }
@@ -255,10 +478,13 @@ impl Panel {
     fn info(&self) -> Info {
         let shared = self.lock();
         let config = shared.saved.config.clone();
+        // Num jogo, os números do FPS só existem dentro dele: aqui ficam sem leitura.
+        let none = FrameStats::default();
+        let chosen = shared.chosen.as_ref();
+        let stats = chosen.map_or(&none, |chosen| &chosen.stats);
         Info {
             on: shared.saved.on,
-            // Os números do FPS só existem dentro do jogo: aqui ficam sem leitura.
-            view: view(&config, &shared.readings, &FrameStats::default(), None),
+            view: view(&config, &shared.readings, stats, None),
             config,
             status: shared.status.clone(),
             reset_seconds: shared
@@ -274,6 +500,16 @@ impl Panel {
                     state: find(&shared.hotkeys, action),
                 })
                 .collect(),
+            window: chosen.map(|chosen| ChosenInfo {
+                name: chosen.name.clone(),
+                no_fps: match chosen.fps {
+                    FpsState::NeedsPermission => Some(NoFps::NeedsPermission),
+                    FpsState::Off | FpsState::Failed => Some(NoFps::Failed),
+                    FpsState::Ready => {
+                        (chosen.last_frame.elapsed() >= NO_FRAMES).then_some(NoFps::NoFrames)
+                    }
+                },
+            }),
         }
     }
 
@@ -301,6 +537,25 @@ impl Panel {
         self.lock().hotkeys = states;
         self.change(|saved| saved.hotkeys = bindings);
         Ok(())
+    }
+}
+
+/// Roda na thread dos atalhos, então volta rápido.
+fn press(panel: &Arc<Panel>, action: HotkeyAction) {
+    match action {
+        HotkeyAction::TogglePanel => panel.change(|saved| saved.on = !saved.on),
+        HotkeyAction::PanelStyle => {
+            panel.change(|saved| saved.config.style = saved.config.style.next());
+        }
+        HotkeyAction::ResetStats => panel.reset(),
+        HotkeyAction::PickWindow => {
+            // A janela é a da hora em que a pessoa apertou. Procurar anti-cheat pode demorar.
+            if let Some(window) = AppWindow::foreground() {
+                let panel = Arc::clone(panel);
+                std::thread::spawn(move || panel.choose_focused(window));
+            }
+        }
+        _ => {}
     }
 }
 
@@ -386,6 +641,9 @@ fn run(app: &AppHandle, panel: &Panel, dll: &Path, wakes: &Receiver<()>, closing
         worker.step(panel, dll, last.elapsed());
         last = Instant::now();
         let _ = app.emit("panel", panel.info());
+        if let Some(floating) = panel.floating() {
+            let _ = app.emit("floating", floating);
+        }
     }
     panel.save();
 }
@@ -395,6 +653,11 @@ impl Worker {
         let mut shared = panel.lock();
         let saved = shared.saved.clone();
         let retry = std::mem::take(&mut shared.retry);
+        shared.chosen.take_if(|chosen| !chosen.window.is_open());
+        shared
+            .refused
+            .take_if(|refused| refused.at.elapsed() >= REFUSED_NOTE);
+        let has_window = shared.chosen.is_some();
         drop(shared);
 
         if retry {
@@ -403,12 +666,16 @@ impl Worker {
         self.tried
             .retain(|tried| !tried.app.has_exited() && saved.is_on(&tried.app.path));
         self.check(&saved, elapsed);
-        if saved.on && self.attached.is_none() {
+        if has_window {
+            // Um overlay por vez.
+            self.attached = None;
+        } else if saved.on && self.attached.is_none() {
             self.enter(&saved, dll);
         }
 
         let mut shared = panel.lock();
-        shared.status = self.status(&saved);
+        shared.in_game = self.attached.as_ref().map(|attached| attached.app.pid);
+        shared.status = window_status(&shared).unwrap_or_else(|| self.status(&saved));
         if let Some(attached) = &self.attached {
             // O texto cabe sempre: o tamanho máximo tem teste em `pcmon-overlay`.
             let _ = attached.writer.set(&PanelState {
@@ -554,6 +821,25 @@ impl Worker {
     }
 }
 
+/// A janela escolhida, ou a que foi recusada agora, vem antes dos jogos.
+fn window_status(shared: &Shared) -> Option<Status> {
+    let named = |situation, name: &str, path: &Path| Status {
+        situation,
+        game: Some(name.to_owned()),
+        path: Some(path.to_owned()),
+    };
+    if let Some(refused) = &shared.refused {
+        return Some(named(Situation::Protected, &refused.name, &refused.path));
+    }
+    let chosen = shared.chosen.as_ref()?;
+    let situation = if shared.saved.on {
+        Situation::Showing
+    } else {
+        Situation::Off
+    };
+    Some(named(situation, &chosen.name, chosen.window.path()))
+}
+
 /// `None` enquanto ainda vale tentar.
 fn final_problem(error: &anyhow::Error, count: u32) -> Option<Situation> {
     if let Some(protected) = error.downcast_ref::<Protected>() {
@@ -655,11 +941,6 @@ pub async fn panel_games(panel: Shown<'_>) -> Result<Vec<GameInfo>, String> {
 fn games(panel: &Panel) -> anyhow::Result<Vec<GameInfo>> {
     let saved = panel.lock().saved.clone();
     let mut apps = panel.apps.lock().unwrap();
-    let Apps { reader, protected } = &mut *apps;
-    let reader = match reader {
-        Some(reader) => reader,
-        None => reader.insert(AppsReader::new()?),
-    };
     let own = std::env::current_exe()?;
     let mut games: Vec<GameInfo> = saved
         .games
@@ -672,7 +953,7 @@ fn games(panel: &Panel) -> anyhow::Result<Vec<GameInfo>> {
             game: true,
         })
         .collect();
-    for app in reader.sample(false)? {
+    for app in apps.reader()?.sample(false)? {
         let Some(path) = app.path else { continue };
         if same_program(&path, &own) || games.iter().any(|game| same_program(&game.path, &path)) {
             continue;
@@ -686,11 +967,68 @@ fn games(panel: &Panel) -> anyhow::Result<Vec<GameInfo>> {
         });
     }
     for game in &mut games {
-        game.protected = *protected
-            .entry(game.path.clone())
-            .or_insert_with(|| anti_cheat_in_game(&game.path).is_some());
+        game.protected = apps.is_protected(&game.path);
     }
     Ok(games)
+}
+
+/// Janelas em que o overlay pode aparecer, com a que está na frente primeiro.
+#[tauri::command]
+pub async fn open_windows(panel: Shown<'_>) -> Result<Vec<WindowInfo>, String> {
+    let panel = Arc::clone(&panel);
+    tauri::async_runtime::spawn_blocking(move || windows(&panel))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+fn windows(panel: &Panel) -> anyhow::Result<Vec<WindowInfo>> {
+    let chosen = panel.window().map(|window| window.id());
+    let mut apps = panel.apps.lock().unwrap();
+    AppWindow::all()
+        .into_iter()
+        .map(|window| {
+            let library = &mut apps.reader()?.library;
+            Ok(WindowInfo {
+                id: window.id(),
+                name: library.name(window.path()),
+                title: window.title(),
+                game: library.kind(window.path()) != AppKind::App,
+                protected: apps.is_protected(window.path()),
+                chosen: chosen == Some(window.id()),
+            })
+        })
+        .collect()
+}
+
+/// `None` tira o overlay da janela. Devolve `false` se ela já fechou.
+#[tauri::command]
+pub async fn pick_window(panel: Shown<'_>, id: Option<isize>) -> Result<bool, String> {
+    let panel = Arc::clone(&panel);
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(id) = id else {
+            panel.leave_window();
+            return true;
+        };
+        let window = AppWindow::find(id);
+        let found = window.is_some();
+        if let Some(window) = window {
+            panel.choose(window);
+        }
+        found
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn floating(panel: Shown<'_>) -> Option<Floating> {
+    panel.floating()
+}
+
+#[tauri::command]
+pub fn set_floating_size(panel: Shown<'_>, width: f64, height: f64) {
+    panel.set_floating_size(Some(Size { width, height }));
 }
 
 /// Solta as teclas enquanto a pessoa escolhe outras; `false` volta ao que estava.
@@ -747,6 +1085,26 @@ mod tests {
         let saved = Saved::read(Path::new(r"X:\nada\overlay.json"));
         assert!(!saved.on && saved.games.is_empty());
         assert_eq!(saved.hotkeys.len(), ACTIONS.len());
+    }
+
+    #[test]
+    fn older_choices_gain_the_new_hotkey_only_if_it_is_free() {
+        let folder = std::env::temp_dir().join(format!("coolhead-teclas-{}", std::process::id()));
+        let file = folder.join("overlay.json");
+        let mut saved = Saved::default();
+        let pick = find(&saved.hotkeys, HotkeyAction::PickWindow).unwrap();
+        saved
+            .hotkeys
+            .retain(|(action, _)| *action != HotkeyAction::PickWindow);
+        save_settings(&file, &saved).unwrap();
+        let hotkeys = Saved::read(&file).hotkeys;
+        assert_eq!(find(&hotkeys, HotkeyAction::PickWindow), Some(pick));
+
+        saved.hotkeys[0].1 = pick;
+        save_settings(&file, &saved).unwrap();
+        let hotkeys = Saved::read(&file).hotkeys;
+        std::fs::remove_dir_all(folder).unwrap();
+        assert_eq!(find(&hotkeys, HotkeyAction::PickWindow), None);
     }
 
     #[test]

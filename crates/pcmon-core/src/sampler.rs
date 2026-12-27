@@ -105,6 +105,13 @@ impl Sampler {
         Ok(snapshot)
     }
 
+    /// Quadros de um programa depois de `after_ms`: (instante, duração), em ms.
+    pub fn frames_after(&self, pid: u32, after_ms: f64) -> Vec<(f64, f64)> {
+        self.fps
+            .as_ref()
+            .map_or_else(|_| Vec::new(), |reader| reader.frames_after(pid, after_ms))
+    }
+
     /// Começa a gravar os quadros de um programa. Sem `limit`, vai até [`Sampler::stop_recording`].
     pub fn start_recording(
         &mut self,

@@ -4,14 +4,14 @@
 //! `COOLHEAD_ESTILO` (`line`, `compact`, `text`, `full` ou `bar`) e `COOLHEAD_FUNDO` (0 a 100) mudam
 //! a aparência, `COOLHEAD_TAMANHO` (em %) e `COOLHEAD_FAHRENHEIT=1` também, `COOLHEAD_LIVRE=1` deixa
 //! o jogo passar de 100 FPS, `COOLHEAD_ZERAR=1` zera a média perto do fim e `COOLHEAD_SEGUNDOS` deixa o overlay
-//! mais tempo.
+//! mais tempo. `COOLHEAD_TUDO=1` liga todos os itens do estilo.
 
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use pcmon_overlay::{MemoryReadings, PanelState, PartReadings, Readings};
+use pcmon_overlay::{MemoryReadings, Metric, PanelState, PartReadings, Readings};
 
 #[test]
 #[ignore = "precisa da DLL compilada e de placa de vídeo"]
@@ -68,6 +68,10 @@ fn panel_appears_and_leaves() {
     };
     if let Ok(style) = std::env::var("COOLHEAD_ESTILO") {
         state.config.style = serde_json::from_value(style.into()).expect("estilo");
+    }
+    if std::env::var_os("COOLHEAD_TUDO").is_some() {
+        let style = state.config.style;
+        state.config.items.insert(style, Metric::ALL.to_vec());
     }
     if let Ok(opacity) = std::env::var("COOLHEAD_FUNDO") {
         state.config.opacity_pct = opacity.parse().expect("fundo");

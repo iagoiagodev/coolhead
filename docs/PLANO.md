@@ -111,7 +111,7 @@ Ainda sem teste real: gravação com um jogo aberto e atalhos com jogo em tela c
 - `RegisterHotKey` do Windows, com `MOD_NOREPEAT`. Não usar gancho de teclado.
 - Conflito: entre as nossas ações, checado na tela; com outro programa, o Windows recusa o registro.
   Ele não diz qual programa é. Teclas usadas dentro do jogo não dá para detectar.
-- Padrão: Ctrl + Alt + F7 a F11.
+- Padrão: Ctrl + Alt + F5 a F11.
 - Recusar F12 e combinações com a tecla Windows, que são reservadas.
 - Testar com jogo em tela cheia e com jogo aberto como administrador.
 
@@ -139,7 +139,10 @@ de banimento em jogo on-line.
    instalar nada. Serve para jogo em janela, sem borda e "tela cheia" otimizada pelo Windows. Jogo em
    DirectX 12 deve cair aqui: o DirectX 12
    [não tem tela cheia exclusiva](https://learn.microsoft.com/windows/win32/direct3d12/swap-chains).
-   Ainda não feita.
+   Feita para a janela que a pessoa escolher em Ajustes > Overlay > Jogos, ou com Ctrl + Alt + F5
+   (`app/src-tauri/src/floating.rs`). Vale até a janela fechar. Testada com uma janela própria: anda
+   junto, some ao minimizar, fica atrás do que cobrir a janela e deixa o clique passar. Falta testar
+   por cima de um jogo de verdade e a tecla.
 2. Painel dentro do jogo, só para tela cheia exclusiva. EXPERIMENTAL. Código em `pcmon-overlay` (lado
    do Coolhead) e `pcmon-ingame` (a DLL). Base: `hudhook`, licença MIT, com MinHook, BSD de 2
    cláusulas. Os dois avisos de licença precisam ir no instalador.
@@ -301,7 +304,7 @@ Ordem: só leitura, testada com cada IA; as ações entram depois que Otimizaç�
 3. Telas: Início Simples e Avançado e temas (feito). Ajustes tem Aparência, Atalhos e Overlay. Meu PC é provisória; Testes e Histórico ainda não existem.
 4. Detecção de apps e jogos, consumo por app e perfis (núcleo feito, sem perfis e sem tela).
 5. Atalhos e gravação de sessão, com histórico salvo, logs e comparação (atalhos do overlay no app; gravação só no núcleo).
-6. Sobreposição em jogo: janela nossa e painel dentro do jogo (painel ligado ao app; falta testar em partida e fazer a janela nossa).
+6. Sobreposição em jogo: janela nossa e painel dentro do jogo (painel e janela ligados ao app; falta testar em partida).
 7. Benchmarks de CPU, memória, disco e GPU, com resultado salvo. Sempre com aviso antes.
 8. Instalador e releases: [plano](INSTALADOR.md).
 9. Otimizações do Windows, depois das etapas 4 a 7.

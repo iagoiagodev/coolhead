@@ -56,6 +56,8 @@ export interface PanelView {
     power: string | null;
   }[];
   memories: { label: string; value: string; used: number | null }[];
+  /** "Zerado há 3 s", por alguns segundos. */
+  note?: string | null;
 }
 
 export type Situation =
@@ -84,7 +86,16 @@ export interface PanelGame {
   game: boolean;
 }
 
-export type HotkeyAction = "toggle_panel" | "panel_style" | "reset_stats";
+export interface OpenWindow {
+  id: number;
+  name: string;
+  title: string;
+  game: boolean;
+  protected: boolean;
+  chosen: boolean;
+}
+
+export type HotkeyAction = "toggle_panel" | "panel_style" | "reset_stats" | "pick_window";
 export interface Hotkey {
   ctrl: boolean;
   alt: boolean;
@@ -100,6 +111,8 @@ export interface PanelInfo {
   status: PanelStatus;
   reset_seconds: number | null;
   hotkeys: { action: HotkeyAction; hotkey: Hotkey | null; state: HotkeyState | null }[];
+  /** Janela escolhida para o overlay, até ela fechar. */
+  window: { name: string; no_fps: "needs_permission" | "no_frames" | "failed" | null } | null;
 }
 
 interface Notice {
@@ -149,6 +162,23 @@ export function notice({ situation, game }: PanelStatus): Notice {
     case "failed":
       return { icon: "atencao", tone: "atencao", text: `O overlay não abriu em ${name}` };
   }
+}
+
+const NO_FPS = {
+  needs_permission: "O FPS precisa de permissão de administrador",
+  no_frames: "Este app não mostra o FPS",
+  failed: "O medidor de FPS não abriu",
+};
+
+/** Linha embaixo do nome da janela escolhida. */
+export function windowNotice(window: NonNullable<PanelInfo["window"]>, on: boolean): Notice {
+  if (!on) return { text: "O overlay está escondido" };
+  return { icon: "ok", tone: "ok", text: "Até fechar a janela" };
+}
+
+/** Por que o overlay da janela está com um traço no lugar do FPS. */
+export function noFps(window: PanelInfo["window"]): string | null {
+  return window?.no_fps ? NO_FPS[window.no_fps] : null;
 }
 
 /** Linha embaixo do nome, na lista de jogos. */

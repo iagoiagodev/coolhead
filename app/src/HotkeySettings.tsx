@@ -9,7 +9,7 @@ import {
 import { Icon, type IconName } from "./parts";
 import type { Panel } from "./usePanel";
 
-const ACTIONS: Record<HotkeyAction, { icon: IconName; name: string; use: string }> = {
+const ACTIONS: Record<HotkeyAction, { icon: IconName; name: string; use: string; help?: string }> = {
   toggle_panel: {
     icon: "painel",
     name: "Mostrar ou esconder o overlay",
@@ -19,6 +19,12 @@ const ACTIONS: Record<HotkeyAction, { icon: IconName; name: string; use: string 
     icon: "trocar",
     name: "Trocar o estilo do overlay",
     use: "trocar o estilo do overlay",
+  },
+  pick_window: {
+    icon: "app",
+    name: "Usar o overlay na janela em foco",
+    use: "usar o overlay na janela em foco",
+    help: "De novo na mesma janela, tira. Vale também fora de jogo",
   },
   reset_stats: {
     icon: "reiniciar",
@@ -102,7 +108,7 @@ export function HotkeySettings({ panel }: { panel: Panel }) {
       <ul className="hotkeys">
         {info?.hotkeys.map((saved) => {
           const { action } = saved;
-          const { icon, name } = ACTIONS[action];
+          const { icon, name, help } = ACTIONS[action];
           const wrong = refused?.action === action ? refused : null;
           const hotkey = wrong?.hotkey ?? saved.hotkey;
           const state = wrong?.state ?? saved.state;
@@ -111,7 +117,10 @@ export function HotkeySettings({ panel }: { panel: Panel }) {
             <li key={action} className={problem ? "problem" : ""}>
               <div>
                 <Icon name={icon} size={24} />
-                <span>{name}</span>
+                <span>
+                  {name}
+                  {help && <small>{help}</small>}
+                </span>
                 {listening === action ? (
                   <button type="button" className="listening" onClick={() => setListening(null)}>
                     Aperte as teclas agora

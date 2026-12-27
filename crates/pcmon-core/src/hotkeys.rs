@@ -19,7 +19,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 const F1: u16 = 0x70;
-const F6: u16 = 0x75;
+const F5: u16 = 0x74;
 const F12: u16 = 0x7B;
 const F24: u16 = 0x87;
 
@@ -33,6 +33,8 @@ pub enum HotkeyAction {
     SaveNumbers,
     /// A média, o 1% e o 0,1% recomeçam.
     ResetStats,
+    /// O overlay vai para a janela em foco, ou sai dela.
+    PickWindow,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -59,10 +61,11 @@ pub enum HotkeyState {
 pub type Bindings = Vec<(HotkeyAction, Hotkey)>;
 pub type BindingStates = Vec<(HotkeyAction, HotkeyState)>;
 
-/// Ctrl + Alt com F6 a F11.
+/// Ctrl + Alt com F5 a F11.
 pub fn default_hotkeys() -> Bindings {
     use HotkeyAction::*;
     [
+        PickWindow,
         ResetStats,
         TogglePanel,
         ToggleRecording,
@@ -71,7 +74,7 @@ pub fn default_hotkeys() -> Bindings {
         SaveNumbers,
     ]
     .into_iter()
-    .zip(F6..)
+    .zip(F5..)
     .map(|(action, key)| {
         (
             action,
@@ -290,7 +293,7 @@ mod tests {
             key,
         };
         assert!(!plain(u16::from(b'A')).is_allowed());
-        assert!(plain(F6).is_allowed());
+        assert!(plain(F5).is_allowed());
         assert!(!hotkey(0x11).is_allowed());
         assert!(default_hotkeys().iter().all(|(_, key)| key.is_allowed()));
     }

@@ -202,6 +202,21 @@ struct Window {
 
 /// Janelas que aparecem na barra de tarefas.
 fn open_windows() -> Vec<Window> {
+    // SAFETY: consulta simples.
+    let foreground = unsafe { GetForegroundWindow() };
+    window_handles()
+        .into_iter()
+        .map(|window| Window {
+            pid: owner(window),
+            // SAFETY: consulta simples; janela que fechou no meio só devolve zero.
+            minimized: unsafe { IsIconic(window).as_bool() },
+            focused: window == foreground,
+        })
+        .collect()
+}
+
+/// Da frente para trás.
+pub(crate) fn window_handles() -> Vec<HWND> {
     unsafe extern "system" fn add(window: HWND, list: LPARAM) -> BOOL {
         // SAFETY: `list` é o vetor passado logo abaixo, vivo durante toda a chamada.
         unsafe { (*(list.0 as *mut Vec<HWND>)).push(window) };
@@ -210,40 +225,37 @@ fn open_windows() -> Vec<Window> {
     let mut handles: Vec<HWND> = Vec::new();
     // SAFETY: a função só usa `handles` enquanto `EnumWindows` não volta.
     let _ = unsafe { EnumWindows(Some(add), LPARAM(&raw mut handles as isize)) };
-    // SAFETY: consulta simples; janela que fechou no meio só devolve erro ou zero.
-    let foreground = unsafe { GetForegroundWindow() };
+    handles.retain(|window| is_app_window(*window));
     handles
-        .into_iter()
-        .filter(|window| is_app_window(*window))
-        .map(|window| Window {
-            pid: owner(window),
-            // SAFETY: idem.
-            minimized: unsafe { IsIconic(window).as_bool() },
-            focused: window == foreground,
-        })
-        .collect()
 }
 
-fn is_app_window(window: HWND) -> bool {
+/// "Visível", mas fora da tela: em outra área de trabalho ou app da Microsoft Store suspenso.
+pub(crate) fn is_cloaked(window: HWND) -> bool {
     let mut cloaked = 0u32;
-    // SAFETY: só consultas; `cloaked` vive durante a chamada e o tamanho é o dele.
-    unsafe {
-        // Apps da Microsoft Store suspensos ficam com janela "visível", mas encoberta.
-        let _ = DwmGetWindowAttribute(
+    // SAFETY: `cloaked` vive durante a chamada e o tamanho é o dele.
+    let _ = unsafe {
+        DwmGetWindowAttribute(
             window,
             DWMWA_CLOAKED,
             (&raw mut cloaked).cast(),
             size_of_val(&cloaked) as u32,
-        );
+        )
+    };
+    cloaked != 0
+}
+
+pub(crate) fn is_app_window(window: HWND) -> bool {
+    // SAFETY: só consultas; janela que fechou no meio só devolve erro ou zero.
+    unsafe {
         IsWindowVisible(window).as_bool()
-            && cloaked == 0
+            && !is_cloaked(window)
             && GetWindow(window, GW_OWNER).is_err()
             && GetWindowLongW(window, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 == 0
             && GetWindowTextLengthW(window) > 0
     }
 }
 
-fn window_pid(window: HWND) -> u32 {
+pub(crate) fn window_pid(window: HWND) -> u32 {
     let mut pid = 0;
     // SAFETY: `pid` vive durante a chamada.
     unsafe { GetWindowThreadProcessId(window, Some(&mut pid)) };
@@ -251,7 +263,7 @@ fn window_pid(window: HWND) -> u32 {
 }
 
 /// Janelas da Microsoft Store pertencem ao Windows; o app de verdade é dono de uma janela filha.
-fn owner(window: HWND) -> u32 {
+pub(crate) fn owner(window: HWND) -> u32 {
     struct Search {
         frame: u32,
         app: Option<u32>,
@@ -312,7 +324,7 @@ impl RunningApp {
         Self::open(owner(window))
     }
 
-    fn open(pid: u32) -> Option<Self> {
+    pub(crate) fn open(pid: u32) -> Option<Self> {
         let process = open(pid)?;
         Some(Self {
             pid,

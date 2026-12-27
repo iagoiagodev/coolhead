@@ -103,11 +103,32 @@ function Reading({ part, name }: { part: PartView; name: "temperature" | "usage"
 
 const READINGS = ["temperature", "usage", "clock", "power"] as const;
 
-function Overlay({ view, config }: { view: PanelView; config: PanelConfig }) {
+/** Como nos jogos (crates/pcmon-ingame/src/draw.rs): o topo é no mínimo o dobro da média. */
+function chartLine(times: number[]): string {
+  const average = times.reduce((sum, ms) => sum + ms, 0) / times.length;
+  const highest = Math.max(average * 2, ...times);
+  const first = CHART_POINTS - times.length;
+  return times
+    .map((ms, index) => `${((first + index) * 100) / (CHART_POINTS - 1)},${100 - (ms * 100) / highest}`)
+    .join(" ");
+}
+const CHART_POINTS = 120;
+
+export function Overlay(props: { view: PanelView; config: PanelConfig; chart?: number[] }) {
+  const { view, config, chart: times = [] } = props;
   const card = view.style === "compact" || view.style === "full" || view.style === "text";
   const others = view.parts.some((part) => part.usage ?? part.clock ?? part.power);
   const used = READINGS.filter((name) => view.parts.some((part) => part[name] != null));
-  const chart = view.frame_time != null && <i className="chart" />;
+  const chart = view.frame_time != null && (
+    <i className="chart">
+      {times.length > 1 && (
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+          {view.outline && <polyline className="dark" points={chartLine(times)} />}
+          <polyline points={chartLine(times)} />
+        </svg>
+      )}
+    </i>
+  );
   const averages = view.averages.length > 0 && (
     <div className="averages">
       {view.averages.map(({ label, value }) => (
@@ -181,6 +202,7 @@ function Overlay({ view, config }: { view: PanelView; config: PanelConfig }) {
           ))}
         </div>
       )}
+      {view.note && <span className="note">{view.note}</span>}
     </div>
   );
 }

@@ -89,6 +89,22 @@ fn is_active(service: &str) -> windows::core::Result<bool> {
     }
 }
 
+/// Pastas de todos os programas: um anti-cheat instalado ali não diz nada sobre os vizinhos.
+fn is_shared(folder: &Path) -> bool {
+    const SHARED: [&str; 5] = [
+        "ProgramFiles",
+        "ProgramFiles(x86)",
+        "ProgramW6432",
+        "LOCALAPPDATA",
+        "APPDATA",
+    ];
+    folder.parent().is_none()
+        || SHARED
+            .iter()
+            .filter_map(std::env::var_os)
+            .any(|shared| folder.as_os_str().eq_ignore_ascii_case(&shared))
+}
+
 /// O que foi achado no jogo ou nas pastas dele, até três níveis acima do `.exe`.
 pub fn find_in_game(exe: &Path) -> Option<String> {
     let name = exe.file_name()?.to_string_lossy().into_owned();
@@ -98,6 +114,7 @@ pub fn find_in_game(exe: &Path) -> Option<String> {
     exe.ancestors()
         .skip(1)
         .take(4)
+        .take_while(|folder| !is_shared(folder))
         .filter_map(|folder| std::fs::read_dir(folder).ok())
         .flat_map(|entries| entries.flatten())
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
@@ -124,6 +141,10 @@ mod tests {
         std::fs::create_dir(root.join(r"Jogo\EasyAntiCheat")).unwrap();
         assert_eq!(find_in_game(&exe).as_deref(), Some("EasyAntiCheat"));
         std::fs::remove_dir_all(root).unwrap();
+
+        let programs = std::env::var("ProgramFiles").unwrap();
+        assert!(is_shared(Path::new(&programs.to_uppercase())));
+        assert!(!is_shared(&Path::new(&programs).join("Jogo")));
 
         assert!(find_in_game(Path::new(r"X:\nada\CS2.exe")).is_some());
         for name in ["BEService_x64.exe", "BEClient_x64.dll", "vgc.exe"] {

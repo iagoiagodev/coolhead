@@ -16,6 +16,8 @@
 - **Sem invenção:** sensor sem leitura aparece sem leitura e diz o motivo, nunca com zero ou estimativa.
 - **Overlay no jogo (experimental):** FPS, média, 1% e 0,1% low e temperaturas, em cinco estilos, com
   atalhos. Só DirectX 11 de 64 bits. Desligado por padrão e recusado em jogo com anti-cheat.
+- **Overlay em qualquer janela:** a pessoa escolhe um app aberto e o overlay fica por cima dele, sem
+  entrar no programa. Não aparece em tela cheia exclusiva.
 - Quatro temas, claro e escuro, °C ou °F.
 
 ![Modo Avançado](docs/imagens/avancado.png)

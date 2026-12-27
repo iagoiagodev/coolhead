@@ -2,6 +2,7 @@
 // (`?estado=ok|atencao|quente|semleitura|semplaca|carregando`). O app de verdade nunca usa isto.
 import type {
   Metric,
+  OpenWindow,
   PanelConfig,
   PanelGame,
   PanelInfo,
@@ -109,8 +110,10 @@ export function demoPanel(situation: Situation, fahrenheit = false): PanelInfo {
     hotkeys: [
       { action: "toggle_panel", hotkey: key(118), state: "active" },
       { action: "panel_style", hotkey: key(120), state: "active" },
+      { action: "pick_window", hotkey: key(116), state: "active" },
       { action: "reset_stats", hotkey: key(117), state: "active" },
     ],
+    window: null,
   };
 }
 
@@ -156,6 +159,13 @@ export function demoView(config: PanelConfig): PanelView {
       })),
   };
 }
+
+export const demoWindows: OpenWindow[] = [
+  { id: 1, name: "Editor de exemplo", title: "Projeto de exemplo", game: false, protected: false, chosen: false },
+  { id: 2, name: "Navegador de exemplo", title: "Página de exemplo", game: false, protected: false, chosen: false },
+  { id: 3, name: "Jogo de exemplo", title: "Em janela", game: true, protected: false, chosen: false },
+  { id: 4, name: "Exemplo protegido", title: "Exemplo protegido", game: true, protected: true, chosen: false },
+];
 
 export const demoGames: PanelGame[] = [
   { path: "C:\\exemplo\\1.exe", name: "Jogo de exemplo", on: true, protected: false, game: true },

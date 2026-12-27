@@ -68,6 +68,9 @@ const WARNING_GAP: f32 = 5.0;
 const COLUMNS: [f32; 4] = [52.0, 52.0, 76.0, 60.0];
 /// Em °F a temperatura é mais larga, e o uso fica mais longe dela.
 const COLUMNS_FAHRENHEIT: [f32; 4] = [64.0, 60.0, 76.0, 60.0];
+/// O contorno alarga as letras: sem isto, "100%" e "212 W" encostam na coluna do lado.
+const OUTLINED_USAGE: f32 = 56.0;
+const OUTLINED_POWER: f32 = 64.0;
 /// Espaço sempre guardado na Linha e na Barra: elas não mudam de largura entre 9 e 999 FPS.
 const THREE_DIGITS: &str = "000";
 
@@ -396,11 +399,15 @@ impl Page<'_> {
             (self.label(15), self.value(16))
         };
         let zoom = f32::from(value.face.size) / 16.0;
-        let columns = if view.fahrenheit {
+        let mut columns = if view.fahrenheit {
             COLUMNS_FAHRENHEIT
         } else {
             COLUMNS
         };
+        if view.outline {
+            columns[1] = columns[1].max(OUTLINED_USAGE);
+            columns[3] = OUTLINED_POWER;
+        }
         let columns = columns.map(|width| width * zoom);
 
         // Duas temperaturas cabem lado a lado; mais que isso, uma linha por peça.
@@ -618,6 +625,8 @@ mod tests {
         ];
         assert_eq!(size(PanelStyle::Compact, Some(&base))[0], 212.0);
         assert_eq!(size(PanelStyle::Full, Some(&Metric::ALL))[0], 316.0);
+        // Só números tem contorno: letra 19 e colunas mais largas.
+        assert_eq!(size(PanelStyle::Text, Some(&Metric::ALL))[0], 346.75);
         let fahrenheit = PanelConfig {
             style: PanelStyle::Full,
             fahrenheit: true,
