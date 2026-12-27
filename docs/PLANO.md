@@ -115,24 +115,31 @@ Ainda sem teste real: gravação com um jogo aberto e atalhos com jogo em tela c
 
 ### Sobreposição
 
-Requisito (27/12/2026): tem que aparecer também em tela cheia exclusiva. Proposta de dois
-caminhos, em aberto. Nada implementado.
+Requisito (27/12/2026): tem que aparecer também em tela cheia exclusiva. A escolha foi fazer
+o nosso próprio painel dentro do jogo, sabendo do risco de banimento. RTSS não será usado.
 
 1. Janela nossa, transparente, sempre por cima e que deixa o clique passar. Sem injeção e sem
    instalar nada. Serve para jogo em janela, sem borda e "tela cheia" otimizada pelo Windows. Jogo em
    DirectX 12 deve cair aqui: o DirectX 12
    [não tem tela cheia exclusiva](https://learn.microsoft.com/windows/win32/direct3d12/swap-chains).
-2. RTSS (RivaTuner Statistics Server) para tela cheia exclusiva de verdade, em DirectX antigo, OpenGL e
-   Vulkan. O usuário instala o RTSS oficial; o Coolhead só escreve o texto na memória compartilhada
-   dele. Quem entra no jogo é o RTSS, então o risco com anti-cheat existe: alguns jogos bloqueiam.
+   Ainda não feita.
+2. Painel dentro do jogo, só para tela cheia exclusiva. EXPERIMENTAL. Código em `pcmon-overlay` (lado
+   do Coolhead) e `pcmon-ingame` (a DLL). Base: `hudhook`, licença MIT, com MinHook, BSD de 2
+   cláusulas. Os dois avisos de licença precisam ir no instalador.
 
-- O usuário liga o RTSS por jogo. Desligado por padrão em jogo com anti-cheat conhecido.
-- Pelo RTSS o visual é texto e gráficos simples desenhados por ele, não o painel do app.
-- Não distribuir o RTSS junto: é grátis, mas a permissão de redistribuir não foi confirmada.
-- O arquivo do SDK com o formato da memória não traz licença. Escrever o nosso código a partir do
-  formato, sem copiar o arquivo. O crate `rtss-sys` é MIT, mas parado desde 2023.
+Estado do painel dentro do jogo:
+
+- Compila, e a troca de texto e a lista de bloqueio têm teste. O desenho dentro de um programa ainda
+  NÃO foi testado: o teste (`crates/pcmon-ingame/tests/painel.rs`) recusou porque havia anti-cheat
+  ativo no PC.
+- Só DirectX 11 de 64 bits. Faltam DirectX 9, OpenGL e 32 bits. A base não tem Vulkan nem DirectX 10.
+- Ainda não está ligado ao aplicativo. Ao ligar: desligado por padrão, ativado por jogo, com aviso
+  claro do risco de banimento.
+- Recusa se achar anti-cheat no jogo, nas pastas dele ou ativo no PC. Não há como forçar, nem em
+  teste. Não esconder o painel do anti-cheat nem tentar contornar.
+- A lista não é completa. Jogo on-line fora dela ainda pode banir.
+- A DLL só desenha o texto recebido. Sai sozinha quando o Coolhead fecha ou fica 5 s sem responder.
 - Descobrir se o jogo está em tela cheia exclusiva: ver se o modo de exibição do PresentMon serve.
-- Hook próprio: fora do plano. Muito trabalho e risco real de banimento, sem ganho sobre o RTSS.
 - Widget da Game Bar: descartado. Exige um app UWP separado, não aceita WebView e a própria Microsoft
   [avisa](https://learn.microsoft.com/en-us/gaming/game-bar/known-issues) que ele pode não aparecer em tela cheia.
 - Nenhum caminho garante compatibilidade com anti-cheat. Não prometer.
@@ -147,7 +154,7 @@ caminhos, em aberto. Nada implementado.
 3. Telas do app: Início Simples e Avançado e temas (feito). Meu PC e Ajustes são provisórias; Testes e Histórico ainda não existem. Falta o desenho final dessas quatro.
 4. Detecção de apps e jogos, consumo por app e perfis (núcleo feito, sem perfis e sem tela).
 5. Atalhos e gravação de sessão, com histórico salvo, logs e comparação (núcleo feito, sem tela).
-6. Sobreposição em jogo: janela nossa e, se aprovado, RTSS.
+6. Sobreposição em jogo: janela nossa e painel dentro do jogo (primeira versão do painel, sem teste em jogo).
 7. Benchmarks de CPU, memória, disco e GPU, com resultado salvo. Sempre com aviso antes.
 8. Instalador.
 

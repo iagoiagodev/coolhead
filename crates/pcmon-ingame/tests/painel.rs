@@ -1,0 +1,53 @@
+//! Coloca o painel no "jogo" de teste e confere os pixels. Antes: `cargo build -p pcmon-ingame
+//! --lib --example alvo`. Com `COOLHEAD_TELA_CHEIA=1`, testa em tela cheia exclusiva.
+
+use std::io::{BufRead, BufReader};
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+#[test]
+#[ignore = "abre uma janela por alguns segundos"]
+fn panel_appears_and_leaves() {
+    let exe = std::env::current_exe().unwrap();
+    let debug: PathBuf = exe
+        .ancestors()
+        .find(|folder| folder.join("coolhead_ingame.dll").is_file())
+        .expect("compile a DLL antes")
+        .into();
+    let fullscreen = std::env::var_os("COOLHEAD_TELA_CHEIA").is_some();
+    let mut game = Command::new(debug.join(r"examples\alvo.exe"));
+    game.arg("9").stdout(Stdio::piped());
+    if fullscreen {
+        game.arg("--tela-cheia");
+    }
+    let mut game = game.spawn().unwrap();
+    let output = BufReader::new(game.stdout.take().unwrap());
+    let lines =
+        std::thread::spawn(move || output.lines().map_while(Result::ok).collect::<Vec<_>>());
+
+    std::thread::sleep(Duration::from_millis(1_500));
+    let panel = pcmon_overlay::attach(game.id(), &debug.join("coolhead_ingame.dll")).unwrap();
+    for second in 0..4 {
+        panel.set_text(&format!("FPS 60\nCPU 50 °C\nteste {second}"));
+        std::thread::sleep(Duration::from_secs(1));
+    }
+    drop(panel);
+
+    assert!(game.wait().unwrap().success(), "o jogo caiu");
+    let lines = lines.join().unwrap();
+    println!("{lines:#?}");
+    let pixels: Vec<usize> = lines
+        .iter()
+        .map(|line| {
+            let value = line.strip_prefix("pixels=").unwrap();
+            value.split(' ').next().unwrap().parse().unwrap()
+        })
+        .collect();
+    assert_eq!(pixels[0], 0);
+    assert!(pixels.iter().any(|count| *count > 500), "não apareceu");
+    assert_eq!(*pixels.last().unwrap(), 0, "não saiu");
+    if fullscreen {
+        assert!(lines.iter().all(|line| line.ends_with("exclusiva=true")));
+    }
+}
