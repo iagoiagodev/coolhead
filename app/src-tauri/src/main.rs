@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod permission;
+mod updates;
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -64,7 +65,12 @@ fn main() {
     let sampling = Arc::new(Mutex::new(None));
     let (stop, running) = (Arc::clone(&closing), Arc::clone(&sampling));
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![system_info, turn_on_cpu_reading])
+        .invoke_handler(tauri::generate_handler![
+            system_info,
+            turn_on_cpu_reading,
+            updates::download_update,
+            updates::install_update
+        ])
         .setup(move |app| {
             let handle = app.handle().clone();
             let presentmon = app.path().resolve(

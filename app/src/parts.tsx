@@ -1,4 +1,4 @@
-// Peças pequenas usadas em mais de uma tela. Ícones e medidas vêm do design do app.
+// Peças pequenas usadas em mais de uma tela. Ícones e medidas vêm do design.
 import type { Theme } from "./hooks";
 import type { Line, State } from "./logic";
 

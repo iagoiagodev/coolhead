@@ -1,11 +1,14 @@
 # Instalador e releases
 
-Pedido em 27/12/2026: releases com um setup que funciona sem internet e instala tudo.
+Objetivo: releases com um setup que funciona sem internet e instala tudo.
 Montar: `installer\montar.ps1` (sai em `target\instalador\Coolhead-Setup.exe`). Nada foi publicado.
 
-Testado em 27/12 no PC de teste, sem administrador e com a leitura do processador desmarcada: instalar, abrir,
+Testado em 27/12/2026 num Windows 11 Home, sem administrador e com a leitura do processador desmarcada: instalar, abrir,
 atualizar pelo `Update.exe` de 0.1.0 para 0.1.1 e desinstalar sem sobras. Falta testar: serviço, PawnIO,
-WebView2 em PC que não tem, e o app procurando atualização sozinho (ainda não existe no código).
+WebView2 em PC que não tem.
+
+A busca de atualização também passou, com um servidor local imitando o GitHub: achar, baixar, trocar de versão e reabrir.
+
 ## Arranjo: Inno por fora, Velopack por dentro
 
 | Parte | Faz | Permissão |
@@ -26,6 +29,7 @@ Cuidados:
   permissão de novo só quando o serviço mudar.
 - Ao desinstalar, o serviço mostra o pedido do Windows e se remove. Se a pessoa recusar, ele fica, parado sem ler
   nada. O PawnIO sempre fica, porque outros programas podem usar.
+
 ## O que vai dentro
 
 | Item | Regra |
@@ -42,10 +46,15 @@ O uso de um serviço para ler o PawnIO sem administrador é a
 
 ## Atualização automática
 
-O código fica privado e os releases vão para um repositório público só com os arquivos prontos
-(`coolhead-releases`). Ler releases de repositório privado
-[exige um token](https://docs.velopack.io/integrating/update-sources), e um token dentro do app pode ser extraído
-por qualquer pessoa. Falta aprovar o repositório público.
+O app lê os releases do próprio [repositório](https://github.com/iagoiagodev/coolhead), sem token
+(`app/src-tauri/src/updates.rs`). Procura ao abrir e a cada 6 horas, baixa e oferece reiniciar; se a pessoa
+ignorar, a versão nova entra na próxima abertura. Só funciona depois que o repositório for público. Antes
+disso, a busca falha sem mostrar erro.
+
+Cada release precisa destes arquivos de `target\instalador`: `Coolhead-Setup.exe`, e de `velopack\` o
+`releases.win.json` e os `.nupkg`. Pré-release não chega a quem já tem o app.
+
+Para testar sem publicar, compile com `COOLHEAD_REPO` apontando para um servidor local que imite o GitHub.
 
 ## Aviso do Windows
 
@@ -56,19 +65,16 @@ A assinatura barata da Microsoft [não atende o Brasil](https://learn.microsoft.
 
 ## Teste antes de publicar
 
-A Sandbox [não existe no Windows Home](https://learn.microsoft.com/en-us/windows/security/application-security/application-isolation/windows-sandbox/),
-que é o de teste.
+A Sandbox [não existe no Windows Home](https://learn.microsoft.com/en-us/windows/security/application-security/application-isolation/windows-sandbox/), então:
 
 1. Máquina limpa do GitHub Actions: instalar sem abrir janela, conferir arquivos, serviço, atualização de uma versão
    para outra e desinstalação. É Windows Server e pode já ter o WebView2, então não prova tudo.
 2. Windows 11 limpo, em máquina virtual ou outro PC, com a internet desligada.
-3. PC de teste, com o PawnIO já instalado.
+3. PC que já tem o PawnIO.
 4. Só publicar depois de aprovado.
 
-## Ordem
+## Falta
 
-1. Testar o serviço dos sensores no PC de teste.
-2. `+crt-static` e build final.
-3. Velopack: pacote, atualização e desinstalação.
-4. Inno por fora.
-5. Testes acima, depois o primeiro release.
+1. Testar o serviço dos sensores instalado.
+2. Fazer os testes acima.
+3. Abrir o repositório e publicar o primeiro release.

@@ -7,13 +7,13 @@
 | Núcleo | `crates/pcmon-core` | Lê sensores e informações do PC. Não sabe nada de tela. |
 | Terminal | `crates/pcmon-cli` | Protótipo e diagnóstico: `info`, `watch`, JSON e CSV. |
 | Serviço dos sensores | `crates/pcmon-service` | `coolhead-sensores.exe`: lê a CPU para o app abrir sem administrador. |
-| Janela | `app` | Tauri 2 (Rust) com React e TypeScript. |
+| Janela | `app` | Tauri 2 (Rust) com React e TypeScript. Segue o design aprovado. |
 
 Tauri 2 estável, não a versão 3 (ainda alfa em dezembro de 2026).
 
 Regra: sensor sem leitura é `None`/`null`, nunca zero nem estimativa escondida.
 
-## Sensores neste PC
+## Sensores
 
 | Dado | Fonte | Precisa de admin? | Estado |
 |---|---|---|---|
@@ -44,7 +44,7 @@ Notas de medição:
 
 ## PawnIO: prós e contras
 
-Decisão em 27/12/2026: usar o PawnIO, se não houver opção melhor. O SDK de monitoramento
+Decisão (27/12/2026): usar o PawnIO, se não houver opção melhor. O SDK de monitoramento
 da AMD está fora: a licença mostrada na página da versão 2.10.1 só permite avaliação interna e
 proíbe distribuir. O texto da versão 3.1.1 não foi conferido.
 
@@ -61,7 +61,7 @@ WinRing0 e parecidos estão fora do projeto.
 
 ## Serviço dos sensores
 
-Pedido em 27/12/2026: abrir sem administrador e já mostrar as temperaturas. O driver só aceita
+Objetivo: abrir sem administrador e já mostrar as temperaturas. O driver só aceita
 SYSTEM e administradores, então quem lê é um serviço do Windows.
 
 - `coolhead-sensores ligar` copia o arquivo para `Arquivos de Programas\Coolhead`, cria o serviço
@@ -87,7 +87,7 @@ SYSTEM e administradores, então quem lê é um serviço do Windows.
 
 ## Jogos: detecção, atalhos, sessões e sobreposição
 
-Pedido em 27/12/2026. O núcleo de detecção, atalhos e gravação existe e pode ser testado no
+O núcleo de detecção, atalhos e gravação existe e pode ser testado no
 terminal. Faltam as telas, a sobreposição, os perfis por jogo e salvar as escolhas do usuário.
 
 Ainda sem teste real: gravação com um jogo aberto e atalhos com jogo em tela cheia.
@@ -111,7 +111,7 @@ Ainda sem teste real: gravação com um jogo aberto e atalhos com jogo em tela c
 - `RegisterHotKey` do Windows, com `MOD_NOREPEAT`. Não usar gancho de teclado.
 - Conflito: entre as nossas ações, checado na tela; com outro programa, o Windows recusa o registro.
   Ele não diz qual programa é. Teclas usadas dentro do jogo não dá para detectar.
-- Padrão: Ctrl + Alt + F7 a F11. Livres no PC de teste em 27/12/2026.
+- Padrão: Ctrl + Alt + F7 a F11.
 - Recusar F12 e combinações com a tecla Windows, que são reservadas.
 - Testar com jogo em tela cheia e com jogo aberto como administrador.
 
@@ -132,8 +132,8 @@ Ainda sem teste real: gravação com um jogo aberto e atalhos com jogo em tela c
 
 ### Sobreposição
 
-Requisito (27/12/2026): tem que aparecer também em tela cheia exclusiva. A escolha foi fazer
-o nosso próprio painel dentro do jogo, sabendo do risco de banimento. RTSS não será usado.
+Requisito: aparecer também em tela cheia exclusiva. O painel dentro do jogo é nosso, sem RTSS, e tem risco
+de banimento em jogo on-line.
 
 1. Janela nossa, transparente, sempre por cima e que deixa o clique passar. Sem injeção e sem
    instalar nada. Serve para jogo em janela, sem borda e "tela cheia" otimizada pelo Windows. Jogo em
@@ -157,11 +157,11 @@ Estado do painel dentro do jogo:
 - A lista não é completa. Jogo on-line fora dela ainda pode banir.
 - A DLL só desenha o texto recebido. Sai sozinha quando o Coolhead fecha ou fica 5 s sem responder.
 - Descobrir se o jogo está em tela cheia exclusiva: ver se o modo de exibição do PresentMon serve.
-Meta: chegar ao nível do FPS Monitor, que
-desenha dentro do jogo com motor próprio. Ordem do nosso painel:
+
+Meta: chegar ao nível do FPS Monitor, que desenha dentro do jogo com motor próprio. Ordem do nosso painel:
 
 1. DirectX 11 no programa de teste, depois num jogo offline sem anti-cheat. Antes do primeiro jogo,
-   explicar como funciona e o risco.
+   explicar a quem testa como funciona e o risco.
 2. DirectX 12, que a base já aceita.
 3. DirectX 9, OpenGL e jogos de 32 bits.
 4. Vulkan, que a base não tem: precisa de código nosso.
@@ -179,11 +179,11 @@ com anti-cheat, o painel de dentro continua recusando e fica só a janela por ci
 
 1. Núcleo, terminal e janela provisória (feito).
 2. FPS com PresentMon e temperatura da CPU (lendo a CPU; falta teste de FPS com jogo).
-3. Telas do app: Início Simples e Avançado e temas (feito). Meu PC e Ajustes são provisórias; Testes e Histórico ainda não existem. Falta o desenho final dessas quatro.
+3. Telas: Início Simples e Avançado e temas (feito). Meu PC e Ajustes são provisórias; Testes e Histórico ainda não existem. O desenho dessas quatro ainda não foi aprovado.
 4. Detecção de apps e jogos, consumo por app e perfis (núcleo feito, sem perfis e sem tela).
 5. Atalhos e gravação de sessão, com histórico salvo, logs e comparação (núcleo feito, sem tela).
 6. Sobreposição em jogo: janela nossa e painel dentro do jogo (primeira versão do painel, sem teste em jogo).
 7. Benchmarks de CPU, memória, disco e GPU, com resultado salvo. Sempre com aviso antes.
 8. Instalador e releases: [plano](INSTALADOR.md).
 
-As telas das etapas 4 a 7 dependem do desenho do app e de aprovação. O núcleo de cada uma pode ser feito antes.
+As telas das etapas 4 a 7 dependem de desenho aprovado. O núcleo de cada uma pode ser feito antes.

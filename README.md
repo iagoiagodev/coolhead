@@ -1,32 +1,81 @@
-# Coolhead
+<div align="center">
+  <img src="app/src-tauri/icons/128x128.png" width="96" alt="">
+  <h1>Coolhead</h1>
+  <p>Monitor de PC para Windows: temperatura, uso, consumo e FPS, sem complicação.</p>
+</div>
 
-Monitor e benchmark de PC para Windows. Plano e sensores: [docs/PLANO.md](docs/PLANO.md).
+![Tela inicial do Coolhead no modo Simples](docs/imagens/simples.png)
+
+> Em desenvolvimento. Ainda não há versão para baixar.
+
+## O que já faz
+
+- **Modo Simples:** diz se o processador e a placa de vídeo estão normais, perto do limite ou quentes.
+- **Modo Avançado:** uso, clock, temperatura, consumo, memória, discos e rede, com mínimo, máximo e gráfico.
+- **Meu PC:** processador, placa-mãe, BIOS, memória, placa de vídeo e discos.
+- **Sem invenção:** sensor sem leitura aparece sem leitura e diz o motivo, nunca com zero ou estimativa.
+- Quatro temas, claro e escuro, °C ou °F.
+
+![Modo Avançado](docs/imagens/avancado.png)
+
+As imagens usam dados de exemplo.
+
+## O que funciona em cada PC
+
+| Leitura | Precisa de |
+|---|---|
+| Uso, memória, discos, rede e peças | Nada |
+| Placa de vídeo | NVIDIA. AMD e Intel ainda não |
+| Temperatura e consumo do processador | AMD Ryzen e uma permissão do Windows, uma vez. Intel ainda não |
+| FPS | Abrir como administrador, por enquanto |
+
+Precisa de Windows 10 (1809) ou 11, de 64 bits.
+
+Em construção: gravação de sessões, painel por cima do jogo e benchmarks. O que falta está no
+[plano](docs/PLANO.md).
+
+## Segurança e privacidade
+
+- As leituras ficam no seu PC. O app só acessa a internet para procurar atualização neste repositório.
+- A temperatura do processador usa o driver [PawnIO](https://pawnio.eu). Um serviço nosso lê e só envia
+  os números ao app; ele não recebe comandos e fica parado com o app fechado.
+- Alguns anti-cheats podem não aceitar drivers desse tipo. Sem ele, o resto do app funciona.
+
+## Desenvolvimento
+
+Rust, com Tauri 2 na janela e React na tela. Precisa de Rust, Node.js e das ferramentas de C++ do Visual Studio.
 
 ```powershell
-# sensores no terminal
-cargo run -p pcmon-cli -- watch
-cargo run -p pcmon-cli -- watch --fps   # FPS: terminal aberto como administrador
-cargo run -p pcmon-cli -- info
-cargo run -p pcmon-cli -- apps          # programas abertos e uso de cada um
-cargo run -p pcmon-cli -- hotkeys       # os atalhos padrão estão livres?
-
-# janela, em modo de desenvolvimento
+# abrir o app
+cargo build -p pcmon-service
 cd app
 npm install
 npm run tauri dev
 
 # só a tela, no navegador, com dados de exemplo
 npm run dev   # http://localhost:1420/?estado=ok (atencao, quente, semleitura, semplaca, carregando)
-
-# verificação
-cd app; npm test; cd ..
-cargo test --workspace
-cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-Temperatura e consumo da CPU precisam do driver PawnIO e do serviço dos sensores, que o botão "Ligar
-leitura" instala (o Windows pede permissão uma vez). Na mão, em terminal de administrador:
-`target\debug\coolhead-sensores.exe ligar` ou `desligar`. Compile antes com `cargo build -p pcmon-service`.
-Sem isso, o resto funciona e o app diz o motivo.
+```powershell
+# sensores no terminal
+cargo run -p pcmon-cli -- watch         # com --fps, em terminal de administrador
+cargo run -p pcmon-cli -- info          # peças do PC
+cargo run -p pcmon-cli -- apps          # programas abertos e uso de cada um
+cargo run -p pcmon-cli -- hotkeys       # os atalhos padrão estão livres?
 
-Com jogo aberto, compile leve: `cargo build -j 2`.
+# testes
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+cd app; npm test
+```
+
+O instalador é montado por `installer\montar.ps1`. Detalhes em [docs/INSTALADOR.md](docs/INSTALADOR.md).
+
+## Projetos usados
+
+[Intel PresentMon](https://github.com/GameTechDev/PresentMon) (MIT),
+[PawnIO](https://github.com/namazso/PawnIO) e o
+[módulo para AMD](crates/pcmon-core/pawnio/ORIGEM.md) (LGPL-2.1),
+[Tauri](https://tauri.app), [Velopack](https://velopack.io) (MIT),
+[hudhook](https://github.com/veeenu/hudhook) (MIT) e a fonte
+[Figtree](third_party/figtree/OFL.txt) (OFL). Cada um segue a própria licença.

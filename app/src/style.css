@@ -1,4 +1,4 @@
-/* Medidas do design do app em 1280x800. As cores ficam em temas.css. */
+/* Medidas do design em 1280x800. As cores ficam em temas.css. */
 :root {
   --fonte: "Figtree Variable", "Segoe UI", sans-serif;
   --side: clamp(24px, calc(24px + (100vw - 960px) * 0.05), 40px);
@@ -188,6 +188,25 @@ nav [aria-current] .icon {
   nav button:not([aria-current]) span {
     display: none;
   }
+}
+
+/* Versão nova */
+.update {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 6px var(--side);
+  background: var(--selecao);
+}
+.update button {
+  height: 32px;
+  padding: 0 16px;
+  border-radius: 999px;
+  background: var(--destaque);
+  color: var(--sobre-destaque);
+  font-weight: 600;
 }
 
 main {

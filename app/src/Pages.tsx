@@ -1,4 +1,4 @@
-// Telas provisórias: falta o desenho final.
+// Telas provisórias: o desenho final ainda não foi aprovado.
 import { THEMES, useSystemInfo, type Mode, type Sensors, type Settings } from "./hooks";
 import { degrees, partStatus, trace } from "./logic";
 import { Curve, Icon, Logo, Pills, STATE_ICONS } from "./parts";

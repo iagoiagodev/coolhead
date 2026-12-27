@@ -6,6 +6,7 @@ import { useSensors, useSettings, type Level } from "./hooks";
 import { Appearance, ThisPc } from "./Pages";
 import { Icon, Logo, Pills, type IconName } from "./parts";
 import { Simple } from "./Simple";
+import { Update } from "./Update";
 
 type Page = "inicio" | "pc" | "ajustes";
 /** Só telas que já funcionam. */
@@ -79,6 +80,7 @@ export function App() {
         />
         <WindowButtons />
       </header>
+      <Update />
       <main>
         {page === "inicio" && <View sensors={sensors} fahrenheit={settings.fahrenheit} />}
         {page === "pc" && <ThisPc />}
