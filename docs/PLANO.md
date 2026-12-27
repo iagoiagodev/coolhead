@@ -185,7 +185,7 @@ com anti-cheat, o painel de dentro continua recusando e fica só a janela por ci
 
 ## Otimizações do Windows
 
-Fase futura. Nada implementado. Telas já desenhadas.
+Fase futura. Nada implementado. Telas aprovadas.
 
 - Dois níveis, Recomendado e Avançado. Nada vem marcado. Cada ajuste diz o que faz e o risco.
 - Fora: Defender, Windows Update, firewall e qualquer proteção do Windows.
@@ -274,6 +274,10 @@ Fase futura. Nada implementado. MCP é o padrão que deixa uma IA usar as ferram
 - O texto do pedido é do Coolhead. O motivo dado pela IA aparece entre aspas, como texto dela.
 - Conectar no estilo do Hando: acha as IAs instaladas, a pessoa clica em Conectar e vê o passo que falta. Antes de
   mudar a configuração de uma IA, guarda uma cópia e mexe só na parte do Coolhead.
+- IAs da lista: Claude (aplicativo), Claude Code, ChatGPT e Codex (uma linha, dividem a mesma configuração), OpenBot e
+  "Outra IA". O ChatGPT do navegador só aceita servidor remoto, então fica de fora.
+- Testar a conexão real com cada uma. Falta saber se o aplicativo do ChatGPT usa a conexão na conversa comum ou só no Codex.
+- Só dizer "Conectado" depois que a IA falar com o Coolhead.
 - Sem "permitir sempre". Sem resposta em 2 minutos, recusa. O registro guarda quem pediu.
 - Avisar ao ligar: o que a IA lê, inclusive nomes de programas abertos, pode ir para a empresa dela.
 - Nunca expor número de série, caminho de arquivo ou nome do usuário.
