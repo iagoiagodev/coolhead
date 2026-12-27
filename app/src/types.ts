@@ -10,6 +10,7 @@ export interface Snapshot {
     threads: { index: number; usage_pct: Reading; clock_mhz: Reading }[];
     temperature_c: Reading;
     power_w: Reading;
+    driver: "ready" | "not_installed" | "needs_admin" | "unsupported_cpu" | "failed";
   };
   memory: { total_bytes: number; used_bytes: number; available_bytes: number };
   gpus: {
@@ -31,6 +32,15 @@ export interface Snapshot {
     write_bytes_per_s: Reading;
   }[];
   networks: { name: string; received_bytes_per_s: Reading; sent_bytes_per_s: Reading }[];
+  fps_state: "off" | "ready" | "needs_permission" | "failed";
+  /** null também quando nenhum programa está desenhando quadros. */
+  fps: {
+    app: string;
+    pid: number;
+    fps: number;
+    frame_time_ms: number;
+    low_1pct_fps: Reading;
+  } | null;
 }
 
 export interface SystemInfo {

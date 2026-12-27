@@ -2,3 +2,6 @@
 *.png binary
 *.ico binary
 *.icns binary
+*.exe binary
+*.bin binary
+crates/pcmon-core/tests/presentmon-*.txt binary

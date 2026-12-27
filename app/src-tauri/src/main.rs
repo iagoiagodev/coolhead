@@ -1,9 +1,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use pcmon_core::{Sampler, SystemInfo, read_system_info};
-use tauri::{AppHandle, Emitter};
+use tauri::path::BaseDirectory;
+use tauri::{AppHandle, Emitter, Manager, RunEvent};
 
 /// Informações fixas do PC. Roda fora da thread da interface.
 #[tauri::command]
@@ -13,33 +17,58 @@ async fn system_info() -> Result<SystemInfo, String> {
         .map_err(|e| e.to_string())
 }
 
-/// Lê os sensores uma vez por segundo e avisa a interface.
-fn sample_forever(app: &AppHandle) {
-    loop {
+/// Lê os sensores uma vez por segundo e avisa a interface, até o app fechar.
+fn sample_until_closed(app: &AppHandle, presentmon: &Path, closing: &AtomicBool) {
+    while !closing.load(Ordering::Relaxed) {
         // Se a leitura falhar, avisa e tenta abrir os sensores de novo.
-        if let Err(error) = sample_until_error(app) {
+        if let Err(error) = sample_until_error(app, presentmon, closing) {
             let _ = app.emit("sensor-error", error.to_string());
         }
         std::thread::sleep(Duration::from_secs(1));
     }
 }
 
-fn sample_until_error(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
-    let mut sampler = Sampler::new()?;
+fn sample_until_error(
+    app: &AppHandle,
+    presentmon: &Path,
+    closing: &AtomicBool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut sampler = Sampler::new(Some(presentmon))?;
     loop {
         std::thread::sleep(Duration::from_secs(1));
+        if closing.load(Ordering::Relaxed) {
+            return Ok(());
+        }
         app.emit("snapshot", sampler.sample()?)?;
     }
 }
 
 fn main() {
+    let closing = Arc::new(AtomicBool::new(false));
+    let sampling = Arc::new(Mutex::new(None));
+    let (stop, running) = (Arc::clone(&closing), Arc::clone(&sampling));
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![system_info])
-        .setup(|app| {
+        .setup(move |app| {
             let handle = app.handle().clone();
-            std::thread::spawn(move || sample_forever(&handle));
+            let presentmon = app.path().resolve(
+                "presentmon/PresentMon-2.6.1-x64.exe",
+                BaseDirectory::Resource,
+            )?;
+            let thread =
+                std::thread::spawn(move || sample_until_closed(&handle, &presentmon, &stop));
+            *running.lock().unwrap() = Some(thread);
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("não foi possível abrir o app");
+        .build(tauri::generate_context!())
+        .expect("não foi possível abrir o app")
+        .run(move |_, event| {
+            // Espera a leitura parar, para o PresentMon encerrar direito.
+            if let RunEvent::Exit = event {
+                closing.store(true, Ordering::Relaxed);
+                if let Some(thread) = sampling.lock().unwrap().take() {
+                    let _ = thread.join();
+                }
+            }
+        });
 }

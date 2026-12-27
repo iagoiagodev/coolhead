@@ -2,16 +2,23 @@
 
 use std::fs::File;
 use std::io::{BufWriter, Write};
+use std::path::Path;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use pcmon_core::{Sampler, Snapshot, read_system_info};
+use pcmon_core::{CpuDriverState, FpsState, Sampler, Snapshot, read_system_info};
+
+const PRESENTMON: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../third_party/presentmon/PresentMon-2.6.1-x64.exe"
+);
 
 const HELP: &str = "\
 pcmon-cli info                 informações do PC, em JSON
 pcmon-cli watch [opções]       sensores ao vivo
     --seconds N                para depois de N leituras (padrão: sem fim)
     --json                     uma leitura JSON por linha
+    --fps                      mede FPS (precisa de administrador)
     --csv ARQUIVO              grava também em CSV (não sobrescreve)";
 
 fn main() -> Result<()> {
@@ -30,10 +37,11 @@ fn main() -> Result<()> {
 }
 
 fn watch(mut args: impl Iterator<Item = String>) -> Result<()> {
-    let (mut limit, mut json, mut csv) = (None, false, None);
+    let (mut limit, mut json, mut fps, mut csv) = (None, false, false, None);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--json" => json = true,
+            "--fps" => fps = true,
             "--seconds" => {
                 limit = Some(
                     args.next()
@@ -52,7 +60,7 @@ fn watch(mut args: impl Iterator<Item = String>) -> Result<()> {
         }
     }
 
-    let mut sampler = Sampler::new()?;
+    let mut sampler = Sampler::new(fps.then_some(Path::new(PRESENTMON)))?;
     let mut count = 0;
     while limit.is_none_or(|limit| count < limit) {
         std::thread::sleep(Duration::from_secs(1));
@@ -81,9 +89,11 @@ fn gib(bytes: u64) -> f64 {
 
 fn line(s: &Snapshot) -> String {
     let mut text = format!(
-        "CPU {} {} | RAM {:.1}/{:.1} GB",
+        "CPU {} {} {} consumo {} | RAM {:.1}/{:.1} GB",
         show(s.cpu.usage_pct, "%"),
         show(s.cpu.clock_mhz, " MHz"),
+        show(s.cpu.temperature_c, " °C"),
+        show(s.cpu.power_w, " W"),
         gib(s.memory.used_bytes),
         gib(s.memory.total_bytes),
     );
@@ -97,11 +107,26 @@ fn line(s: &Snapshot) -> String {
             show(g.fan_pct, "%"),
         );
     }
+    if let Some(f) = &s.fps {
+        text += &format!(
+            " | {} {:.0} FPS, {:.1} ms, 1% baixo {}",
+            f.app,
+            f.fps,
+            f.frame_time_ms,
+            show(f.low_1pct_fps, " FPS"),
+        );
+    } else if s.fps_state != FpsState::Off {
+        text += &format!(" | FPS: {:?}", s.fps_state);
+    }
+    if s.cpu.driver != CpuDriverState::Ready {
+        text += &format!(" | driver da CPU: {:?}", s.cpu.driver);
+    }
     text
 }
 
 const CSV_HEADER: &str = "timestamp_ms,cpu_uso_pct,cpu_clock_mhz,ram_usada_bytes,\
-gpu_uso_pct,gpu_temp_c,gpu_clock_mhz,gpu_consumo_w,gpu_vram_usada_bytes";
+gpu_uso_pct,gpu_temp_c,gpu_clock_mhz,gpu_consumo_w,gpu_vram_usada_bytes,\
+cpu_temp_c,cpu_consumo_w,fps,tempo_quadro_ms,fps_1pct_baixo";
 
 /// Sensor sem leitura vira campo vazio.
 fn csv_row(s: &Snapshot) -> String {
@@ -118,6 +143,11 @@ fn csv_row(s: &Snapshot) -> String {
         number(gpu.and_then(|g| g.power_w)),
         gpu.and_then(|g| g.vram_used_bytes)
             .map_or_else(String::new, |v| v.to_string()),
+        number(s.cpu.temperature_c),
+        number(s.cpu.power_w),
+        number(s.fps.as_ref().map(|f| f.fps)),
+        number(s.fps.as_ref().map(|f| f.frame_time_ms)),
+        number(s.fps.as_ref().and_then(|f| f.low_1pct_fps)),
     ]
     .join(",")
 }
@@ -142,9 +172,11 @@ mod tests {
             gpus: vec![],
             disks: vec![],
             networks: vec![],
+            fps_state: FpsState::Off,
+            fps: None,
         };
         let row = csv_row(&snapshot);
-        assert_eq!(row, "5,12.3,,7,,,,,");
+        assert_eq!(row, "5,12.3,,7,,,,,,,,,,");
         assert_eq!(row.matches(',').count(), CSV_HEADER.matches(',').count());
     }
 }

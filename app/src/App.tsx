@@ -10,6 +10,20 @@ const show = (value: number | null | undefined, unit: string, digits = 0) =>
 const gib = (bytes: number | null | undefined) => (bytes == null ? null : bytes / 1024 ** 3);
 const join = (...parts: (string | null | undefined)[]) => parts.filter(Boolean).join(" ") || NONE;
 
+const CPU_DRIVER = {
+  ready: NONE,
+  not_installed: "falta instalar o driver PawnIO",
+  needs_admin: "abra o app como administrador",
+  unsupported_cpu: "processador ainda não suportado",
+  failed: "o driver não respondeu",
+};
+const FPS = {
+  off: "desligado",
+  ready: "nenhum jogo aberto",
+  needs_permission: "abra o app como administrador",
+  failed: "o medidor de FPS parou",
+};
+
 function Rows({ title, rows }: { title: string; rows: [string, string][] }) {
   return (
     <section>
@@ -58,8 +72,27 @@ export function App() {
               rows={[
                 ["Uso", show(data.cpu.usage_pct, "%")],
                 ["Velocidade", show(data.cpu.clock_mhz, " MHz")],
-                ["Temperatura", show(data.cpu.temperature_c, " °C")],
+                [
+                  "Temperatura",
+                  data.cpu.temperature_c == null
+                    ? CPU_DRIVER[data.cpu.driver]
+                    : show(data.cpu.temperature_c, " °C"),
+                ],
+                ["Consumo", show(data.cpu.power_w, " W")],
               ]}
+            />
+            <Rows
+              title="Jogo"
+              rows={
+                data.fps
+                  ? [
+                      ["Programa", data.fps.app],
+                      ["FPS", show(data.fps.fps, "")],
+                      ["Tempo de quadro", show(data.fps.frame_time_ms, " ms", 1)],
+                      ["1% mais lento", show(data.fps.low_1pct_fps, " FPS")],
+                    ]
+                  : [["FPS", FPS[data.fps_state]]]
+              }
             />
             <Rows
               title="Memória"

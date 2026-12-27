@@ -10,6 +10,9 @@ pub struct Snapshot {
     pub gpus: Vec<GpuSample>,
     pub disks: Vec<DiskSample>,
     pub networks: Vec<NetworkSample>,
+    pub fps_state: FpsState,
+    /// `None` também quando nenhum programa está desenhando quadros.
+    pub fps: Option<FpsSample>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -17,10 +20,43 @@ pub struct CpuSample {
     pub usage_pct: Option<f64>,
     pub clock_mhz: Option<f64>,
     pub threads: Vec<ThreadSample>,
-    /// Precisa de driver de kernel: fica `None` até haver uma decisão.
+    /// Vem do driver PawnIO, assim como o consumo. `driver` diz o motivo quando falta.
     pub temperature_c: Option<f64>,
-    /// Precisa de driver de kernel: fica `None` até haver uma decisão.
     pub power_w: Option<f64>,
+    pub driver: CpuDriverState,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CpuDriverState {
+    Ready,
+    #[default]
+    NotInstalled,
+    NeedsAdmin,
+    /// Por enquanto só AMD Ryzen é lido.
+    UnsupportedCpu,
+    Failed,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FpsState {
+    #[default]
+    Off,
+    Ready,
+    NeedsPermission,
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FpsSample {
+    pub app: String,
+    pub pid: u32,
+    /// Média do último segundo.
+    pub fps: f64,
+    pub frame_time_ms: f64,
+    /// Média do 1% de quadros mais lentos nos últimos 30 s.
+    pub low_1pct_fps: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
