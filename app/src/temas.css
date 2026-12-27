@@ -1,0 +1,115 @@
+/* Coolhead: 4 temas, cada um em escuro e claro. Padrão: grafite. */
+:root { --fonte: "Figtree", "Segoe UI", sans-serif; }
+:root,
+[data-tema="grafite"][data-modo="escuro"] {
+  color-scheme: dark;
+  --fundo: #14171A;
+  --trilho: #21262B;
+  --cartao: #21262B;
+  --selecao: #303840;
+  --linha: #343B42;
+  --texto: #F4F6F7;
+  --apoio: #A7B0B7;
+  --destaque: #FF7F5C;
+  --sobre-destaque: #2A0D04;
+  --atencao: #FFC46B;
+  --quente: #FF8FA3;
+}
+[data-tema="grafite"][data-modo="claro"] {
+  color-scheme: light;
+  --fundo: #F5F3F1;
+  --trilho: #EDEAE7;
+  --cartao: #FFFFFF;
+  --selecao: #FFFFFF;
+  --linha: #E3DEDA;
+  --texto: #1D2227;
+  --apoio: #59626A;
+  --destaque: #B93E1C;
+  --sobre-destaque: #FFFFFF;
+  --atencao: #7A4B00;
+  --quente: #A3123A;
+}
+[data-tema="noite"][data-modo="escuro"] {
+  color-scheme: dark;
+  --fundo: #0E0E10;
+  --trilho: #1B1B1F;
+  --cartao: #1B1B1F;
+  --selecao: #34343B;
+  --linha: #303036;
+  --texto: #F5F5F7;
+  --apoio: #A9A9B2;
+  --destaque: #A594FF;
+  --sobre-destaque: #14102B;
+  --atencao: #FFC46B;
+  --quente: #FF8A6B;
+}
+[data-tema="noite"][data-modo="claro"] {
+  color-scheme: light;
+  --fundo: #F4F4F6;
+  --trilho: #E7E7EB;
+  --cartao: #FFFFFF;
+  --selecao: #FFFFFF;
+  --linha: #E0E0E5;
+  --texto: #141416;
+  --apoio: #5C5C66;
+  --destaque: #5B3FD6;
+  --sobre-destaque: #FFFFFF;
+  --atencao: #7A4B00;
+  --quente: #B8391B;
+}
+[data-tema="roxo"][data-modo="escuro"] {
+  color-scheme: dark;
+  --fundo: #130F24;
+  --trilho: #211A3D;
+  --cartao: #211A3D;
+  --selecao: #3A2F66;
+  --linha: #352B5C;
+  --texto: #F4F1FF;
+  --apoio: #B3A9D6;
+  --destaque: #A594FF;
+  --sobre-destaque: #14102B;
+  --atencao: #FFC46B;
+  --quente: #FF8A6B;
+}
+[data-tema="roxo"][data-modo="claro"] {
+  color-scheme: light;
+  --fundo: #F1EDFF;
+  --trilho: #E8E1FD;
+  --cartao: #FFFFFF;
+  --selecao: #FFFFFF;
+  --linha: #DDD4F8;
+  --texto: #1C1438;
+  --apoio: #5F5680;
+  --destaque: #5B3FD6;
+  --sobre-destaque: #FFFFFF;
+  --atencao: #7A4B00;
+  --quente: #B8391B;
+}
+[data-tema="mono"][data-modo="escuro"] {
+  color-scheme: dark;
+  --fundo: #000000;
+  --trilho: #18181A;
+  --cartao: #18181A;
+  --selecao: #333336;
+  --linha: #2E2E31;
+  --texto: #FFFFFF;
+  --apoio: #A6A6AB;
+  --destaque: #FFFFFF;
+  --sobre-destaque: #000000;
+  --atencao: #FFC46B;
+  --quente: #FF8A6B;
+}
+[data-tema="mono"][data-modo="claro"] {
+  color-scheme: light;
+  --fundo: #F4F4F5;
+  --trilho: #E6E6E8;
+  --cartao: #FFFFFF;
+  --selecao: #FFFFFF;
+  --linha: #DFDFE2;
+  --texto: #111111;
+  --apoio: #5E5E63;
+  --destaque: #111111;
+  --sobre-destaque: #FFFFFF;
+  --atencao: #7A4B00;
+  --quente: #B8391B;
+}

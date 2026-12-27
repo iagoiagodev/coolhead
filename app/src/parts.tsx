@@ -1,0 +1,90 @@
+// Peças pequenas usadas em mais de uma tela. Ícones e medidas vêm do design do app.
+import type { Theme } from "./hooks";
+import type { Line } from "./logic";
+
+const PATHS = {
+  inicio:
+    "M4 10.5 12 4l8 6.5V18a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2ZM9.5 20v-5.5h5V20",
+  testes:
+    "M4.5 17a8.5 8.5 0 1 1 15 0M12 13l3.5-4.5M12 14.2a1.2 1.2 0 1 0 0-2.4 1.2 1.2 0 0 0 0 2.4Z",
+  pc: "M5 5h14a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 16H5a1.5 1.5 0 0 1-1.5-1.5v-8A1.5 1.5 0 0 1 5 5ZM9 20h6M12 16v4",
+  historico: "M12 7.5V12l3 2M4.5 12A7.5 7.5 0 1 0 7 6.4L4.5 8.5M4.5 4.8v3.7h3.7",
+  ajustes:
+    "M4 8h9M17 8h3M4 16h3M11 16h9M15 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM9 18a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z",
+  cpu: "M8.5 6h7A2.5 2.5 0 0 1 18 8.5v7a2.5 2.5 0 0 1-2.5 2.5h-7A2.5 2.5 0 0 1 6 15.5v-7A2.5 2.5 0 0 1 8.5 6ZM10 10h4v4h-4ZM9.5 3v3M14.5 3v3M9.5 18v3M14.5 18v3M3 9.5h3M3 14.5h3M18 9.5h3M18 14.5h3",
+  gpu: "M3 4.5V20M3 7h16a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H3M7 17v2.5h6V17M14 14.8a2.8 2.8 0 1 0 0-5.6 2.8 2.8 0 0 0 0 5.6ZM6.5 10v4",
+  ram: "M4 7h16a1 1 0 0 1 1 1v2.5a1.5 1.5 0 0 0 0 3V17H3v-3.5a1.5 1.5 0 0 0 0-3V8a1 1 0 0 1 1-1ZM8 10.5v3M12 10.5v3M16 10.5v3",
+  disco:
+    "M6 4.5h12A1.5 1.5 0 0 1 19.5 6v12a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 18V6A1.5 1.5 0 0 1 6 4.5ZM4.5 14.5h15M15.5 17h.5",
+  ok: "M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17ZM8.3 12.3l2.5 2.5 5-5.5",
+  atencao: "M12 4.5 21 19.5H3ZM12 10v4.5M12 16.8v.2",
+  quente:
+    "M12 3.5c.5 3.5 5.5 5.5 5.5 10.5a5.5 5.5 0 0 1-11 0c0-2 1-3.3 2-4.3.3 1.5 1 2.3 2 2.8C10.3 9.5 10.5 6 12 3.5Z",
+  semleitura: "M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17ZM8.5 12h7",
+};
+export type IconName = keyof typeof PATHS;
+
+export function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
+  return (
+    <svg className="icon" width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+      <path d={PATHS[name]} />
+    </svg>
+  );
+}
+
+const LOGOS = import.meta.glob<string>("./assets/coolhead-*.svg", {
+  eager: true,
+  query: "?url",
+  import: "default",
+});
+
+export function Logo({ theme, shade, size }: { theme: Theme; shade: string; size: number }) {
+  return (
+    <img
+      src={LOGOS[`./assets/coolhead-${theme}-${shade}.svg`]}
+      width={size}
+      height={size}
+      alt=""
+      draggable={false}
+    />
+  );
+}
+
+export function Pills<T extends string>(props: {
+  label: string;
+  options: readonly (readonly [T, string])[];
+  value: T;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <fieldset className="pills" aria-label={props.label}>
+      {props.options.map(([id, name]) => (
+        <label key={id}>
+          <input
+            type="radio"
+            name={props.label}
+            checked={id === props.value}
+            onChange={() => props.onChange(id)}
+          />
+          {name}
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+/** Área e linha de um gráfico já calculado, até a base `floor`. */
+export function Curve({ line, floor }: { line: Line; floor: number }) {
+  return line.parts.map((part, index) => {
+    const path = part.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join("L");
+    return (
+      <g key={index}>
+        <path
+          className="area"
+          d={`M${path}L${part.at(-1)![0].toFixed(1)} ${floor}L${part[0][0].toFixed(1)} ${floor}Z`}
+        />
+        <path className="line" d={`M${path}`} />
+      </g>
+    );
+  });
+}

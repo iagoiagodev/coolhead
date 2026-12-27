@@ -17,6 +17,8 @@ export interface Snapshot {
     name: string;
     usage_pct: Reading;
     temperature_c: Reading;
+    /** Limite informado pela própria placa. Ao chegar nele, ela reduz a velocidade. */
+    temperature_max_c: Reading;
     core_clock_mhz: Reading;
     memory_clock_mhz: Reading;
     vram_used_bytes: Reading;

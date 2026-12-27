@@ -1,0 +1,148 @@
+// Telas provisórias: falta o desenho final.
+import { THEMES, useSystemInfo, type Mode, type Settings } from "./hooks";
+import { Icon, Logo, Pills } from "./parts";
+
+const GB = 1024 ** 3;
+
+export function Appearance(props: {
+  settings: Settings;
+  shade: "claro" | "escuro";
+  change: (part: Partial<Settings>) => void;
+}) {
+  const { settings, shade, change } = props;
+  const modes: [Mode, string][] = [
+    ["automatico", "Automático"],
+    ["claro", "Claro"],
+    ["escuro", "Escuro"],
+  ];
+  return (
+    <div className="page">
+      <header>
+        <h1>Aparência</h1>
+        <Pills
+          label="Claro ou escuro"
+          options={modes}
+          value={settings.mode}
+          onChange={(mode) => change({ mode })}
+        />
+      </header>
+      <fieldset className="themes" aria-label="Tema">
+        {THEMES.map((theme) => (
+          <label key={theme.id}>
+            <div className="sample" data-tema={theme.id} data-modo={shade} aria-hidden="true">
+              <b>54°</b>
+              <Logo theme={theme.id} shade={shade} size={40} />
+              <svg viewBox="0 0 220 80" preserveAspectRatio="none">
+                <path d="M3 52C34 52 44 36 72 36S108 48 132 40 160 14 184 14 206 24 217 26" />
+              </svg>
+              <span>
+                <Icon name="ok" size={18} />
+                Tudo ok
+              </span>
+            </div>
+            <div className="name">
+              <input
+                type="radio"
+                name="tema"
+                checked={settings.theme === theme.id}
+                onChange={() => change({ theme: theme.id })}
+              />
+              <span>
+                {theme.name}
+                {"note" in theme && <small>{theme.note}</small>}
+              </span>
+            </div>
+          </label>
+        ))}
+      </fieldset>
+      <label className="option">
+        <span>
+          Temperatura em °C
+          <small>Desligue para ver em °F</small>
+        </span>
+        <input
+          type="checkbox"
+          role="switch"
+          checked={!settings.fahrenheit}
+          onChange={(event) => change({ fahrenheit: !event.target.checked })}
+        />
+      </label>
+    </div>
+  );
+}
+
+export function ThisPc() {
+  const { info, failed } = useSystemInfo();
+  const join = (...parts: (string | number | null | undefined)[]) =>
+    parts.filter((part) => part != null && part !== "").join(" ") || "—";
+  const size = (bytes: number | null) => (bytes == null ? null : `${Math.round(bytes / GB)} GB`);
+
+  const groups: [string, [string, string][]][] = info
+    ? [
+        [
+          "Processador",
+          [
+            ["Modelo", join(info.cpu.name)],
+            ["Núcleos", join(info.cpu.cores)],
+            ["Threads", join(info.cpu.threads)],
+            ["Soquete", join(info.cpu.socket)],
+          ],
+        ],
+        ...info.gpus.map((gpu): [string, [string, string][]] => [
+          "Placa de vídeo",
+          [
+            ["Modelo", join(gpu.name)],
+            ["Memória", join(size(gpu.vram_bytes))],
+            ["Driver", join(gpu.driver)],
+          ],
+        ]),
+        [
+          "Placa-mãe",
+          [
+            ["Fabricante", join(info.board?.manufacturer)],
+            ["Modelo", join(info.board?.product)],
+            ["BIOS", join(info.bios?.version)],
+            ["Windows", join(info.os)],
+          ],
+        ],
+        [
+          "Memória",
+          info.memory_modules.map((module) => [
+            join(module.slot),
+            join(
+              module.manufacturer,
+              size(module.capacity_bytes),
+              module.configured_speed && `${module.configured_speed} MT/s`,
+            ),
+          ]),
+        ],
+        ["Discos", info.disks.map((disk) => [join(disk.bus, disk.kind), join(disk.model)])],
+      ]
+    : [];
+
+  return (
+    <div className="page">
+      <header>
+        <h1>Meu PC</h1>
+      </header>
+      {!info && (
+        <p>{failed ? "Não consegui ler as informações do PC." : "Lendo as informações do PC..."}</p>
+      )}
+      <div className="specs">
+        {groups.map(([title, rows], index) => (
+          <section key={index}>
+            <h2>{title}</h2>
+            <dl>
+              {rows.map(([label, value], row) => (
+                <div key={row}>
+                  <dt>{label}</dt>
+                  <dd>{value}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        ))}
+      </div>
+    </div>
+  );
+}

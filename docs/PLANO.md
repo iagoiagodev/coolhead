@@ -1,4 +1,4 @@
-# Plano do app (nome de código: pcmon)
+# Plano do Coolhead (nome de código: pcmon)
 
 ## Arquitetura
 
@@ -60,11 +60,19 @@ proíbe distribuir. O texto da versão 3.1.1 não foi conferido.
 
 WinRing0 e parecidos estão fora do projeto.
 
+## Regras da tela Simples
+
+- Médias dos últimos 10 s. Fôlego é 100% menos o maior uso entre CPU, GPU e memória.
+- Atenção: fôlego abaixo de 20%. De 20% a 40%, está ok, mas sem convidar a abrir o jogo.
+- Quente: a GPU chegou ao limite que ela mesma informa (na RTX 4060, 83 °C). Sem essa informação, 87 °C.
+- A temperatura da CPU ainda não muda o estado: falta comparar com o HWMonitor.
+- A curva da última hora fica só na memória e recomeça quando o app abre.
+
 ## Etapas
 
 1. Núcleo, terminal e janela provisória (feito).
 2. FPS com PresentMon e temperatura da CPU (lendo a CPU; falta teste de FPS com jogo), histórico e gravação de logs.
-3. Telas do app: modo Simples e modo Avançado.
+3. Telas do app: Início Simples e Avançado e temas (feito). Meu PC e Ajustes são provisórias; Testes e Histórico ainda não existem. Falta o desenho final dessas quatro.
 4. Benchmarks de CPU, memória, disco e GPU, com resultado salvo. Sempre com aviso antes.
 5. Sobreposição em jogo.
 6. Instalador.

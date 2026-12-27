@@ -2,7 +2,9 @@
 
 use std::collections::HashMap;
 
-use nvml_wrapper::enum_wrappers::device::{Clock, Sampling, TemperatureSensor};
+use nvml_wrapper::enum_wrappers::device::{
+    Clock, Sampling, TemperatureSensor, TemperatureThreshold,
+};
 use nvml_wrapper::enums::device::SampleValue;
 use nvml_wrapper::struct_wrappers::device::Sample;
 use nvml_wrapper::{Device, Nvml};
@@ -39,6 +41,7 @@ impl GpuReader {
                         .temperature(TemperatureSensor::Gpu)
                         .ok()
                         .map(f64::from),
+                    temperature_max_c: read_max_temperature(&device),
                     core_clock_mhz: device.clock_info(Clock::Graphics).ok().map(f64::from),
                     memory_clock_mhz: device.clock_info(Clock::Memory).ok().map(f64::from),
                     vram_used_bytes: memory.as_ref().map(|m| m.used),
@@ -71,6 +74,20 @@ impl GpuReader {
             })
             .collect()
     }
+}
+
+/// A temperatura em que a placa começa a se segurar: o alvo ajustado nela, que na RTX 4060
+/// (83 °C) vem antes do limite de fábrica (90 °C).
+fn read_max_temperature(device: &Device<'_>) -> Option<f64> {
+    [
+        TemperatureThreshold::AcousticCurr,
+        TemperatureThreshold::GpuMax,
+    ]
+    .into_iter()
+    .filter_map(|limit| device.temperature_threshold(limit).ok())
+    .filter(|celsius| *celsius > 0)
+    .min()
+    .map(f64::from)
 }
 
 /// Consumo direto do sensor. Em algumas placas (como a RTX 4060) o driver não informa

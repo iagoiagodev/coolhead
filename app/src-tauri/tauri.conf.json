@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "pcmon",
+  "productName": "Coolhead",
   "version": "0.1.0",
   "identifier": "local.pcmon.desktop",
   "build": {
@@ -13,11 +13,13 @@
     "windows": [
       {
         "label": "main",
-        "title": "pcmon (protótipo)",
+        "title": "Coolhead",
         "width": 1280,
         "height": 800,
         "minWidth": 960,
-        "minHeight": 640
+        "minHeight": 640,
+        "decorations": false,
+        "backgroundColor": "#14171A"
       }
     ],
     "security": {
@@ -27,7 +29,7 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
-    "resources": { "../../third_party/presentmon/": "presentmon/" },
+    "resources": { "../../third_party/presentmon/": "presentmon/", "../../third_party/figtree/OFL.txt": "licencas/Figtree-OFL.txt" },
     "icon": ["icons/icon.ico", "icons/128x128.png"]
   }
 }

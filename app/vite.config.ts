@@ -4,5 +4,7 @@ import { defineConfig } from "vite";
 export default defineConfig({
   plugins: [react()],
   clearScreen: false,
+  // A janela só aceita arquivos do próprio app, então nada vira endereço data:.
+  build: { assetsInlineLimit: 0 },
   server: { port: 1420, strictPort: true, watch: { ignored: ["**/src-tauri/**"] } },
 });

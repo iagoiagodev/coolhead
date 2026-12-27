@@ -78,6 +78,8 @@ pub struct GpuSample {
     pub name: String,
     pub usage_pct: Option<f64>,
     pub temperature_c: Option<f64>,
+    /// Limite informado pela própria placa. Ao chegar nele, ela reduz a velocidade.
+    pub temperature_max_c: Option<f64>,
     pub core_clock_mhz: Option<f64>,
     pub memory_clock_mhz: Option<f64>,
     pub vram_used_bytes: Option<u64>,

@@ -1,4 +1,4 @@
-# pcmon (nome provisório)
+# Coolhead
 
 Monitor e benchmark de PC para Windows. Plano e sensores: [docs/PLANO.md](docs/PLANO.md).
 
@@ -13,7 +13,11 @@ cd app
 npm install
 npm run tauri dev
 
+# só a tela, no navegador, com dados de exemplo
+npm run dev   # http://localhost:1420/?estado=ok (atencao, quente, semleitura, carregando)
+
 # verificação
+cd app; npm test; cd ..
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 ```

@@ -1,6 +1,8 @@
+import "@fontsource-variable/figtree";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import "./temas.css";
 import "./style.css";
 
 createRoot(document.getElementById("root")!).render(
