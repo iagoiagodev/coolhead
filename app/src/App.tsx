@@ -9,7 +9,6 @@ import { SettingsPage, ThisPc } from "./Pages";
 import { GamesPage } from "./Games";
 import { clock } from "./played";
 import { NewsCard, useNews } from "./News";
-import { play } from "./sounds";
 import { capital, PART_NAMES, remaining, TESTING } from "./bench";
 import { format, partStatus } from "./logic";
 import { Icon, Mark, Pills, type IconName } from "./parts";
@@ -86,23 +85,6 @@ function WindowButtons() {
   );
 }
 
-/** Os sons do começo e do fim de gravação, do fim de teste e de recorde. */
-function useSounds(sessions: SessionList, bench: Bench, on: boolean) {
-  const recording = sessions.info && sessions.info.now.recording != null;
-  const testing = bench.info && bench.info.view.run != null;
-  const finished = sessions.info?.rows.find((played) => played.id === sessions.info?.now.finished);
-  const record = finished?.record_over == null ? null : finished.id;
-  const before = useRef({ recording, testing, record });
-  useEffect(() => {
-    const old = before.current;
-    before.current = { recording, testing, record };
-    if (record != null && record !== old.record) play("record", on);
-    else if (recording && old.recording === false) play("start", on);
-    else if (recording === false && old.recording) play("stop", on);
-    else if (testing === false && old.testing) play("test_end", on);
-  }, [recording, testing, record, on]);
-}
-
 /** O que a marca do topo conta agora. Peça quente vem primeiro, depois gravação e teste. */
 function markNews(
   { data, points, failed }: Sensors,
@@ -138,7 +120,6 @@ export function App() {
   const [page, setPage] = useState<Page>("inicio");
   const bench = useBench(page === "testes");
   const sessions = useSessions();
-  useSounds(sessions, bench, settings.sounds);
   const news = markNews(sensors, bench, sessions, settings.fahrenheit);
   const [welcome, setWelcome] = useState(firstTime);
   const whatsNew = useNews(update.current, welcome);

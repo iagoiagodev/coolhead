@@ -386,8 +386,7 @@ muda de estado no topo quando há teste rodando ou peça quente. Tudo usa leitur
 - Com as animações do Windows desligadas, tudo aparece parado e pronto.
 - Ícone: cada tamanho do `icon.ico` tem desenho próprio. Não usar `tauri icon`, que encolhe um só. `icon.rs` escolhe o
   tamanho pela escala da tela. O app não tem ícone na bandeja; se ganhar, usar a mesma regra.
-- Falta: resumo depois do jogo, recorde da sessão e estado "gravando" (dependem das telas de Jogos), avisos do overlay
-  ao gravar e marcar, marca opcional no overlay, sons e o aviso de novidades depois de uma atualização.
+- Sem sons.
 
 ## Etapas
 

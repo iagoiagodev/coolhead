@@ -5,7 +5,6 @@ import { ConnectAi } from "./ConnectAi";
 import { HotkeySettings } from "./HotkeySettings";
 import { PanelSettings } from "./PanelSettings";
 import { Counter, Curve, Icon, Logo, Pills, STATE_ICONS, Switch, type IconName } from "./parts";
-import { HAS_SOUNDS } from "./sounds";
 import type { AiLink } from "./useAi";
 import type { Panel } from "./usePanel";
 
@@ -126,17 +125,6 @@ function Appearance(props: AppearanceProps) {
           <small>Desligam sozinhas quando o Windows está sem efeitos de animação</small>
         </span>
         <Switch checked={settings.animations} onChange={(animations) => change({ animations })} />
-      </label>
-      <label className="option">
-        <span>
-          Sons
-          <small>
-            {HAS_SOUNDS
-              ? "Ao gravar, no fim de um teste e em um recorde"
-              : "Os sons chegam em uma próxima versão. A sua escolha já fica guardada"}
-          </small>
-        </span>
-        <Switch checked={settings.sounds} onChange={(sounds) => change({ sounds })} />
       </label>
     </>
   );

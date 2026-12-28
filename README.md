@@ -6,7 +6,9 @@
 
 ![Tela inicial do Coolhead no modo Simples](docs/imagens/simples.png)
 
-> Em desenvolvimento. Ainda não há versão para baixar.
+**[Baixar a versão mais recente](https://github.com/iagoiagodev/coolhead/releases/latest)**: abra o
+`Coolhead-Setup.exe`. O programa ainda não tem assinatura paga, então o Windows pode mostrar "O Windows protegeu o
+computador": clique em Mais informações e em Executar assim mesmo. Depois de instalado, ele se atualiza sozinho.
 
 ## O que já faz
 
@@ -14,6 +16,8 @@
 - **Modo Avançado:** uso, clock, temperatura, consumo, memória, discos e rede, com mínimo, máximo e gráfico.
 - **Testes:** processador, placa de vídeo, memória e disco, com histórico e comparação com o teste
   anterior. Os pontos só valem dentro do Coolhead.
+- **Jogos:** grava a partida e mostra FPS, resumo e recordes, com atalhos de teclado. O FPS precisa do Coolhead
+  aberto como administrador.
 - **Conectar IA:** o Claude, o ChatGPT, o Codex, o OpenBot e outros programas com MCP leem as temperaturas, os
   programas abertos e os testes, e podem pedir um teste. O teste só começa com o seu sim. Desligado por padrão.
 - **Meu PC:** processador, placa-mãe, BIOS, memória, placa de vídeo e discos.
@@ -41,8 +45,7 @@ As imagens usam dados de exemplo.
 
 Precisa de Windows 10 (1809) ou 11, de 64 bits.
 
-Em construção: gravação de sessões. O que falta está no
-[plano](docs/PLANO.md).
+O que falta está no [plano](docs/PLANO.md).
 
 ## Segurança e privacidade
 
