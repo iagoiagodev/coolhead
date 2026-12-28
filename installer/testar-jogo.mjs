@@ -60,6 +60,8 @@ const toggle = (label) =>
   })()`);
 
 let before;
+/** Aberto pelo teste, o jogo começa abaixo do normal: vale o que ele tinha, não o "Normal". */
+let usual;
 /** Ligou tudo: visto por fora do Coolhead. */
 async function isOn(what) {
   const active = await ready();
@@ -69,13 +71,15 @@ async function isOn(what) {
 async function isOff(what, opened) {
   await idle();
   const back = await until(() => running("comum") && times("comum") === opened, 20);
-  check(what, back && plan() === before && ["Normal", ""].includes(priority()) && running("teimoso"), `${state()} abriu ${times("comum")}`);
+  check(what, back && plan() === before && [usual, ""].includes(priority()) && running("teimoso"), `${state()} abriu ${times("comum")}`);
 }
 
 /** Passa pela tela uma vez, como uma pessoa. */
 async function setUp() {
   windowed("comum", "Prova comum", false);
   windowed("teimoso", "Prova teimosa", true);
+  // A máquina de teste já vem no alto desempenho. Um PC comum vem no equilibrado.
+  powershell("powercfg /setactive 381b4222-f694-41f0-9685-ff5bb260df2e");
   before = plan();
   check("o plano de antes não é o de alto desempenho", before && before !== HIGH, before);
   limited(`${FOLDER}\\comum.exe`);
@@ -101,7 +105,8 @@ async function mode() {
   play();
   check("o jogo aparece na lista", await until(async () => /Alvo/.test(await run(`document.querySelector(".games-on").innerText`)), 30));
   await sleep(3000);
-  check("desligado, nada muda", plan() === before && priority() === "Normal" && running("comum"), state());
+  usual = priority();
+  check("desligado, nada muda", plan() === before && usual !== "High" && running("comum"), state());
   await toggle("Alvo");
   await toggle("Modo Jogo");
   check("ligar pede confirmação", (await shows("Ligar o Modo Jogo?")) && !(await info()).on);
@@ -118,7 +123,7 @@ async function mode() {
   await click("Desfazer agora");
   await isOff("Desfazer agora: tudo volta com o jogo aberto", 3);
   await sleep(4000);
-  check("e não liga de novo neste jogo", !(await info()).active && priority() === "Normal", state());
+  check("e não liga de novo neste jogo", !(await info()).active && priority() === usual, state());
   quit();
   await until(async () => !(await info()).active, 10);
   await sleep(3000);
@@ -138,7 +143,7 @@ async function mode() {
   // Um jogo de administrador recusa a mudança, como um anti-cheat faria.
   play(true);
   const refused = await ready();
-  check("prioridade recusada: avisa e não insiste", refused?.priority === "refused" && refused.power === "on" && priority() === "Normal", JSON.stringify(refused));
+  check("prioridade recusada: avisa e não insiste", refused?.priority === "refused" && refused.power === "on" && priority() !== "High", JSON.stringify(refused));
   check("a tela mostra a recusa", await shows("O jogo não deixou mudar"));
   await picture("5-recusa");
   quit();
@@ -148,8 +153,10 @@ async function mode() {
   await isOn("fechar o Coolhead: ligado antes");
   powershell("Get-Process Coolhead | ForEach-Object { [void]$_.CloseMainWindow() }");
   check("o Coolhead fecha", await until(() => !running("Coolhead"), 30));
-  check("fechar o Coolhead desfaz tudo", plan() === before && priority() === "Normal" && (await until(() => running("comum"), 10)), state());
+  check("fechar o Coolhead desfaz tudo", plan() === before && priority() === usual && (await until(() => running("comum"), 10)), state());
   await open(false, true);
+  // O Coolhead só reconhece o jogo que está na frente, e ele abriu na frente do jogo.
+  check("o jogo volta para a frente", front());
   await isOn("ligado antes de desinstalar");
   uninstall();
   check("desinstalar devolve o plano de energia", await until(() => plan() === before, 60), state());
@@ -190,12 +197,13 @@ async function compareMode() {
   await setUp();
   play();
   await until(async () => (await info()).games.some(({ name }) => name === "Alvo"), 30);
+  usual = priority();
   await click("Testar com e sem");
   check("explica antes de começar", await shows("São 6 gravações de 1 minuto"));
   await click("Começar");
   check("começa pelo lado sem", await shows("Teste 1 de 6"));
   for (const number of [1, 2, 3, 4, 5, 6]) {
-    await record(number, (on) => (on ? plan() === HIGH && priority() === "High" : plan() === before && priority() === "Normal"));
+    await record(number, (on) => (on ? plan() === HIGH && priority() === "High" : plan() === before && priority() === usual));
     if (number === 3) await picture("7-metade");
   }
   await result();

@@ -1,9 +1,9 @@
-﻿# Monta o instalador completo em target\instalador. Não publica nada.
+﻿# Monta o instalador completo em target\instalador, ou em target\<Folder>. Não publica nada.
 # Precisa de: Rust, Node, vpk 1.2.161 e Inno Setup 6.
-param([string]$Version, [int]$Jobs = 6, [switch]$SkipBuild)
+param([string]$Version, [int]$Jobs = 6, [switch]$SkipBuild, [string]$Folder = 'instalador')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
-$out = "$root\target\instalador"
+$out = "$root\target\$Folder"
 $pre = "$root\target\prerequisitos"
 $bin = "$root\target\release"
 $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:USERPROFILE\.dotnet\tools;$env:PATH"

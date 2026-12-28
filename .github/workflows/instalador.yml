@@ -148,7 +148,10 @@ jobs:
         with:
           node-version: 22
       - name: Compilar o programa que desenha
-        run: cargo build --locked -p pcmon-ingame --example alvo
+        # Sempre x64, como o Coolhead: a máquina ARM também roda.
+        run: |
+          rustup target add x86_64-pc-windows-msvc
+          cargo build --locked -p pcmon-ingame --example alvo --target x86_64-pc-windows-msvc
       - name: Baixar o instalador
         env:
           GH_TOKEN: ${{ github.token }}
@@ -162,7 +165,7 @@ jobs:
           if ($setup.ExitCode) { throw "o instalador saiu com $($setup.ExitCode)" }
           Get-Process Coolhead -ErrorAction Ignore | Stop-Process -Force
       - name: Ligar, desfazer e comparar
-        run: node installer/testar-jogo.mjs "$env:LOCALAPPDATA\Coolhead\current" resultado target/debug/examples/alvo.exe ${{ matrix.parte }}
+        run: node installer/testar-jogo.mjs "$env:LOCALAPPDATA\Coolhead\current" resultado target/x86_64-pc-windows-msvc/debug/examples/alvo.exe ${{ matrix.parte }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
