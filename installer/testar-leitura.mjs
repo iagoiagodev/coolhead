@@ -21,7 +21,7 @@ const parents = () =>
     .split(/\r?\n/)
     .filter(Boolean);
 /** As sessões de eventos do Windows que o PresentMon abre: a do serviço e a do app. */
-const names = () => powershell("logman query -ets | Select-String 'coolhead-servico|pcmon'").replace(/\s+/g, " ");
+const names = () => powershell("logman query -ets | Select-String 'coolhead-servico|pcmon'; exit 0").replace(/\s+/g, " ");
 const sessions = () => powershell(`(logman query -ets | Select-String 'coolhead-servico|pcmon').Count`);
 const stopped = (seconds = 20) => until(() => !parents().length && sessions() === "0", seconds);
 

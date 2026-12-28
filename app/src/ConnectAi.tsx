@@ -26,15 +26,17 @@ export function ConnectAi({ ai }: { ai: AiLink }) {
   const button = useRef<HTMLButtonElement>(null);
   const toggle = useRef<HTMLInputElement>(null);
   /** O último ligar ou desligar feito aqui, já respondido. */
-  const [turned, setTurned] = useState<{ on: boolean; done: boolean } | null>(null);
+  const [turned, setTurned] = useState<{ on: boolean; done: boolean; from: Element | null } | null>(null);
   const turn = async (on: boolean) => {
+    const from = document.activeElement;
     setOpen(null);
     setTurned(null);
-    setTurned({ on, done: await ai.turn(on) });
+    setTurned({ on, done: await ai.turn(on), from });
   };
-  // O controle usado sai da tela, ou perde o foco enquanto espera. Se a pessoa já foi para outro lugar, fica lá.
+  // O controle usado sai da tela, ou perde o foco enquanto espera. Um leitor de tela pode clicar sem mudar o foco.
+  // Se a pessoa foi para outro lugar enquanto esperava, o foco fica lá.
   useEffect(() => {
-    if (turned && document.activeElement === document.body)
+    if (turned && [document.body, turned.from].includes(document.activeElement))
       (button.current ?? toggle.current)?.focus();
   }, [turned]);
   return (
