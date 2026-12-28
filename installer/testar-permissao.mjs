@@ -6,7 +6,7 @@
 // PC comum: administradora, mas sem a permissão até dizer sim. O sim daqui é dado pelo Windows, sem ninguém clicar.
 import { randomUUID } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { call, check, entered, finish, open, picture, powershell, prepare, run, shows, sleep, until } from "./tela.mjs";
+import { call, check, click, entered, finish, open, picture, powershell, prepare, run, shows, sleep, until } from "./tela.mjs";
 
 const [, , setup, out] = process.argv;
 const HERE = "C:\\prova";
@@ -19,7 +19,8 @@ copyFileSync(setup, `${HERE}\\setup.exe`);
 
 /** Abre um programa numa das contas de teste. Com `wait`, devolve o código de saída. */
 const as = (user, file, args = "", wait = 0, input = "") =>
-  powershell(`
+  powershell(
+    `
     $password = ConvertTo-SecureString $env:PROVA_SENHA -AsPlainText -Force
     $options = @{ FilePath = '${file}'; WorkingDirectory = '${HERE}'; LoadUserProfile = $true; PassThru = $true
       Credential = [pscredential]::new('.\\${user}', $password) }
@@ -27,7 +28,9 @@ const as = (user, file, args = "", wait = 0, input = "") =>
     ${input ? `$options.RedirectStandardInput = '${input}'; $options.RedirectStandardOutput = '${input}.saida'` : ""}
     $process = Start-Process @options
     $null = $process.Handle
-    if (${wait}) { if ($process.WaitForExit(${wait * 1000})) { $process.ExitCode } else { Stop-Process $process -Force; 'travou' } }`);
+    if (${wait}) { if ($process.WaitForExit(${wait * 1000})) { $process.ExitCode } else { Stop-Process $process -Force; 'travou' } }`,
+    !wait,
+  );
 
 /** Cada Coolhead aberto: a conta, se é administrador, se já mostra janela e o número dele. */
 const opened = () =>
@@ -67,10 +70,14 @@ async function close() {
 }
 const launch = (user) => as(user, `${appOf(user)}\\Coolhead.exe`);
 const install = (user, args = "") => as(user, `${HERE}\\setup.exe`, `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART ${args}`, 420);
+/** O que o instalador guardou. Sem programa da conta aberto, o Windows tira o registro dela do ar. */
 const choice = (user) =>
   powershell(`
     $id = (Get-LocalUser ${user}).SID.Value
-    "$((Get-ItemProperty "Registry::HKEY_USERS\\$id\\Software\\Coolhead" -ErrorAction Ignore).Leitura)"`);
+    $loaded = Test-Path "Registry::HKEY_USERS\\$id\\Software"
+    if (-not $loaded) { $id = 'prova'; reg load HKU\\prova C:\\Users\\${user}\\NTUSER.DAT | Out-Null; if ($LASTEXITCODE) { 'registro preso' } }
+    if ((reg query "HKU\\$id\\Software\\Coolhead" /v Leitura) -join '' -match '0x(\\d)') { $Matches[1] }
+    if (-not $loaded) { reg unload HKU\\prova | Out-Null }`);
 
 function accounts() {
   powershell(`
@@ -97,6 +104,7 @@ async function refused() {
   await only("recusado: abre um só, sem administrador", "pessoa", 0);
   check("recusado: as boas-vindas entram sozinhas", await entered());
   check("recusado: não pede de novo", prompts() === 0);
+  await click("Avançado");
   check("recusado: a leitura fica desligada e o botão aparece", service() === "" && (await shows("Ligar leitura", 40)), service());
   await picture("1-recusado");
 }
@@ -137,6 +145,7 @@ async function accepted() {
   await run("location.reload()").catch(() => null);
   await sleep(3000);
   check("como administrador, as boas-vindas entram sozinhas", await entered());
+  await click("Avançado");
   const state = await until(async () => ((await call("service_state")) === "current" ? "current" : null), 60);
   check("a tela sabe que a leitura ligou", state === "current" && !(await shows("Ligar leitura", 3)));
   await picture("3-administrador");

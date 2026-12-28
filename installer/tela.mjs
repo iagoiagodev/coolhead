@@ -36,10 +36,13 @@ export async function until(test, seconds) {
   }
   return null;
 }
-export const powershell = (command) =>
+/** `quiet` não lê a resposta: um programa que fica aberto seguraria a leitura. */
+export const powershell = (command, quiet) =>
   execFileSync("powershell.exe", ["-NoProfile", "-Command", `[Console]::OutputEncoding = [Text.Encoding]::UTF8\n${command}`], {
     encoding: "utf8",
-  }).trim();
+    stdio: quiet ? "ignore" : ["ignore", "pipe", "inherit"],
+    timeout: 600_000,
+  })?.trim();
 
 /** Cria um programa nosso, que anota numa linha de `<caminho>.txt` cada vez que abre e fica aberto. */
 export const program = (path, name) =>
