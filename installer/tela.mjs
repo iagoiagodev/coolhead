@@ -81,7 +81,7 @@ export async function click(text) {
   const found = await until(
     () =>
       run(`(() => {
-        const button = [...document.querySelectorAll("button")]
+        const button = [...document.querySelectorAll("button, .pills label")]
           .findLast((item) => item.textContent.trim().startsWith(${JSON.stringify(text)}) && !item.disabled);
         button?.click();
         return !!button;

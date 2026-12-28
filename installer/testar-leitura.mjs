@@ -35,6 +35,42 @@ function draw() {
     for (const [, fps] of `${data}`.matchAll(/fps=([\d.]+)/g)) drawn.push({ at: Date.now(), fps: Number(fps) });
   });
 }
+/**
+ * O FPS é o do programa que a pessoa está usando, e o Windows só deixa passar na frente quem acabou de receber
+ * uma tecla. Vale a pena de novo a cada vez que o Coolhead abre, porque ele abre na frente.
+ */
+const front = () =>
+  powershell(`
+    Add-Type -Namespace Win -Name Front -MemberDefinition @'
+      [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string type, string title);
+      [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+      [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
+      [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, IntPtr extra);
+'@
+    foreach ($i in 1..40) {
+      $window = [Win.Front]::FindWindow('CoolheadAlvo', $null)
+      if ($window -ne 0 -and [Win.Front]::GetForegroundWindow() -eq $window) { 'na frente'; break }
+      [Win.Front]::keybd_event(0x12, 0, 0, 0)
+      [Win.Front]::keybd_event(0x12, 0, 2, 0)
+      if ($window -ne 0) { [void][Win.Front]::SetForegroundWindow($window) }
+      Start-Sleep -Milliseconds 250
+    }`) === "na frente";
+/** Abre o Coolhead como numa conta comum, com o programa de teste na frente. */
+async function start(first) {
+  await open(first, true);
+  await listen();
+  if (!drawing) draw();
+  await sleep(1500);
+  check("programa de teste na frente", front());
+}
+/** O que o PresentMon vê sem o Coolhead no meio, para entender uma falha. */
+const alone = () =>
+  spawnSync(
+    `${app}\\presentmon\\PresentMon-2.6.1-x64.exe`,
+    ["--session_name", "teste", "--output_stdout", "--no_console_stats", "--timed", "3", "--terminate_after_timed"],
+    { encoding: "utf8", timeout: 20_000 },
+  );
+
 const mean = (list) => list.reduce((sum, value) => sum + value, 0) / list.length;
 const between = (from, to) => mean(drawn.filter(({ at }) => at >= from && at <= to).map(({ fps }) => fps));
 const close = (a, b, limit = 0.05) => Math.abs(a - b) <= b * limit;
@@ -56,16 +92,19 @@ const measured = async () => {
 
 async function fps() {
   check("sem app aberto, PresentMon parado", !parents().length && sessions() === "0");
-  await open(true, true);
-  await listen();
-  draw();
-  check("FPS sem administrador", await until(measured, 40), JSON.stringify((await latest())?.fps_state));
+  await start(true);
+  const works = await until(measured, 40);
+  check("FPS sem administrador", works, JSON.stringify((await latest())?.fps_state));
+  if (!works) {
+    const { stdout, stderr } = alone();
+    appendFileSync(`${out}/presentmon.txt`, `${stderr}\n${stdout.split("\n").slice(0, 300).join("\n")}`);
+  }
   check("quem abre o PresentMon é o serviço", `${parents()}` === "coolhead-sensores.exe", `${parents()}`);
 
   await sleep(3000);
   const from = Date.now();
   await sleep(15_000);
-  const seen = (await readings()).filter(({ at }) => at >= from).map((item) => item.fps?.fps);
+  const seen = (await readings()).filter(({ at, fps }) => at >= from && fps).map((item) => item.fps.fps);
   const [known, shown] = [between(from, Date.now()), mean(seen)];
   check("FPS igual ao do programa", seen.length > 10 && close(shown, known), `leu ${shown.toFixed(1)}, desenhou ${known.toFixed(1)}`);
 
@@ -127,13 +166,11 @@ async function endings() {
 
   powershell("Get-Process Coolhead | ForEach-Object { [void]$_.CloseMainWindow() }");
   check("fechar o app encerra o PresentMon", await stopped());
-  await open(false, true);
-  await listen();
+  await start(false);
   check("reabrir volta a medir", await until(measured, 40));
   kill();
   check("queda do app encerra o PresentMon", await stopped());
-  await open(false, true);
-  await listen();
+  await start(false);
   check("depois da queda volta a medir", await until(measured, 40));
 
   // Matar o serviço é a queda dele: o Windows encerra o PresentMon e liga o serviço de novo.

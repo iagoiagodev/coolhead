@@ -39,8 +39,8 @@ async function openTweaks(first) {
   if (!(await until(() => run(`!!document.querySelector(".choices li")`), 60))) throw Error("a lista não apareceu");
 }
 
-/** Aperta um botão da caixa de aviso do Windows com este texto. */
-function answer(content, button) {
+/** Aperta um botão da caixa de aviso do Windows com este texto. Sem `button`, fecha: é o OK de quem só avisa. */
+function answer(content, button = 0) {
   return powershell(`
     Add-Type -Namespace Win -Name Box -MemberDefinition @'
       [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string type, string title);
@@ -51,7 +51,7 @@ function answer(content, button) {
       $box = [Win.Box]::FindWindowEx(0, 0, '#32770', 'Coolhead')
       $text = New-Object Text.StringBuilder 2000
       if ($box -ne 0) { [void][Win.Box]::GetDlgItemText($box, 0xFFFF, $text, 2000) }
-      if ("$text" -like '*${content}*') { [void][Win.Box]::PostMessage($box, 0x111, ${button}, 0); "$text"; break }
+      if ("$text" -like '*${content}*') { [void][Win.Box]::PostMessage($box, ${button ? 0x111 : 0x10}, ${button}, 0); "$text"; break }
       Start-Sleep -Milliseconds 500
     }`);
 }
@@ -127,11 +127,11 @@ async function main() {
   check("desinstala", uninstall() === "0");
   const question = answer("Quer desfazer agora", 6);
   check("ao desinstalar, pergunta dos ajustes", question.includes("Aceleração do mouse"), question);
-  check("conta que desfez", answer("tudo voltou ao que era antes", 1) !== "");
+  check("conta que desfez", answer("tudo voltou ao que era antes") !== "");
   same("desinstalado, tudo como antes", before);
   const left = () =>
     powershell(`Test-Path "$env:TEMP\\Coolhead-desinstalar", "$env:LOCALAPPDATA\\Coolhead\\current\\Coolhead.exe"`);
-  check("sem cópia nem programa sobrando", await until(() => !left().includes("True"), 30));
+  check("sem cópia nem programa sobrando", await until(() => !left().includes("True"), 30), left());
 }
 
 await finish(main);
