@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { THEMES, useSystemInfo, type Mode, type Sensors, type Settings } from "./hooks";
-import { degrees, diskFacts, partStatus, trace } from "./logic";
+import { THEMES, useMainGpu, useSystemInfo, type Mode, type Sensors, type Settings } from "./hooks";
+import { degrees, diskFacts, gpuNames, partStatus, trace, untested } from "./logic";
 import { ConnectAi } from "./ConnectAi";
 import { HotkeySettings } from "./HotkeySettings";
 import { PanelSettings } from "./PanelSettings";
@@ -130,6 +130,36 @@ function Appearance(props: AppearanceProps) {
   );
 }
 
+/** Só aparece em PC com mais de uma placa. */
+function MainGpu({ gpus }: { gpus: { id: string; name: string }[] }) {
+  const { id, problem, choose } = useMainGpu();
+  if (gpus.length < 2) return null;
+  // A escolhida vem na frente. Aqui a ordem não muda enquanto a pessoa escolhe.
+  const cards = [...gpus].sort((a, b) => (a.id < b.id ? -1 : 1));
+  const names = gpuNames(cards);
+  return (
+    <label className="option main-gpu">
+      <span>
+        Placa de vídeo principal
+        <small role={problem ? "alert" : undefined}>
+          {problem ? "Não consegui guardar a escolha. Tente de novo." : "A que aparece no início e no overlay"}
+        </small>
+      </span>
+      <select
+        value={cards.some((card) => card.id === id) ? id! : ""}
+        onChange={(event) => choose(event.target.value || null)}
+      >
+        <option value="">Automática</option>
+        {cards.map((card, index) => (
+          <option key={card.id} value={card.id}>
+            {names[index]}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 export function ThisPc(props: { sensors: Sensors; fahrenheit: boolean; openSensors: () => void }) {
   const { sensors, fahrenheit, openSensors } = props;
   const { info, failed } = useSystemInfo();
@@ -148,14 +178,18 @@ export function ThisPc(props: { sensors: Sensors; fahrenheit: boolean; openSenso
             ["Soquete", join(info.cpu.socket)],
           ],
         ],
-        ...info.gpus.map((gpu): [string, [string, string][]] => [
-          "Placa de vídeo",
-          [
-            ["Modelo", join(gpu.name)],
-            ["Memória", join(size(gpu.vram_bytes))],
-            ["Driver", join(gpu.driver)],
-          ],
-        ]),
+        ...info.gpus.map((gpu): [string, [string, string][]] => {
+          const note = untested(gpu.vendor);
+          return [
+            gpu.integrated ? "Placa de vídeo do processador" : "Placa de vídeo",
+            [
+              ["Modelo", join(gpu.name)],
+              ["Memória", gpu.integrated ? "Usa a memória do PC" : join(size(gpu.vram_bytes))],
+              ["Driver", join(gpu.driver)],
+              ...(note ? [["Leitura", note] as [string, string]] : []),
+            ],
+          ];
+        }),
         [
           "Placa-mãe",
           [
@@ -198,6 +232,7 @@ export function ThisPc(props: { sensors: Sensors; fahrenheit: boolean; openSenso
       {!info && (
         <p>{failed ? "Não consegui ler as informações do PC." : "Lendo as informações do PC..."}</p>
       )}
+      <MainGpu gpus={sensors.data?.gpus ?? []} />
       <div className="specs">
         {groups.map(([title, rows], index) => (
           <section key={index}>

@@ -1,5 +1,5 @@
 // Regras do que a tela diz. Sem React, para dar para testar.
-import type { DiskHealth, Snapshot } from "./types";
+import type { DiskHealth, GpuVendor, Snapshot } from "./types";
 
 export type Reading = number | null;
 
@@ -12,7 +12,7 @@ export interface Point {
   memUse: Reading;
 }
 
-export type Unit = "temp" | "pct" | "watts" | "gb" | "mhz" | "fps" | "ms" | "mbs";
+export type Unit = "temp" | "pct" | "watts" | "gb" | "mhz" | "rpm" | "fps" | "ms" | "mbs";
 export interface Row {
   id: string;
   label: string;
@@ -80,9 +80,48 @@ const average = (values: Reading[]) => {
   return total == null ? null : total / known(values).length;
 };
 
-/** A placa principal: a primeira que informa temperatura. */
-export const mainGpu = (data: Snapshot) =>
-  data.gpus.find((gpu) => gpu.temperature_c != null) ?? data.gpus[0];
+type Gpu = Snapshot["gpus"][number];
+/** A placa principal. O núcleo já põe na frente a escolhida, ou a dedicada com mais memória. */
+export const mainGpu = (data: Snapshot): Gpu | undefined => data.gpus[0];
+
+/** Nomes das placas, na ordem recebida. Duas iguais ganham um número. */
+export function gpuNames(gpus: { name: string | null }[]) {
+  const names = gpus.map(({ name }) => name || "Placa de vídeo");
+  return names.map((name, index) => {
+    const twins = names.filter((other) => other === name).length;
+    return twins > 1 ? `${name} (${names.slice(0, index + 1).filter((n) => n === name).length})` : name;
+  });
+}
+
+const gpuRows = (gpu: Gpu | undefined, id: string): Row[] => [
+  { id: `${id}.temp`, label: "Temperatura", unit: "temp", value: gpu?.temperature_c ?? null },
+  { id: `${id}.use`, label: "Uso", unit: "pct", value: gpu?.usage_pct ?? null },
+  { id: `${id}.power`, label: "Consumo", unit: "watts", value: gpu?.power_w ?? null },
+  { id: `${id}.vram`, label: "Memória", unit: "gb", value: gb(gpu?.vram_used_bytes ?? null) },
+  { id: `${id}.clock`, label: "Velocidade", unit: "mhz", value: gpu?.core_clock_mhz ?? null },
+  {
+    id: `${id}.memclock`,
+    label: "Velocidade da memória",
+    unit: "mhz",
+    value: gpu?.memory_clock_mhz ?? null,
+  },
+  { id: `${id}.fan`, label: "Ventoinha", unit: "pct", value: gpu?.fan_pct ?? null },
+  { id: `${id}.rpm`, label: "Giro da ventoinha", unit: "rpm", value: gpu?.fan_rpm ?? null },
+];
+
+/**
+ * Tira o que este PC não tem: um sensor que nunca respondeu e não tem um motivo para mostrar.
+ * O que já respondeu e parou continua, sem número.
+ */
+export const visible = (groups: Group[], ranges: Ranges): Group[] =>
+  groups
+    .map((group) => ({
+      ...group,
+      rows: group.rows.filter(
+        (row) => row.value != null || row.text != null || row.reason != null || ranges[row.id],
+      ),
+    }))
+    .filter((group) => group.rows.length);
 
 export const busiestDisk = (data: Snapshot) =>
   data.disks.reduce<Snapshot["disks"][number] | undefined>(
@@ -110,21 +149,14 @@ export function diskLabel(name: string) {
 }
 
 export function readings(data: Snapshot): Group[] {
-  const gpu = mainGpu(data);
+  const names = gpuNames(data.gpus);
   const cpuReason = CPU_REASON[data.cpu.driver];
   const fpsReason = FPS_REASON[data.fps_state];
   return [
-    {
-      title: "Placa de vídeo",
-      rows: [
-        { id: "gpu.temp", label: "Temperatura", unit: "temp", value: gpu?.temperature_c ?? null },
-        { id: "gpu.use", label: "Uso", unit: "pct", value: gpu?.usage_pct ?? null },
-        { id: "gpu.power", label: "Consumo", unit: "watts", value: gpu?.power_w ?? null },
-        { id: "gpu.vram", label: "Memória", unit: "gb", value: gb(gpu?.vram_used_bytes ?? null) },
-        { id: "gpu.clock", label: "Velocidade", unit: "mhz", value: gpu?.core_clock_mhz ?? null },
-        { id: "gpu.fan", label: "Ventoinha", unit: "pct", value: gpu?.fan_pct ?? null },
-      ],
-    },
+    ...data.gpus.map((gpu, index) => ({
+      title: names.length > 1 ? names[index] : "Placa de vídeo",
+      rows: gpuRows(gpu, index ? `gpu:${gpu.id}` : "gpu"),
+    })),
     {
       title: "Processador",
       rows: [
@@ -270,6 +302,7 @@ const SUFFIX: Record<Unit, string> = {
   watts: " W",
   gb: " GB",
   mhz: " MHz",
+  rpm: " RPM",
   fps: "",
   ms: " ms",
   mbs: " MB/s",
@@ -315,6 +348,17 @@ const CPU_MISSING: Record<Snapshot["cpu"]["driver"], Status> = {
   unsupported_cpu: missing("Por enquanto, só processadores AMD Ryzen."),
   failed: missing("O driver PawnIO não respondeu."),
 };
+const VENDORS: Partial<Record<GpuVendor, string>> = { nvidia: "NVIDIA", amd: "AMD", intel: "Intel" };
+function gpuMissing(gpu: Gpu | undefined) {
+  if (!gpu) return "Nenhuma placa de vídeo encontrada.";
+  const vendor = VENDORS[gpu.vendor];
+  if (gpu.source === "windows" && vendor) return `O driver da ${vendor} não respondeu.`;
+  return "Esta placa não informa a temperatura.";
+}
+/** Só placas NVIDIA já foram conferidas num PC de verdade. */
+export const untested = (vendor: GpuVendor) =>
+  vendor === "amd" || vendor === "intel" ? `Ainda não testada numa placa ${VENDORS[vendor]} real` : null;
+
 const HOT: Record<Part, string> = {
   cpu: "Chegou ao limite do processador. Feche o programa mais pesado e confira a ventoinha.",
   gpu: "Chegou ao limite da placa. Pause o jogo e confira se a saída de ar está livre.",
@@ -332,13 +376,7 @@ export function partStatus(
   const pick = (point: Point) => (part === "cpu" ? point.cpuTemp : point.gpuTemp);
 
   if (pick(now) == null) {
-    if (part === "gpu") {
-      return missing(
-        data.gpus.length
-          ? "O driver da NVIDIA não respondeu."
-          : "Nenhuma placa NVIDIA encontrada.",
-      );
-    }
+    if (part === "gpu") return missing(gpuMissing(mainGpu(data)));
     // O serviço leva alguns segundos para mandar a primeira leitura.
     if (data.cpu.driver === "needs_service" && now.t - points[0].t < SERVICE_START_MS) {
       return LOADING;

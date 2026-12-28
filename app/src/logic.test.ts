@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { example } from "./demo.ts";
+import { demoHour, example } from "./demo.ts";
 import {
   answering,
   countToday,
   diskFacts,
   diskLabel,
   format,
+  gpuNames,
   HOUR,
   needsService,
   partStatus,
@@ -14,6 +15,7 @@ import {
   readings,
   toPoint,
   trace,
+  visible,
   widen,
   type Part,
   type Point,
@@ -58,7 +60,14 @@ test("cada peça usa o próprio limite", () => {
 test("sem leitura diz o motivo e uma peça não derruba a outra", () => {
   assert.equal(partStatus("cpu", null, [], false).state, "carregando");
   assert.equal(partStatus("cpu", null, [], true).state, "semleitura");
-  assert.match(statusOf("gpu", example({ gpuTemp: null })).note!, /NVIDIA não respondeu/);
+  const noGpu = example({ gpuTemp: null });
+  assert.match(statusOf("gpu", noGpu).note!, /NVIDIA não respondeu/);
+  noGpu.gpus[0].vendor = "amd";
+  assert.match(statusOf("gpu", noGpu).note!, /AMD não respondeu/);
+  noGpu.gpus[0].source = "driver";
+  assert.match(statusOf("gpu", noGpu).note!, /não informa a temperatura/);
+  noGpu.gpus = [];
+  assert.match(statusOf("gpu", noGpu).note!, /Nenhuma placa/);
 
   const off = example({ cpuTemp: null, t: 60_000 });
   const points = [toPoint(example({ cpuTemp: null })), toPoint(off)];
@@ -69,6 +78,28 @@ test("sem leitura diz o motivo e uma peça não derruba a outra", () => {
   off.cpu.driver = "needs_service";
   // Recém-aberto, o serviço ainda pode responder: não oferece o botão.
   assert.equal(partStatus("cpu", off, [toPoint(off)], false).state, "carregando");
+});
+
+test("esconde o sensor que o PC não tem e mantém o que parou", () => {
+  const [main, integrated] = demoHour("duasplacas").at(-1)!.gpus;
+  const data = example({});
+  data.gpus = [main, integrated];
+  const ids = (ranges = {}) =>
+    visible(readings(data), ranges).flatMap((group) => group.rows.map((row) => row.id));
+  assert.ok(ids().includes("gpu.rpm"));
+  assert.ok(!ids().includes("gpu.fan"));
+  assert.ok(ids().includes("gpu:intel.temp"));
+  assert.ok(!ids().includes("gpu:intel.power"));
+  const titles = visible(readings(data), {}).map((group) => group.title);
+  assert.deepEqual(titles.slice(0, 2), [main.name, integrated.name]);
+  // Já respondeu uma vez: continua na lista, sem número.
+  assert.ok(ids({ "gpu.fan": { min: 20, max: 40 } }).includes("gpu.fan"));
+  // A que falta com motivo também continua.
+  assert.ok(ids().includes("fps"));
+});
+
+test("duas placas iguais têm nomes diferentes", () => {
+  assert.deepEqual(gpuNames([{ name: "A" }, { name: "B" }, { name: "A" }]), ["A (1)", "B", "A (2)"]);
 });
 
 test("um pico curto não muda o estado", () => {

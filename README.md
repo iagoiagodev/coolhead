@@ -51,7 +51,8 @@ As imagens usam dados de exemplo.
 |---|---|
 | Uso, memória, discos, rede e peças | Nada |
 | Temperatura e saúde dos discos | Administrador e um disco que informe |
-| Placa de vídeo | NVIDIA. AMD e Intel ainda não |
+| Placa de vídeo NVIDIA | Driver da NVIDIA |
+| Placa de vídeo AMD ou Intel | Driver do fabricante. **Ainda não testado em hardware real** |
 | Temperatura e consumo do processador | AMD Ryzen e administrador. Intel ainda não |
 | FPS no overlay | Jogo em DirectX 11, de 64 bits |
 | FPS na tela do app, em Jogos e no overlay por cima da janela | Administrador |
@@ -123,6 +124,8 @@ O código do Coolhead usa a licença [MIT](LICENSE). Os projetos abaixo seguem a
 [Intel PresentMon](https://github.com/GameTechDev/PresentMon) (MIT),
 [PawnIO](https://github.com/namazso/PawnIO) e o
 [módulo para AMD](crates/pcmon-core/pawnio/ORIGEM.md) (LGPL-2.1),
+[ADLX](https://github.com/GPUOpen-LibrariesAndSDKs/ADLX) da AMD (MIT),
+[Level Zero](https://github.com/oneapi-src/level-zero) da Intel (MIT),
 [Tauri](https://tauri.app), [Velopack](https://velopack.io) (MIT),
 [hudhook](https://github.com/veeenu/hudhook) (MIT),
 [rmcp](https://github.com/modelcontextprotocol/rust-sdk) (Apache-2.0), o kit oficial do MCP,

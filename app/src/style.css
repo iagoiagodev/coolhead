@@ -1173,6 +1173,9 @@ label:has(:checked) > .sample::after {
   background: var(--cartao);
   font-weight: 500;
 }
+.main-gpu small {
+  display: block;
+}
 [role="switch"] {
   --bola: 20px;
   flex: none;
@@ -3754,12 +3757,13 @@ kbd {
   text-decoration: underline;
   text-underline-offset: 4px;
 }
-.choices select {
+.choices select,
+.main-gpu select {
   height: 40px;
   padding: 0 8px;
   border: 0;
   border-radius: 12px;
-  background: var(--fenda);
+  background: var(--fenda, var(--fundo));
   color: var(--texto);
   font: inherit;
   font-size: 15px;

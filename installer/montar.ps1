@@ -67,6 +67,8 @@ Copy-Item "$bin\coolhead-sensores.exe", "$bin\coolhead_ingame.dll", "$bin\coolhe
 Copy-Item third_party\presentmon\* "$pack\presentmon"
 Copy-Item LICENSE "$pack\licencas\Coolhead.txt"
 Copy-Item third_party\figtree\OFL.txt "$pack\licencas\Figtree.txt"
+Copy-Item third_party\adlx\LICENSE "$pack\licencas\AMD-ADLX.txt"
+Copy-Item third_party\level-zero\LICENSE "$pack\licencas\Intel-Level-Zero.txt"
 Copy-Item crates\pcmon-core\pawnio\COPYING "$pack\licencas\PawnIO-modulo.txt"
 Copy-Item crates\pcmon-core\pawnio\ORIGEM.md "$pack\licencas\PawnIO-modulo-origem.txt"
 

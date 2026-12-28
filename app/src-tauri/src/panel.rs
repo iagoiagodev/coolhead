@@ -736,12 +736,7 @@ fn find<T: Copy>(list: &[(HotkeyAction, T)], action: HotkeyAction) -> Option<T> 
 }
 
 fn readings(snapshot: &Snapshot) -> Readings {
-    // A mesma placa que a tela inicial mostra.
-    let gpu = snapshot
-        .gpus
-        .iter()
-        .find(|gpu| gpu.temperature_c.is_some())
-        .or(snapshot.gpus.first());
+    let gpu = snapshot.gpus.first();
     let cpu = &snapshot.cpu;
     let memory = &snapshot.memory;
     Readings {

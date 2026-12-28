@@ -1,5 +1,5 @@
 // Dados de EXEMPLO, só para os testes e para ver a tela no navegador com `npm run dev`
-// (`?estado=ok|atencao|quente|semleitura|semplaca|carregando|comecando`). O app de verdade nunca usa isto.
+// (`?estado=ok|atencao|quente|semleitura|semplaca|duasplacas|carregando|comecando`). O app de verdade nunca usa isto.
 import type {
   Metric,
   OpenWindow,
@@ -46,6 +46,10 @@ export function example(options: Options): Snapshot {
     memory: { total_bytes: 16 * GB, used_bytes: 6.1 * GB, available_bytes: 9.9 * GB },
     gpus: [
       {
+        id: "exemplo",
+        vendor: "nvidia",
+        source: missing ? "windows" : "driver",
+        integrated: false,
         name: "Placa de exemplo",
         usage_pct: missing ? null : gpuUse,
         temperature_c: gpuTemp,
@@ -55,6 +59,7 @@ export function example(options: Options): Snapshot {
         vram_used_bytes: missing ? null : 5.6 * GB,
         vram_total_bytes: missing ? null : 8 * GB,
         fan_pct: missing ? null : 30,
+        fan_rpm: missing ? null : 1450,
         power_w: missing ? null : 60,
         power_limit_w: missing ? null : 115,
       },
@@ -82,6 +87,36 @@ export function example(options: Options): Snapshot {
   };
 }
 
+/** Uma AMD dedicada e uma Intel integrada, que não têm as mesmas leituras. */
+function twoCards(data: Snapshot): Snapshot {
+  const [card] = data.gpus;
+  const amd = {
+    ...card,
+    id: "amd",
+    vendor: "amd" as const,
+    name: "AMD Radeon de exemplo",
+    temperature_max_c: null,
+    fan_pct: null,
+    power_limit_w: null,
+  };
+  const intel = {
+    ...amd,
+    id: "intel",
+    vendor: "intel" as const,
+    name: "Intel de exemplo",
+    integrated: true,
+    usage_pct: 3,
+    temperature_c: 48,
+    core_clock_mhz: 350,
+    memory_clock_mhz: null,
+    vram_used_bytes: null,
+    vram_total_bytes: null,
+    fan_rpm: null,
+    power_w: null,
+  };
+  return { ...data, gpus: [amd, intel] };
+}
+
 export function demoHour(state: string): Snapshot[] {
   const target =
     { atencao: [76, 88], quente: [90, 97], semplaca: [null, null] }[state] ?? [54, 31];
@@ -90,13 +125,14 @@ export function demoHour(state: string): Snapshot[] {
     const rise = 1 / (1 + Math.exp((3000 - i) / 120));
     const mix = (from: number, to: number | null) =>
       to == null ? null : from + (to - from) * rise + 3 * Math.sin(i / 90);
-    return example({
+    const data = example({
       t: now - (3599 - i) * 1000,
       cpuTemp: state === "semleitura" ? null : 61 + 4 * Math.sin(i / 200),
       gpuTemp: mix(50, target[0]),
       gpuUse: mix(25, target[1]),
       cpuUse: 22 + 12 * Math.sin(i / 40),
     });
+    return state === "duasplacas" ? twoCards(data) : data;
   });
   return state === "comecando" ? hour.slice(-720) : hour;
 }
@@ -435,6 +471,9 @@ export const EXAMPLE_INFO: SystemInfo = {
   })),
   gpus: [
     {
+      id: "exemplo",
+      vendor: "nvidia",
+      integrated: false,
       name: "NVIDIA GeForce RTX 4060",
       driver: null,
       vbios: null,
@@ -446,6 +485,18 @@ export const EXAMPLE_INFO: SystemInfo = {
   disks: [{ number: 0, model: "SSD de exemplo", size_bytes: 500e9, bus: "NVMe", kind: "SSD" }],
   warnings: [],
 };
+
+export function demoInfo(state: string | null): SystemInfo {
+  if (state !== "duasplacas") return EXAMPLE_INFO;
+  const [card] = EXAMPLE_INFO.gpus;
+  return {
+    ...EXAMPLE_INFO,
+    gpus: [
+      { ...card, id: "amd", vendor: "amd", name: "AMD Radeon de exemplo" },
+      { ...card, id: "intel", vendor: "intel", integrated: true, name: "Intel de exemplo", vram_bytes: null },
+    ],
+  };
+}
 
 /** `?otimizar=`: lista, nada, mudou, sem-placa, recuperado, sem-ponto, outro. */
 export function demoTweaks(state: string): TweaksInfo {

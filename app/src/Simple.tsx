@@ -60,13 +60,18 @@ export function Simple(props: {
       ? "Sem leitura"
       : `${format(gb(used), "gb", false, true)} de ${Math.round(gb(total)!)} GB${suffix}`;
 
+  const videoMemory = gpu?.vram_total_bytes
+    ? size(gpu.vram_used_bytes, gpu.vram_total_bytes, " de vídeo")
+    : gpu?.integrated
+      ? "Usa a memória do PC"
+      : "Sem leitura";
   const cards: [IconName, string, Reading | undefined, string][] = [
     ["cpu", "Uso do processador", last?.cpuUse, ghz(live?.cpu.clock_mhz)],
     [
       "gpu",
       "Uso da placa de vídeo",
       last?.gpuUse,
-      size(gpu?.vram_used_bytes, gpu?.vram_total_bytes, " de vídeo"),
+      videoMemory,
     ],
     ["ram", "Memória em uso", last?.memUse, size(live?.memory.used_bytes, live?.memory.total_bytes, "")],
     [

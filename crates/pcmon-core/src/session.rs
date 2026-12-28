@@ -155,6 +155,8 @@ pub(crate) struct Recording {
     chains: HashMap<u64, Vec<(f64, f64)>>,
     readings: Vec<SessionReading>,
     marks_s: Vec<f64>,
+    /// A placa principal quando a gravação começou.
+    gpu: Option<String>,
 }
 
 impl Recording {
@@ -178,6 +180,7 @@ impl Recording {
             chains: HashMap::new(),
             readings: Vec::new(),
             marks_s: Vec::new(),
+            gpu: None,
         }
     }
 
@@ -194,7 +197,14 @@ impl Recording {
         if self.ended.is_some() {
             return;
         }
-        let gpu = snapshot.gpus.first();
+        // Trocar a placa principal no meio não mistura as duas.
+        if self.gpu.is_none() {
+            self.gpu = snapshot.gpus.first().map(|gpu| gpu.id.clone());
+        }
+        let gpu = snapshot
+            .gpus
+            .iter()
+            .find(|gpu| Some(&gpu.id) == self.gpu.as_ref());
         self.readings.push(SessionReading {
             at_s: self.seconds(now),
             cpu_usage_pct: snapshot.cpu.usage_pct,

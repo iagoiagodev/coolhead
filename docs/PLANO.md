@@ -20,8 +20,11 @@ Regra: sensor sem leitura é `None`/`null`, nunca zero nem estimativa escondida.
 |---|---|---|---|
 | CPU: uso e clock, total e por thread | Contadores do Windows (PDH) | Não | Funciona |
 | RAM: usada, livre, total | Windows | Não | Funciona |
-| GPU: uso, temperatura, clocks, VRAM, ventoinha | NVML (vem com o driver NVIDIA) | Não | Funciona |
-| GPU: consumo | Amostras da NVML | Não | Funciona |
+| GPU NVIDIA: uso, temperatura, clocks, VRAM, ventoinha (% e RPM) | NVML (vem com o driver NVIDIA) | Não | Funciona |
+| GPU NVIDIA: consumo | Amostras da NVML | Não | Funciona |
+| GPU AMD: uso, temperatura, clocks, VRAM, ventoinha (RPM), consumo | ADLX (vem com o driver AMD) | Não | Ainda não testado em hardware real |
+| GPU Intel: uso, temperatura, clocks, VRAM, ventoinha, consumo | Level Zero Sysman (vem com o driver Intel) | O driver pode negar parte | Ainda não testado em hardware real |
+| Qualquer GPU sem driver que responda: uso e VRAM | Contadores do Windows (PDH) e DXGI | Não | Conferido numa RTX 4060 |
 | Discos: atividade, leitura, escrita | Contadores do Windows (PDH) | Não | Funciona |
 | Rede: download e upload | Contadores do Windows (PDH) | Não | Funciona |
 | CPU, placa-mãe, BIOS, pentes de RAM, discos | CPUID e WMI | Não | Funciona |
@@ -42,6 +45,29 @@ Notas de medição:
 - Navegadores desenham por um processo separado da janela, então o FPS deles não aparece.
   Conferir também jogos da Microsoft Store, que podem ter o mesmo problema.
 - A RTX 4060 não responde à leitura direta de consumo. Usamos a média das amostras do driver.
+
+## Placas de vídeo
+
+Código em `crates/pcmon-core/src/gpu/`. Só leitura: nenhuma função que muda a placa é chamada nem declarada por nome.
+
+- A lista de placas vem do Windows (DXGI). O driver do fabricante completa; se ele falta, é antigo ou falha, ficam só o
+  uso e a memória que o Windows informa. Valor fora do possível vira "sem leitura".
+- As bibliotecas `amdadlx64.dll` e `ze_loader.dll` são abertas só da pasta do sistema e não vão no instalador.
+- Principal: a escolhida em Meu PC (`placa.json`) ou, no automático, a dedicada com mais memória. Vem primeiro na lista, e é
+  ela que o Início, o overlay e as gravações usam. Trocar de placa zera os mínimos e máximos dela.
+- A tela esconde o sensor que nunca respondeu. O que respondeu e parou continua, sem número.
+- Testes automáticos com placas de mentira: sem driver, driver antigo, falha, duas placas e valor absurdo. Nenhuma placa
+  AMD ou Intel real foi lida.
+
+| Caminho | Licença | Decisão |
+|---|---|---|
+| [ADLX](https://github.com/GPUOpen-LibrariesAndSDKs/ADLX) | [MIT](https://github.com/GPUOpen-LibrariesAndSDKs/ADLX/blob/main/LICENSE) desde dezembro de 2026 | Usado |
+| [ADL](https://github.com/GPUOpen-LibrariesAndSDKs/display-library) | Contrato próprio da AMD | Não: a ADLX resolve |
+| [Level Zero Sysman](https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/PROG.html) | [MIT](https://github.com/oneapi-src/level-zero/blob/master/LICENSE) | Usado |
+| [IGCL](https://github.com/intel/drivers.gpu.control-library) | Contrato próprio da Intel | Não: não é licença aberta |
+
+Outras fontes: [DXCore](https://learn.microsoft.com/windows/win32/dxcore/dxcore-adapter-property-types) (integrada ou não),
+[NVML](https://docs.nvidia.com/deploy/nvml-api/) (`nvmlDeviceGetFanSpeedRPM`).
 
 ## PawnIO: prós e contras
 

@@ -46,6 +46,22 @@ async fn system_info() -> Result<SystemInfo, String> {
         .map_err(|e| e.to_string())
 }
 
+/// Onde fica guardada a placa que a pessoa escolheu como principal.
+struct MainGpuFile(PathBuf);
+
+/// `None` na escolha automática.
+#[tauri::command]
+fn main_gpu() -> Option<String> {
+    pcmon_core::main_gpu()
+}
+
+#[tauri::command(async)]
+fn set_main_gpu(file: tauri::State<'_, MainGpuFile>, id: Option<String>) -> Result<(), String> {
+    pcmon_core::save_settings(&file.0, &id).map_err(|error| error.to_string())?;
+    pcmon_core::set_main_gpu(id);
+    Ok(())
+}
+
 /// Liga ou atualiza o serviço que lê o processador, os discos e o FPS. O Windows mostra o pedido de permissão ao usuário.
 /// Devolve `false` se ele recusar.
 #[tauri::command]
@@ -171,6 +187,8 @@ fn main() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             system_info,
+            main_gpu,
+            set_main_gpu,
             turn_on_service,
             service_state,
             panel::panel_info,
@@ -249,6 +267,9 @@ fn main() {
                 icon::fit(&window)?;
                 main_window = MainWindow(window.hwnd()?.0 as isize);
             }
+            let gpu_file = app.path().app_data_dir()?.join("placa.json");
+            pcmon_core::set_main_gpu(pcmon_core::load_settings(&gpu_file).flatten());
+            app.manage(MainGpuFile(gpu_file));
             let presentmon = app
                 .path()
                 .resolve(format!("presentmon/{PRESENTMON}"), BaseDirectory::Resource)?;

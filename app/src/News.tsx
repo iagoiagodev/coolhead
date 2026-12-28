@@ -5,6 +5,12 @@ import { DEMO } from "./useBench";
 const SEEN_KEY = "coolhead-novidades";
 /** O que mudou em cada versão, em até quatro linhas. */
 const NEWS: Record<string, string[]> = {
+  "0.9.0": [
+    "Placas AMD e Intel: temperatura, uso, memória, velocidade e consumo, quando o driver informa.",
+    "Essa leitura ainda não foi testada numa placa AMD ou Intel real.",
+    "Mais de uma placa de vídeo? Escolha a principal em Meu PC.",
+    "Giro da ventoinha da placa em RPM. O que o seu PC não tem não aparece mais.",
+  ],
   "0.8.0": [
     "Minimizar guarda o Coolhead perto do relógio, e ele continua lendo tudo.",
     "Clique no ícone para abrir. Com o botão direito: overlay e Sair.",

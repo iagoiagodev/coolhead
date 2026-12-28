@@ -2,6 +2,8 @@
 type Reading = number | null;
 type Text = string | null;
 
+export type GpuVendor = "nvidia" | "amd" | "intel" | "other";
+
 export interface Snapshot {
   timestamp_ms: number;
   cpu: {
@@ -15,7 +17,14 @@ export interface Snapshot {
     driver: "ready" | "not_installed" | "needs_service" | "unsupported_cpu" | "failed";
   };
   memory: { total_bytes: number; used_bytes: number; available_bytes: number };
+  /** A principal vem primeiro. */
   gpus: {
+    id: string;
+    vendor: GpuVendor;
+    /** `windows`: o driver do fabricante não respondeu, só há uso e memória. */
+    source: "driver" | "windows";
+    /** A que vem dentro do processador. */
+    integrated: boolean | null;
     name: string;
     usage_pct: Reading;
     temperature_c: Reading;
@@ -26,6 +35,7 @@ export interface Snapshot {
     vram_used_bytes: Reading;
     vram_total_bytes: Reading;
     fan_pct: Reading;
+    fan_rpm: Reading;
     power_w: Reading;
     power_limit_w: Reading;
   }[];
@@ -88,6 +98,9 @@ export interface SystemInfo {
     voltage_mv: Reading;
   }[];
   gpus: {
+    id: string;
+    vendor: GpuVendor;
+    integrated: boolean | null;
     name: Text;
     driver: Text;
     vbios: Text;

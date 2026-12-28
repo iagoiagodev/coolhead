@@ -182,12 +182,14 @@ fn line(s: &Snapshot) -> String {
     );
     for g in &s.gpus {
         text += &format!(
-            " | GPU {} {} {} consumo {} ventoinha {}",
+            " | {} {} {} {} consumo {} ventoinha {} {}",
+            g.name,
             show(g.usage_pct, "%"),
             show(g.temperature_c, " °C"),
             show(g.core_clock_mhz, " MHz"),
             show(g.power_w, " W"),
             show(g.fan_pct, "%"),
+            show(g.fan_rpm, " RPM"),
         );
     }
     if let Some(f) = &s.fps {

@@ -5,7 +5,8 @@ use std::collections::VecDeque;
 
 use pcmon_bench::{Outcome, Part, Score};
 use pcmon_core::{
-    AppKind, AppSample, CpuDriverState, DiskHealthState, Range, Snapshot, SystemInfo,
+    AppKind, AppSample, CpuDriverState, DiskHealthState, GpuSample, GpuSource, GpuVendor, Range,
+    Snapshot, SystemInfo,
 };
 use serde_json::{Value, json};
 
@@ -77,6 +78,8 @@ struct Point {
 pub struct Readings {
     last: Option<Snapshot>,
     points: VecDeque<Point>,
+    /// De qual placa são os pontos.
+    gpu: Option<String>,
 }
 
 impl Readings {
@@ -88,6 +91,13 @@ impl Readings {
             return;
         };
         let gpu = snapshot.gpus.first();
+        // Trocou a placa principal: o que já foi lido é da outra.
+        if self.gpu.as_ref() != gpu.map(|gpu| &gpu.id) {
+            self.gpu = gpu.map(|gpu| gpu.id.clone());
+            for point in &mut self.points {
+                point.gpu = [None; 2];
+            }
+        }
         self.points.push_back(Point {
             cpu: [snapshot.cpu.temperature_c, snapshot.cpu.usage_pct],
             gpu: [
@@ -153,11 +163,14 @@ impl Readings {
                     "memoria_usada_gb": gigabytes(gpu.vram_used_bytes),
                     "memoria_total_gb": gigabytes(gpu.vram_total_bytes),
                     "ventoinha_pct": number(gpu.fan_pct),
+                    "ventoinha_rpm": number(gpu.fan_rpm),
+                    "principal": index == 0,
+                    "integrada_ao_processador": gpu.integrated,
                     "consumo_w": number(gpu.power_w),
                     "consumo_limite_w": number(gpu.power_limit_w),
                 });
                 if gpu.temperature_c.is_none() {
-                    card["sem_temperatura_porque"] = NO_READING.into();
+                    card["sem_temperatura_porque"] = no_gpu_temperature(gpu).into();
                 }
                 if index == 0 {
                     card["ultimos_minutos"] = json!({
@@ -224,6 +237,18 @@ fn no_disk_reading(state: Option<DiskHealthState>) -> &'static str {
         Some(DiskHealthState::Ready | DiskHealthState::NotReported) => "Este disco não informa.",
         Some(DiskHealthState::Asleep) => "O disco está dormindo para poupar energia.",
         Some(DiskHealthState::Failed) | None => NO_READING,
+    }
+}
+
+fn no_gpu_temperature(gpu: &GpuSample) -> &'static str {
+    match (gpu.source, gpu.vendor) {
+        (GpuSource::Driver, _) => NO_READING,
+        (GpuSource::Windows, GpuVendor::Other) => {
+            "O Coolhead não lê a temperatura de placas deste fabricante."
+        }
+        (GpuSource::Windows, _) => {
+            "O driver do fabricante não respondeu. Só o Windows informou o uso."
+        }
     }
 }
 
@@ -452,11 +477,8 @@ mod tests {
             }),
             gpus: vec![GpuInfo {
                 name: Some("Placa".into()),
-                driver: None,
                 vbios: Some("vbios-secreta".into()),
-                cores: None,
-                vram_bytes: None,
-                memory_bus_bits: None,
+                ..Default::default()
             }],
             disks: vec![DiskInfo {
                 number: Some(0),
@@ -471,6 +493,40 @@ mod tests {
         let sent = parts(&info, &privacy);
         assert!(!sent.contains("secret") && !sent.contains("Fulano"));
         assert!(sent.contains("1000.0"));
+    }
+
+    #[test]
+    fn changing_the_main_card_forgets_the_other_one() {
+        let snapshot = |id: &str, celsius| Snapshot {
+            timestamp_ms: 0,
+            cpu: CpuSample::default(),
+            memory: Default::default(),
+            gpus: vec![GpuSample {
+                id: id.into(),
+                temperature_c: celsius,
+                ..Default::default()
+            }],
+            disks: Vec::new(),
+            networks: Vec::new(),
+            fps_state: Default::default(),
+            fps: None,
+        };
+        let mut readings = Readings::default();
+        let first = |readings: &Readings| -> Value {
+            let sent = readings.sensors(&privacy()).unwrap();
+            serde_json::from_str::<Value>(&sent).unwrap()["placas_de_video"][0].clone()
+        };
+        readings.add(Some(&snapshot("a", Some(80.0))));
+        readings.add(Some(&snapshot("b", Some(40.0))));
+        assert_eq!(
+            first(&readings)["ultimos_minutos"]["temperatura_c"]["maximo"],
+            40.0
+        );
+        readings.add(Some(&snapshot("c", None)));
+        let card = first(&readings);
+        assert_eq!(card["temperatura_c"], Value::Null);
+        assert_eq!(card["ultimos_minutos"]["temperatura_c"], Value::Null);
+        assert!(card["sem_temperatura_porque"].is_string());
     }
 
     #[test]

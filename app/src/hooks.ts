@@ -5,6 +5,7 @@ import {
   answering,
   countToday,
   HOUR,
+  mainGpu,
   readings,
   toPoint,
   widen,
@@ -36,7 +37,16 @@ function loadToday(): Today | null {
 
 /** O gráfico de 1 hora precisa de um pouco mais, para a linha ter o que mostrar enquanto desliza. */
 const KEPT = HOUR + 120_000;
-const add = (sensors: Sensors, data: Snapshot): Sensors => {
+/** Trocou a placa principal: o que já foi lido é da outra. */
+const forgetGpu = (sensors: Sensors): Sensors => ({
+  ...sensors,
+  points: sensors.points.map((point) => ({ ...point, gpuTemp: null, gpuUse: null })),
+  ranges: Object.fromEntries(
+    Object.entries(sensors.ranges).filter(([id]) => !id.startsWith("gpu")),
+  ),
+});
+const add = (old: Sensors, data: Snapshot): Sensors => {
+  const sensors = old.data && mainGpu(old.data)?.id !== mainGpu(data)?.id ? forgetGpu(old) : old;
   const point = toPoint(data);
   const groups = readings(data);
   return {
@@ -120,12 +130,34 @@ export function useSystemInfo() {
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     if (import.meta.env.DEV && !isTauri()) {
-      void import("./demo").then(({ EXAMPLE_INFO }) => setInfo(EXAMPLE_INFO));
+      void import("./demo").then(({ demoInfo }) =>
+        setInfo(demoInfo(new URLSearchParams(location.search).get("estado"))),
+      );
       return;
     }
     invoke<SystemInfo>("system_info").then(setInfo, () => setFailed(true));
   }, []);
   return { info, failed };
+}
+
+/** A placa que a pessoa pôs na frente. `null` na escolha automática. */
+export function useMainGpu() {
+  const [id, setId] = useState<string | null>(null);
+  const [problem, setProblem] = useState(false);
+  useEffect(() => {
+    if (isTauri()) void invoke<string | null>("main_gpu").then(setId);
+  }, []);
+  const choose = (next: string | null) => {
+    if (!isTauri()) return setId(next);
+    invoke("set_main_gpu", { id: next }).then(
+      () => {
+        setId(next);
+        setProblem(false);
+      },
+      () => setProblem(true),
+    );
+  };
+  return { id, problem, choose };
 }
 
 /** Tamanho real do elemento, para o gráfico não esticar o traço. */

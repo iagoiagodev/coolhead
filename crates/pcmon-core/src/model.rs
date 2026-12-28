@@ -7,6 +7,7 @@ pub struct Snapshot {
     pub timestamp_ms: u64,
     pub cpu: CpuSample,
     pub memory: MemorySample,
+    /// A principal vem primeiro.
     pub gpus: Vec<GpuSample>,
     pub disks: Vec<DiskSample>,
     pub networks: Vec<NetworkSample>,
@@ -76,8 +77,35 @@ pub struct MemorySample {
     pub available_bytes: u64,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GpuVendor {
+    Nvidia,
+    Amd,
+    Intel,
+    #[default]
+    Other,
+}
+
+/// De onde vieram os números da placa.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GpuSource {
+    /// A biblioteca oficial do fabricante, que vem com o driver.
+    Driver,
+    /// Só o Windows respondeu: não há temperatura, consumo, velocidade nem ventoinha.
+    #[default]
+    Windows,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct GpuSample {
+    /// Não muda quando o PC reinicia. O mesmo em [`GpuInfo`].
+    pub id: String,
+    pub vendor: GpuVendor,
+    pub source: GpuSource,
+    /// A que vem dentro do processador. `None` quando ninguém informa.
+    pub integrated: Option<bool>,
     pub name: String,
     pub usage_pct: Option<f64>,
     pub temperature_c: Option<f64>,
@@ -88,6 +116,7 @@ pub struct GpuSample {
     pub vram_used_bytes: Option<u64>,
     pub vram_total_bytes: Option<u64>,
     pub fan_pct: Option<f64>,
+    pub fan_rpm: Option<f64>,
     pub power_w: Option<f64>,
     pub power_limit_w: Option<f64>,
 }
@@ -154,6 +183,7 @@ pub struct SystemInfo {
     pub board: Option<BoardInfo>,
     pub bios: Option<BiosInfo>,
     pub memory_modules: Vec<MemoryModule>,
+    /// Na mesma ordem de [`Snapshot::gpus`].
     pub gpus: Vec<GpuInfo>,
     pub disks: Vec<DiskInfo>,
     /// Partes que não puderam ser lidas, com o motivo.
@@ -200,8 +230,11 @@ pub struct MemoryModule {
     pub voltage_mv: Option<u32>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct GpuInfo {
+    pub id: String,
+    pub vendor: GpuVendor,
+    pub integrated: Option<bool>,
     pub name: Option<String>,
     pub driver: Option<String>,
     pub vbios: Option<String>,

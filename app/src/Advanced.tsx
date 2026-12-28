@@ -6,6 +6,7 @@ import {
   partStatus,
   readings,
   trace,
+  visible,
   type Point,
   type Reading,
   type Unit,
@@ -65,8 +66,8 @@ export function Advanced({ sensors, fahrenheit }: { sensors: Sensors; fahrenheit
                 </tr>
               </thead>
               <tbody>
-                {readings(data).map((group) => (
-                  <Fragment key={group.title}>
+                {visible(readings(data), ranges).map((group) => (
+                  <Fragment key={group.rows[0].id}>
                     <tr>
                       <th scope="rowgroup" colSpan={4}>
                         {group.title}

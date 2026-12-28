@@ -32,6 +32,7 @@ pub use apps::{AppSample, AppsReader, RunningApp};
 pub use control::{PowerPlan, ask_to_close, has_window, on_mains, reopen};
 pub use cpu_driver::is_supported_cpu;
 pub use fps::slowest_fps;
+pub use gpu::{main_gpu, set_main_gpu};
 pub use hotkeys::{
     BindingStates, Bindings, Hotkey, HotkeyAction, HotkeyState, Hotkeys, default_hotkeys,
     layout_key_names,
