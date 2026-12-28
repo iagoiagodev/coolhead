@@ -73,10 +73,13 @@ export async function open(first, limited) {
       waiting.set(++last, resolve);
       socket.send(JSON.stringify({ id: last, method, params }));
     });
+  // A janela aparece na lista antes de a página dela chegar, e o que se põe na página vazia se perde.
+  const ready = 'document.readyState === "complete" && !!window.__TAURI_INTERNALS__ && !!document.querySelector("button")';
+  if (!(await until(() => run(ready), 60))) throw Error("a tela do Coolhead não carregou");
   if (first) await click("Abrir o Coolhead");
 }
 export const run = async (expression) =>
-  (await page("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result?.value;
+  (await page("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }))?.result?.value;
 export async function click(text) {
   const found = await until(
     () =>
