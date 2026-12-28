@@ -143,6 +143,7 @@ async function main() {
   same("só os dois marcados mudaram", "0 1 0");
   const points = powershell("@(Get-ComputerRestorePoint | Where-Object Description -like 'Coolhead*').Count");
   check("ponto de restauração criado antes", points === "1", points);
+  await click("O que mudou");
   check("a tela mostra os dois ligados, com Desfazer", await shows("2 ajustes ligados", 60));
   await sleep(1000);
   await picture("4-aplicado");
