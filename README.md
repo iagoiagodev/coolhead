@@ -12,6 +12,8 @@
 
 - **Modo Simples:** diz se o processador e a placa de vídeo estão normais, perto do limite ou quentes.
 - **Modo Avançado:** uso, clock, temperatura, consumo, memória, discos e rede, com mínimo, máximo e gráfico.
+- **Testes:** processador, placa de vídeo, memória e disco, com histórico e comparação com o teste
+  anterior. Os pontos só valem dentro do Coolhead.
 - **Meu PC:** processador, placa-mãe, BIOS, memória, placa de vídeo e discos.
 - **Sem invenção:** sensor sem leitura aparece sem leitura e diz o motivo, nunca com zero ou estimativa.
 - **Overlay no jogo (experimental):** FPS, média, 1% e 0,1% low e temperaturas, em cinco estilos, com
@@ -36,7 +38,7 @@ As imagens usam dados de exemplo.
 
 Precisa de Windows 10 (1809) ou 11, de 64 bits.
 
-Em construção: gravação de sessões e benchmarks. O que falta está no
+Em construção: gravação de sessões. O que falta está no
 [plano](docs/PLANO.md).
 
 ## Segurança e privacidade
@@ -68,7 +70,10 @@ cargo run -p pcmon-cli -- info          # peças do PC
 cargo run -p pcmon-cli -- apps          # programas abertos e uso de cada um
 cargo run -p pcmon-cli -- hotkeys       # os atalhos padrão estão livres?
 
-# testes
+# testes de desempenho das peças (pesado, uns 3 minutos)
+cargo run --release -p pcmon-cli -- test target/desempenho
+
+# testes do código
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cd app; npm test

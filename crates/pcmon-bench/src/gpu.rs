@@ -1,0 +1,662 @@
+//! Placa de vídeo: uma cena 3D nossa, desenhada numa imagem fora da tela. Assim a medida não
+//! depende da janela, do monitor nem do V-Sync. O tempo vem do relógio da própria placa.
+
+use std::ffi::c_void;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result, anyhow, bail};
+use pcmon_core::slowest_fps;
+use windows::Win32::Foundation::{HMODULE, S_FALSE};
+use windows::Win32::Graphics::Direct3D::Fxc::{D3DCOMPILE_OPTIMIZATION_LEVEL3, D3DCompile};
+use windows::Win32::Graphics::Direct3D::{
+    D3D_DRIVER_TYPE_UNKNOWN, D3D_FEATURE_LEVEL_11_0, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST,
+    D3D_SRV_DIMENSION_TEXTURE2D, ID3DBlob,
+};
+use windows::Win32::Graphics::Direct3D11::*;
+use windows::Win32::Graphics::Dxgi::Common::*;
+use windows::Win32::Graphics::Dxgi::*;
+use windows::core::{Interface, PCSTR, s};
+
+use crate::Score;
+use crate::probe::{CHART_POINTS, Phase, Probe};
+
+const WIDTH: u32 = 1920;
+const HEIGHT: u32 = 1080;
+const SHADOW: u32 = 4096;
+/// Iguais aos de `scene.hlsl`: 48 x 48 esferas, mais o chão.
+const INSTANCES: u32 = 48 * 48 + 1;
+const VERTICES: u32 = 48 * 24 * 6;
+/// Quadros enviados antes de esperar o mais antigo, para a placa nunca ficar parada.
+const AHEAD: usize = 3;
+const LOW_MIN_FRAMES: usize = 100;
+/// Pontos por quadro a cada segundo. Só escolhe o tamanho do número na tela.
+const SCALE: f64 = 75.0;
+const FAR: f32 = 120.0;
+
+/// Devolve o resultado e o nome da placa testada.
+pub fn run(probe: &Probe, duration: Duration) -> Result<(Score, String)> {
+    probe.begin(Phase::Preparing);
+    let (adapter, name) = best_adapter()?;
+    let scene = Scene::new(&adapter)?;
+    scene.play(probe, duration / 10, |_| ())?;
+    probe.begin(Phase::Scene);
+    let mut frames = Vec::new();
+    let mut waiting = (0.0, 0);
+    let bucket = 1000.0 * duration.as_secs_f64() / f64::from(CHART_POINTS);
+    scene.play(probe, duration, |ms| {
+        frames.push(ms);
+        waiting = (waiting.0 + ms, waiting.1 + 1);
+        if waiting.0 >= bucket {
+            probe.add(waiting.0 / f64::from(waiting.1));
+            waiting = (0.0, 0);
+        }
+    })?;
+    if frames.is_empty() {
+        bail!("a placa de vídeo não terminou nenhum quadro");
+    }
+    let average_fps = 1000.0 * frames.len() as f64 / frames.iter().sum::<f64>();
+    let score = Score::Gpu {
+        points: average_fps * SCALE,
+        average_fps,
+        low_1pct_fps: slowest_fps(frames, 100, LOW_MIN_FRAMES),
+    };
+    Ok((score, name))
+}
+
+pub fn name() -> Option<String> {
+    best_adapter().ok().map(|(_, name)| name)
+}
+
+/// A placa mais forte do PC. O desenho por software do Windows não conta.
+fn best_adapter() -> Result<(IDXGIAdapter1, String)> {
+    // SAFETY: chamadas COM comuns, com ponteiros que a biblioteca controla.
+    unsafe {
+        let factory: IDXGIFactory6 = CreateDXGIFactory1()?;
+        for index in 0.. {
+            let Ok(adapter) = factory.EnumAdapterByGpuPreference::<IDXGIAdapter1>(
+                index,
+                DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE,
+            ) else {
+                break;
+            };
+            let about = adapter.GetDesc1()?;
+            if about.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 == 0 {
+                let end = about.Description.iter().position(|c| *c == 0);
+                let name = &about.Description[..end.unwrap_or(about.Description.len())];
+                return Ok((adapter, String::from_utf16_lossy(name)));
+            }
+        }
+    }
+    bail!("nenhuma placa de vídeo encontrada")
+}
+
+#[repr(C)]
+struct Frame {
+    camera: Matrix,
+    sun_view: Matrix,
+    eye: [f32; 4],
+    right: [f32; 4],
+    up: [f32; 4],
+    forward: [f32; 4],
+    sun: [f32; 4],
+}
+
+struct Clock {
+    trusted: ID3D11Query,
+    time: ID3D11Query,
+}
+
+struct Scene {
+    context: ID3D11DeviceContext,
+    constants: ID3D11Buffer,
+    shadow_vs: ID3D11VertexShader,
+    scene_vs: ID3D11VertexShader,
+    scene_ps: ID3D11PixelShader,
+    full_vs: ID3D11VertexShader,
+    finish_ps: ID3D11PixelShader,
+    shadow_depth: ID3D11DepthStencilView,
+    shadow_view: ID3D11ShaderResourceView,
+    depth: ID3D11DepthStencilView,
+    color: ID3D11RenderTargetView,
+    color_view: ID3D11ShaderResourceView,
+    picture: ID3D11RenderTargetView,
+    clocks: Vec<Clock>,
+    #[cfg(test)]
+    device: ID3D11Device,
+}
+
+impl Scene {
+    fn new(adapter: &IDXGIAdapter1) -> Result<Self> {
+        // SAFETY: as descrições e os ponteiros de saída vivem durante cada chamada.
+        unsafe {
+            let (mut device, mut context) = (None, None);
+            D3D11CreateDevice(
+                adapter,
+                D3D_DRIVER_TYPE_UNKNOWN,
+                HMODULE::default(),
+                D3D11_CREATE_DEVICE_SINGLETHREADED,
+                Some(&[D3D_FEATURE_LEVEL_11_0]),
+                D3D11_SDK_VERSION,
+                Some(&mut device),
+                None,
+                Some(&mut context),
+            )
+            .context("a placa de vídeo não aceita DirectX 11")?;
+            let device = device.context("DirectX sem placa")?;
+            let context = context.context("DirectX sem placa")?;
+
+            let vertex = |entry| -> Result<ID3D11VertexShader> {
+                let code = compile(entry, s!("vs_5_0"))?;
+                let mut shader = None;
+                device.CreateVertexShader(bytes(&code), None, Some(&mut shader))?;
+                shader.context("sombreador vazio")
+            };
+            let pixel = |entry| -> Result<ID3D11PixelShader> {
+                let code = compile(entry, s!("ps_5_0"))?;
+                let mut shader = None;
+                device.CreatePixelShader(bytes(&code), None, Some(&mut shader))?;
+                shader.context("sombreador vazio")
+            };
+            let target =
+                |format, bind: D3D11_BIND_FLAG| texture(&device, WIDTH, HEIGHT, format, bind);
+            let color_flags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+            let color = target(DXGI_FORMAT_R16G16B16A16_FLOAT, color_flags)?;
+            let picture = target(DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_BIND_RENDER_TARGET)?;
+            let depth = target(DXGI_FORMAT_D32_FLOAT, D3D11_BIND_DEPTH_STENCIL)?;
+            let shadow = texture(
+                &device,
+                SHADOW,
+                SHADOW,
+                DXGI_FORMAT_R32_TYPELESS,
+                D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE,
+            )?;
+            let (mut constants, mut shadow_depth, mut shadow_view) = (None, None, None);
+            let (mut depth_view, mut color_target, mut color_view, mut picture_target) =
+                (None, None, None, None);
+            device.CreateBuffer(
+                &D3D11_BUFFER_DESC {
+                    ByteWidth: size_of::<Frame>() as u32,
+                    Usage: D3D11_USAGE_DEFAULT,
+                    BindFlags: D3D11_BIND_CONSTANT_BUFFER.0 as u32,
+                    ..Default::default()
+                },
+                None,
+                Some(&mut constants),
+            )?;
+            device.CreateDepthStencilView(
+                &shadow,
+                Some(&D3D11_DEPTH_STENCIL_VIEW_DESC {
+                    Format: DXGI_FORMAT_D32_FLOAT,
+                    ViewDimension: D3D11_DSV_DIMENSION_TEXTURE2D,
+                    ..Default::default()
+                }),
+                Some(&mut shadow_depth),
+            )?;
+            device.CreateShaderResourceView(
+                &shadow,
+                Some(&D3D11_SHADER_RESOURCE_VIEW_DESC {
+                    Format: DXGI_FORMAT_R32_FLOAT,
+                    ViewDimension: D3D_SRV_DIMENSION_TEXTURE2D,
+                    Anonymous: D3D11_SHADER_RESOURCE_VIEW_DESC_0 {
+                        Texture2D: D3D11_TEX2D_SRV {
+                            MostDetailedMip: 0,
+                            MipLevels: 1,
+                        },
+                    },
+                }),
+                Some(&mut shadow_view),
+            )?;
+            device.CreateDepthStencilView(&depth, None, Some(&mut depth_view))?;
+            device.CreateRenderTargetView(&color, None, Some(&mut color_target))?;
+            device.CreateShaderResourceView(&color, None, Some(&mut color_view))?;
+            device.CreateRenderTargetView(&picture, None, Some(&mut picture_target))?;
+
+            let clamp = |filter, compare| D3D11_SAMPLER_DESC {
+                Filter: filter,
+                AddressU: D3D11_TEXTURE_ADDRESS_CLAMP,
+                AddressV: D3D11_TEXTURE_ADDRESS_CLAMP,
+                AddressW: D3D11_TEXTURE_ADDRESS_CLAMP,
+                ComparisonFunc: compare,
+                MaxLOD: f32::MAX,
+                ..Default::default()
+            };
+            let (mut compare, mut linear) = (None, None);
+            device.CreateSamplerState(
+                &clamp(
+                    D3D11_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT,
+                    D3D11_COMPARISON_LESS_EQUAL,
+                ),
+                Some(&mut compare),
+            )?;
+            device.CreateSamplerState(
+                &clamp(D3D11_FILTER_MIN_MAG_MIP_LINEAR, D3D11_COMPARISON_NEVER),
+                Some(&mut linear),
+            )?;
+            // Mostra os dois lados: as esferas são fechadas e o lado de trás também dá trabalho.
+            let mut both_sides = None;
+            device.CreateRasterizerState(
+                &D3D11_RASTERIZER_DESC {
+                    FillMode: D3D11_FILL_SOLID,
+                    CullMode: D3D11_CULL_NONE,
+                    DepthClipEnable: true.into(),
+                    ..Default::default()
+                },
+                Some(&mut both_sides),
+            )?;
+            context.RSSetState(both_sides.as_ref());
+            context.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            context.VSSetConstantBuffers(0, Some(std::slice::from_ref(&constants)));
+            context.PSSetConstantBuffers(0, Some(std::slice::from_ref(&constants)));
+            context.PSSetSamplers(0, Some(&[compare, linear]));
+
+            let query = |kind| -> Result<ID3D11Query> {
+                let about = D3D11_QUERY_DESC {
+                    Query: kind,
+                    MiscFlags: 0,
+                };
+                let mut query = None;
+                device.CreateQuery(&about, Some(&mut query))?;
+                query.context("relógio da placa indisponível")
+            };
+            let clocks = (0..AHEAD)
+                .map(|_| {
+                    Ok(Clock {
+                        trusted: query(D3D11_QUERY_TIMESTAMP_DISJOINT)?,
+                        time: query(D3D11_QUERY_TIMESTAMP)?,
+                    })
+                })
+                .collect::<Result<_>>()?;
+            let view = "imagem não criada";
+            Ok(Self {
+                constants: constants.context(view)?,
+                shadow_vs: vertex(s!("shadow_vs"))?,
+                scene_vs: vertex(s!("scene_vs"))?,
+                scene_ps: pixel(s!("scene_ps"))?,
+                full_vs: vertex(s!("full_vs"))?,
+                finish_ps: pixel(s!("finish_ps"))?,
+                shadow_depth: shadow_depth.context(view)?,
+                shadow_view: shadow_view.context(view)?,
+                depth: depth_view.context(view)?,
+                color: color_target.context(view)?,
+                color_view: color_view.context(view)?,
+                picture: picture_target.context(view)?,
+                clocks,
+                context,
+                #[cfg(test)]
+                device,
+            })
+        }
+    }
+
+    /// Desenha até o tempo acabar e entrega a duração de cada quadro, em ms.
+    fn play(&self, probe: &Probe, duration: Duration, mut frame: impl FnMut(f64)) -> Result<()> {
+        let start = Instant::now();
+        let mut last = None;
+        let mut sent = 0;
+        let mut read = 0;
+        loop {
+            let more = start.elapsed() < duration && !probe.stopped();
+            if more {
+                let clock = &self.clocks[sent % AHEAD];
+                // SAFETY: consultas e contexto são deste aparelho e desta thread.
+                unsafe {
+                    self.context.Begin(&clock.trusted);
+                    self.draw(start.elapsed().as_secs_f32());
+                    self.context.End(&clock.time);
+                    self.context.End(&clock.trusted);
+                    self.context.Flush();
+                }
+                sent += 1;
+                if sent < AHEAD {
+                    continue;
+                }
+            }
+            if read == sent {
+                break;
+            }
+            let now = self.finished_at(&self.clocks[read % AHEAD])?;
+            read += 1;
+            if let (Some(before), Some(now)) = (last, now) {
+                frame(now - before);
+            }
+            last = now;
+        }
+        probe.check()
+    }
+
+    /// Quando o quadro acabou, em ms no relógio da placa. `None` se o relógio mudou no meio.
+    fn finished_at(&self, clock: &Clock) -> Result<Option<f64>> {
+        let time: u64 = self.wait(&clock.time)?;
+        let trusted: D3D11_QUERY_DATA_TIMESTAMP_DISJOINT = self.wait(&clock.trusted)?;
+        let valid = !trusted.Disjoint.as_bool() && trusted.Frequency > 0;
+        Ok(valid.then_some(time as f64 * 1000.0 / trusted.Frequency as f64))
+    }
+
+    fn wait<T: Default>(&self, query: &ID3D11Query) -> Result<T> {
+        let mut value = T::default();
+        loop {
+            // SAFETY: `value` tem o tamanho que esse tipo de consulta escreve. A chamada direta é
+            // porque a versão pronta trata "ainda não acabou" (S_FALSE) como sucesso.
+            let state = unsafe {
+                (Interface::vtable(&self.context).GetData)(
+                    self.context.as_raw(),
+                    query.as_raw(),
+                    (&raw mut value).cast(),
+                    size_of::<T>() as u32,
+                    0,
+                )
+            };
+            if state != S_FALSE {
+                state
+                    .ok()
+                    .map_err(|error| anyhow!("a placa de vídeo parou de responder: {error}"))?;
+                return Ok(value);
+            }
+            std::thread::sleep(Duration::from_micros(200));
+        }
+    }
+
+    unsafe fn draw(&self, seconds: f32) {
+        let frame = view_at(seconds);
+        let context = &self.context;
+        // SAFETY: tudo aqui foi criado neste aparelho e vive tanto quanto a cena.
+        unsafe {
+            context.UpdateSubresource(
+                &self.constants,
+                0,
+                None,
+                (&raw const frame).cast::<c_void>(),
+                0,
+                0,
+            );
+            context.PSSetShaderResources(0, Some(&[None, None]));
+
+            context.OMSetRenderTargets(None, &self.shadow_depth);
+            context.ClearDepthStencilView(&self.shadow_depth, D3D11_CLEAR_DEPTH.0, 1.0, 0);
+            size(context, SHADOW, SHADOW);
+            context.VSSetShader(&self.shadow_vs, None);
+            context.PSSetShader(None::<&ID3D11PixelShader>, None);
+            context.DrawInstanced(VERTICES, INSTANCES, 0, 0);
+
+            context.OMSetRenderTargets(Some(&[Some(self.color.clone())]), &self.depth);
+            context.PSSetShaderResources(0, Some(&[Some(self.shadow_view.clone())]));
+            context.ClearRenderTargetView(&self.color, &[0.10, 0.13, 0.20, FAR]);
+            context.ClearDepthStencilView(&self.depth, D3D11_CLEAR_DEPTH.0, 1.0, 0);
+            size(context, WIDTH, HEIGHT);
+            context.VSSetShader(&self.scene_vs, None);
+            context.PSSetShader(&self.scene_ps, None);
+            context.DrawInstanced(VERTICES, INSTANCES, 0, 0);
+
+            context.OMSetRenderTargets(
+                Some(&[Some(self.picture.clone())]),
+                None::<&ID3D11DepthStencilView>,
+            );
+            context.PSSetShaderResources(1, Some(&[Some(self.color_view.clone())]));
+            context.VSSetShader(&self.full_vs, None);
+            context.PSSetShader(&self.finish_ps, None);
+            context.Draw(3, 0);
+        }
+    }
+}
+
+unsafe fn size(context: &ID3D11DeviceContext, width: u32, height: u32) {
+    let area = D3D11_VIEWPORT {
+        Width: width as f32,
+        Height: height as f32,
+        MaxDepth: 1.0,
+        ..Default::default()
+    };
+    // SAFETY: a área vive durante a chamada.
+    unsafe { context.RSSetViewports(Some(&[area])) };
+}
+
+fn texture(
+    device: &ID3D11Device,
+    width: u32,
+    height: u32,
+    format: DXGI_FORMAT,
+    bind: D3D11_BIND_FLAG,
+) -> Result<ID3D11Texture2D> {
+    let about = D3D11_TEXTURE2D_DESC {
+        Width: width,
+        Height: height,
+        MipLevels: 1,
+        ArraySize: 1,
+        Format: format,
+        SampleDesc: DXGI_SAMPLE_DESC {
+            Count: 1,
+            Quality: 0,
+        },
+        Usage: D3D11_USAGE_DEFAULT,
+        BindFlags: bind.0 as u32,
+        ..Default::default()
+    };
+    let mut texture = None;
+    // SAFETY: a descrição e a saída vivem durante a chamada.
+    unsafe { device.CreateTexture2D(&about, None, Some(&mut texture)) }?;
+    texture.context("imagem não criada")
+}
+
+fn compile(entry: PCSTR, model: PCSTR) -> Result<ID3DBlob> {
+    const SOURCE: &str = include_str!("scene.hlsl");
+    let (mut code, mut problem) = (None, None);
+    // SAFETY: o texto e as saídas vivem durante a chamada.
+    let result = unsafe {
+        D3DCompile(
+            SOURCE.as_ptr().cast(),
+            SOURCE.len(),
+            s!("scene.hlsl"),
+            None,
+            None,
+            entry,
+            model,
+            D3DCOMPILE_OPTIMIZATION_LEVEL3,
+            0,
+            &mut code,
+            Some(&mut problem),
+        )
+    };
+    if let Err(error) = result {
+        // SAFETY: a mensagem é do compilador e vive até o fim deste bloco.
+        let text = problem.map(|p| unsafe { String::from_utf8_lossy(bytes(&p)).into_owned() });
+        bail!("montar a cena: {}", text.unwrap_or(error.to_string()));
+    }
+    code.context("cena vazia")
+}
+
+unsafe fn bytes(blob: &ID3DBlob) -> &[u8] {
+    // SAFETY: o bloco pertence a `blob`, que vive tanto quanto a fatia.
+    unsafe {
+        std::slice::from_raw_parts(blob.GetBufferPointer().cast::<u8>(), blob.GetBufferSize())
+    }
+}
+
+/// Linhas vezes coluna, como `scene.hlsl` lê.
+type Matrix = [[f32; 4]; 4];
+type Vector = [f32; 3];
+
+/// O caminho da câmera depende só do tempo: todo PC vê as mesmas partes da cena.
+fn view_at(seconds: f32) -> Frame {
+    let turn = seconds * 0.12;
+    let eye = [
+        turn.cos() * 26.0,
+        5.0 + 2.5 * (seconds * 0.21).sin(),
+        turn.sin() * 26.0,
+    ];
+    let (right, up, forward) = axes(eye, [0.0, 1.0, 0.0]);
+    let half_height = 0.55f32;
+    let half_width = half_height * WIDTH as f32 / HEIGHT as f32;
+    let near = 0.1;
+    let depth = FAR * 2.0 / (FAR * 2.0 - near);
+    let perspective = [
+        [1.0 / half_width, 0.0, 0.0, 0.0],
+        [0.0, 1.0 / half_height, 0.0, 0.0],
+        [0.0, 0.0, depth, -near * depth],
+        [0.0, 0.0, 1.0, 0.0],
+    ];
+    let sun = normalize([0.55, 0.62, 0.35]);
+    let sun_eye = sun.map(|v| v * 100.0);
+    let (sun_right, sun_up, sun_forward) = axes(sun_eye, [0.0; 3]);
+    // Luz paralela: uma caixa de 170 m de lado e 200 m de fundo.
+    let flat = [
+        [1.0 / 85.0, 0.0, 0.0, 0.0],
+        [0.0, 1.0 / 85.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0 / 200.0, 0.0],
+        [0.0, 0.0, 0.0, 1.0],
+    ];
+    let four = |[x, y, z]: Vector, w| [x, y, z, w];
+    Frame {
+        camera: multiply(&perspective, &look(eye, right, up, forward)),
+        sun_view: multiply(&flat, &look(sun_eye, sun_right, sun_up, sun_forward)),
+        eye: four(eye, seconds),
+        right: four(right, half_width),
+        up: four(up, half_height),
+        forward: four(forward, 0.0),
+        sun: four(sun, 0.0),
+    }
+}
+
+fn axes(eye: Vector, target: Vector) -> (Vector, Vector, Vector) {
+    let forward = normalize([0, 1, 2].map(|i| target[i] - eye[i]));
+    let right = normalize(cross([0.0, 1.0, 0.0], forward));
+    (right, cross(forward, right), forward)
+}
+
+fn look(eye: Vector, right: Vector, up: Vector, forward: Vector) -> Matrix {
+    let row = |axis: Vector| [axis[0], axis[1], axis[2], -dot(axis, eye)];
+    [row(right), row(up), row(forward), [0.0, 0.0, 0.0, 1.0]]
+}
+
+fn multiply(a: &Matrix, b: &Matrix) -> Matrix {
+    let mut out = [[0.0; 4]; 4];
+    for (row, out) in a.iter().zip(&mut out) {
+        for (column, out) in out.iter_mut().enumerate() {
+            *out = row.iter().zip(b).map(|(v, line)| v * line[column]).sum();
+        }
+    }
+    out
+}
+
+fn dot(a: Vector, b: Vector) -> f32 {
+    a.iter().zip(b).map(|(a, b)| a * b).sum()
+}
+
+fn cross(a: Vector, b: Vector) -> Vector {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+fn normalize(v: Vector) -> Vector {
+    let length = dot(v, v).sqrt();
+    v.map(|v| v / length)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn camera_looks_at_the_middle() {
+        let frame = view_at(3.0);
+        let project = |point: [f32; 4]| -> Vec<f32> {
+            frame
+                .camera
+                .iter()
+                .map(|row| row.iter().zip(point).map(|(a, b)| a * b).sum())
+                .collect()
+        };
+        let middle = project([0.0, 1.0, 0.0, 1.0]);
+        assert!(middle[0].abs() < 1e-3 && middle[1].abs() < 1e-3);
+        assert!(middle[3] > 20.0 && middle[2] / middle[3] < 1.0);
+        assert!(project([0.0, 2.0, 0.0, 1.0])[1] > 0.0);
+    }
+
+    /// Alguns quadros de verdade. Com `COOLHEAD_CENA`, salva a imagem (BMP) nesse caminho.
+    #[test]
+    fn scene_draws_a_picture() {
+        let Ok((adapter, _)) = best_adapter() else {
+            return;
+        };
+        let scene = Scene::new(&adapter).unwrap();
+        let mut frames = Vec::new();
+        scene
+            .play(&Probe::default(), Duration::from_millis(300), |ms| {
+                frames.push(ms);
+            })
+            .unwrap();
+        assert!(!frames.is_empty() && frames.iter().all(|ms| *ms > 0.0));
+
+        let pixels = picture(&scene);
+        let (dark, bright) = pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .fold((255, 0), |(dark, bright), p| {
+                (p[1].min(dark), p[1].max(bright))
+            });
+        assert!(bright - dark > 60, "imagem sem conteúdo: {dark} a {bright}");
+        if let Ok(path) = std::env::var("COOLHEAD_CENA") {
+            let mut file = b"BM".to_vec();
+            for value in [54 + pixels.len() as u32, 0, 54, 40, WIDTH] {
+                file.extend(value.to_le_bytes());
+            }
+            // Altura negativa: a primeira linha é a de cima.
+            file.extend((-(HEIGHT as i32)).to_le_bytes());
+            file.extend([1, 0, 32, 0]);
+            file.extend([0; 24]);
+            file.extend(
+                pixels
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .flat_map(|p| [p[2], p[1], p[0], 255]),
+            );
+            std::fs::write(path, file).unwrap();
+        }
+    }
+
+    fn picture(scene: &Scene) -> Vec<u8> {
+        // SAFETY: a cópia tem as medidas da imagem, e só é lida enquanto está mapeada.
+        unsafe {
+            scene.draw(4.0);
+            let about = D3D11_TEXTURE2D_DESC {
+                Width: WIDTH,
+                Height: HEIGHT,
+                MipLevels: 1,
+                ArraySize: 1,
+                Format: DXGI_FORMAT_R8G8B8A8_UNORM,
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
+                Usage: D3D11_USAGE_STAGING,
+                CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
+                ..Default::default()
+            };
+            let mut copy = None;
+            scene
+                .device
+                .CreateTexture2D(&about, None, Some(&mut copy))
+                .unwrap();
+            let copy = copy.unwrap();
+            scene
+                .context
+                .CopyResource(&copy, &scene.picture.GetResource().unwrap());
+            let mut map = D3D11_MAPPED_SUBRESOURCE::default();
+            scene
+                .context
+                .Map(&copy, 0, D3D11_MAP_READ, 0, Some(&mut map))
+                .unwrap();
+            let mut pixels = Vec::new();
+            for row in 0..HEIGHT as usize {
+                let line = map.pData.cast::<u8>().add(row * map.RowPitch as usize);
+                pixels.extend_from_slice(std::slice::from_raw_parts(line, WIDTH as usize * 4));
+            }
+            scene.context.Unmap(&copy, 0);
+            pixels
+        }
+    }
+}

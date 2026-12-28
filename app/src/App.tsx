@@ -6,13 +6,15 @@ import { useSensors, useSettings, type Level } from "./hooks";
 import { SettingsPage, ThisPc } from "./Pages";
 import { Icon, Mark, Pills, type IconName } from "./parts";
 import { Simple } from "./Simple";
+import { TestsPage } from "./Tests";
 import { UpdateButton, useUpdate } from "./Update";
 import { usePanel } from "./usePanel";
 
-type Page = "inicio" | "pc" | "ajustes";
+type Page = "inicio" | "testes" | "pc" | "ajustes";
 /** Só telas que já funcionam. */
 const MENU: [Page & IconName, string][] = [
   ["inicio", "Início"],
+  ["testes", "Testes"],
   ["pc", "Meu PC"],
   ["ajustes", "Ajustes"],
 ];
@@ -92,6 +94,7 @@ export function App() {
       )}
       <main>
         {page === "inicio" && <View sensors={sensors} fahrenheit={settings.fahrenheit} />}
+        {page === "testes" && <TestsPage sensors={sensors} fahrenheit={settings.fahrenheit} />}
         {page === "pc" && <ThisPc />}
         {page === "ajustes" && (
           <SettingsPage

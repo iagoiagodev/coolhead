@@ -1,0 +1,108 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  axis,
+  changeSentence,
+  changeText,
+  chartPath,
+  chartTop,
+  details,
+  deviceName,
+  duration,
+  duringTest,
+  endText,
+  history,
+  liveValue,
+  progress,
+  remaining,
+  when,
+} from "./bench.ts";
+import { demoOutcomes } from "./demo.ts";
+
+const today = new Date(2026, 11, 27, 20, 0);
+const at = (month: number, day: number, year = 2026) => new Date(year, month - 1, day, 19, 32).getTime();
+const [cpu, gpu, memory, disk] = demoOutcomes(at(12, 27), 1);
+const [, oldGpu] = demoOutcomes(at(12, 12), 0.96);
+
+test("só compara a mesma peça e a mesma versão", () => {
+  const other = { ...oldGpu, version: 0 };
+  assert.deepEqual(history([gpu, cpu, oldGpu], "gpu"), [gpu, oldGpu]);
+  assert.deepEqual(history([gpu, other], "gpu"), [gpu]);
+  assert.deepEqual(history([], "gpu"), []);
+});
+
+test("diferença pequena não vira ganho", () => {
+  assert.equal(changeText(gpu, oldGpu), "4% a mais");
+  assert.equal(changeText(oldGpu, gpu), "4% a menos");
+  assert.equal(changeText(gpu, { ...gpu, average_fps: 94 } as typeof gpu), "Sem diferença");
+  assert.equal(changeText(gpu, undefined), "Primeiro teste");
+  const slower = { ...disk, read_mb_s: 2800 } as typeof disk;
+  assert.equal(changeText(slower, disk), "Sem diferença");
+  assert.equal(changeText({ ...disk, read_mb_s: 1575 } as typeof disk, disk), "50% a menos");
+  assert.equal(changeSentence(gpu, oldGpu, today), "4 FPS a mais que em 12 dez");
+  assert.equal(
+    changeSentence(gpu, { ...oldGpu, id: at(12, 27) }, today),
+    "4 FPS a mais que hoje, 19:32",
+  );
+});
+
+test("datas e tempos", () => {
+  assert.equal(when(at(12, 27), today), "hoje, 19:32");
+  assert.equal(when(at(3, 5), today), "5 mar");
+  assert.equal(when(at(3, 5, 2025), today), "5 mar 2025");
+  assert.deepEqual([1, 21, 60, 172].map(duration), ["5 s", "25 s", "1 min", "3 min"]);
+  assert.equal(remaining(61), "falta 1 min");
+  assert.equal(remaining(130), "faltam 2 min");
+  assert.equal(progress(97, 172), "1 de 3 min");
+  assert.equal(progress(9.8, 21), "9 de 21 s");
+});
+
+test("nome curto das peças", () => {
+  const pc = { ...cpu.pc, cpu: "13th Gen Intel(R) Core(TM) i5-13400F" };
+  assert.equal(deviceName("cpu", cpu.pc, null), "Ryzen 5 5600");
+  assert.equal(deviceName("cpu", pc, null), "Core i5-13400F");
+  assert.equal(deviceName("gpu", cpu.pc, null), "GeForce RTX 4060");
+  assert.equal(deviceName("memory", cpu.pc, null), "16 GB, 3200 MT/s");
+  assert.equal(deviceName("disk", cpu.pc, null), "");
+});
+
+test("sem sensor aparece o motivo, nunca zero", () => {
+  assert.deepEqual(duringTest(cpu, false), ["Até 78 °C", "4,45 GHz, 74 W"]);
+  assert.deepEqual(duringTest(gpu, true), ["Até 154 °F", "2.715 MHz, 112 W"]);
+  assert.deepEqual(duringTest({ ...cpu, temperature_c: null, power_w: null }, false), [
+    "—",
+    "4,45 GHz, sem temperatura",
+  ]);
+  assert.deepEqual(duringTest({ ...cpu, temperature_c: null, clock_mhz: null, power_w: null }, false), [
+    "—",
+    "Sem temperatura",
+  ]);
+  assert.deepEqual(details(memory, undefined, false), [
+    ["Tempo de resposta", "78 ns", ""],
+    ["Temp. máxima", "—", "Sem sensor"],
+  ]);
+  assert.deepEqual(details(disk, undefined, false)[1], ["Temp. máxima", "—", "Sem leitura"]);
+  assert.deepEqual(details(gpu, oldGpu, false)[1], ["1% mais lento", "71 FPS", "Antes 68 FPS"]);
+});
+
+test("a cena mostra FPS e guarda ms", () => {
+  assert.equal(liveValue({ phase: "scene", value: 10 }).text, "100");
+  assert.equal(liveValue({ phase: "scene", value: null }).text, "—");
+  assert.equal(liveValue({ phase: "speed", value: 38.44 }).text, "38,4");
+});
+
+test("escala e traço do gráfico", () => {
+  assert.equal(chartTop([10.9, 14.4]), 20);
+  assert.equal(chartTop([5530]), 6000);
+  assert.equal(chartTop([9.9]), 20);
+  assert.equal(chartTop([]), 1);
+  assert.equal(axis(10, "gpu"), "10 ms");
+  assert.equal(axis(3000, "cpu"), "3.000");
+  assert.equal(chartPath([0, 10], 3, 10, 100, 50), "M0.0 50.0L50.0 0.0");
+});
+
+test("diz por que o teste não acabou", () => {
+  assert.equal(endText({ kind: "finished" }), null);
+  assert.match(endText({ kind: "too_hot", part: "gpu" })!, /placa de vídeo chegou no limite/);
+  assert.match(endText({ kind: "failed", part: "disk", reason: "falta espaço" })!, /disco.*falta espaço/);
+});

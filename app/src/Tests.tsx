@@ -1,0 +1,464 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  axis,
+  capital,
+  change,
+  changeSentence,
+  changeText,
+  chartPath,
+  chartTop,
+  details,
+  deviceName,
+  duration,
+  duringTest,
+  EMPTY_LABELS,
+  endText,
+  headline,
+  HEADLINES,
+  history,
+  liveValue,
+  measures,
+  PART_NAMES,
+  PARTS,
+  progress,
+  remaining,
+  sensorText,
+  TESTING,
+  when,
+  type Detail,
+  type Outcome,
+  type Run,
+  type Sensor,
+  type TestPart,
+} from "./bench";
+import { useSize, type Sensors } from "./hooks";
+import { Icon, type IconName } from "./parts";
+import { DEMO, useBench, type Bench, type BenchInfo } from "./useBench";
+
+const ICONS: Record<TestPart, IconName> = { cpu: "cpu", gpu: "gpu", memory: "ram", disk: "disco" };
+/** O teste entrega uns 100 pontos de gráfico. */
+const LIVE_SLOTS = 100;
+
+export function TestsPage({ sensors, fahrenheit }: { sensors: Sensors; fahrenheit: boolean }) {
+  const bench = useBench();
+  const [open, setOpen] = useState<TestPart | null>(
+    () => (DEMO && (new URLSearchParams(location.search).get("peca") as TestPart | null)) || null,
+  );
+  const [asking, setAsking] = useState<readonly TestPart[] | null>(null);
+  const { info } = bench;
+  if (!info) {
+    return (
+      <div className="page tests">
+        <header>
+          <h1>Testes de desempenho</h1>
+        </header>
+        {bench.problem && <Problem text={bench.problem} />}
+      </div>
+    );
+  }
+  const seen = open ? history(info.results, open) : [];
+  const shared = { bench, info, fahrenheit, ask: setAsking };
+  return (
+    <div className="page tests">
+      {info.view.run ? (
+        <Running {...shared} run={info.view.run} />
+      ) : open && seen.length ? (
+        <Result {...shared} part={open} results={seen} back={() => setOpen(null)} />
+      ) : (
+        <List {...shared} open={setOpen} />
+      )}
+      {asking && (
+        <Warning
+          blind={asking.includes("cpu") && sensors.data?.cpu.temperature_c == null}
+          close={() => setAsking(null)}
+          start={() => {
+            setAsking(null);
+            setOpen(asking.length === 1 ? asking[0] : null);
+            void bench.start(asking);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+interface Shared {
+  bench: Bench;
+  info: BenchInfo;
+  fahrenheit: boolean;
+  ask: (parts: readonly TestPart[]) => void;
+}
+
+const Problem = ({ text }: { text: string }) => (
+  <p className="notice atencao" role="alert">
+    <Icon name="atencao" />
+    {text}
+  </p>
+);
+
+function Notices({ bench, info }: Pick<Shared, "bench" | "info">) {
+  const text = bench.problem ?? endText(info.view.end);
+  return text && <Problem text={text} />;
+}
+
+function List({ bench, info, fahrenheit, ask, open }: Shared & { open: (part: TestPart) => void }) {
+  const today = new Date();
+  const total = info.seconds.reduce((sum, [, seconds]) => sum + seconds, 0);
+  const newest = info.results[0];
+  const before = newest && history(info.results, newest.part)[1];
+  return (
+    <>
+      <header>
+        <div>
+          <h1>Testes de desempenho</h1>
+          <p>
+            {newest
+              ? `Último teste: ${when(newest.id, today)}.${before ? ` Comparado com ${when(before.id, today)}.` : ""}`
+              : "Nenhum teste feito ainda."}
+          </p>
+        </div>
+        <button type="button" className="button main large" onClick={() => ask(PARTS)}>
+          Testar tudo, {duration(total)}
+        </button>
+      </header>
+      <Notices bench={bench} info={info} />
+      <ul className="card results">
+        {PARTS.map((part) => {
+          const [now, old] = history(info.results, part);
+          const name = deviceName(
+            part,
+            now?.pc ?? bench.pc?.pc,
+            now ? now.device : part === "disk" ? bench.pc?.disk : null,
+          );
+          const [top, bottom] = now ? duringTest(now, fahrenheit) : ["—", "Ainda não testado"];
+          return (
+            <li key={part}>
+              <Icon name={ICONS[part]} size={24} />
+              <div className="who">
+                <h2>{PART_NAMES[part]}</h2>
+                <small title={name}>{name}</small>
+              </div>
+              {(now ? measures(now) : EMPTY_LABELS[part]).map((item) =>
+                typeof item === "string" ? (
+                  <Measured key={item} label={item} text="—" />
+                ) : (
+                  <Measured key={item.label} {...item} />
+                ),
+              )}
+              <div className="during">
+                <b>{top}</b>
+                <small>{bottom}</small>
+              </div>
+              <span
+                className={now && change(now, old).kind.match(/more|less/) ? "change" : "change quiet"}
+              >
+                {now && changeText(now, old)}
+              </span>
+              <button
+                type="button"
+                className="button round"
+                aria-label={`Histórico: ${PART_NAMES[part]}`}
+                title="Histórico"
+                disabled={!now}
+                onClick={() => open(part)}
+              >
+                <Icon name="historico" />
+              </button>
+              <button
+                type="button"
+                className="button"
+                aria-label={`Testar: ${PART_NAMES[part]}`}
+                onClick={() => ask([part])}
+              >
+                Testar
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </>
+  );
+}
+
+const Measured = (props: { label: string; text: string; unit?: string }) => (
+  <div className="measured">
+    <p>
+      <b>{props.text}</b> {props.unit}
+    </p>
+    <small>{props.label}</small>
+  </div>
+);
+
+function Warning(props: { blind: boolean; close: () => void; start: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => dialog.current?.showModal(), []);
+  return (
+    <dialog ref={dialog} className="heavy" aria-labelledby="aviso" onClose={props.close}>
+      <div>
+        <h2 id="aviso">O teste usa o PC no máximo</h2>
+        <p>As ventoinhas aceleram e os outros programas ficam lentos até o teste terminar.</p>
+      </div>
+      <ul>
+        {["Salve o que estiver aberto", "Feche jogos e programas pesados", "No notebook, ligue na tomada"].map(
+          (text) => (
+            <li key={text}>
+              <Icon name="ok" />
+              {text}
+            </li>
+          ),
+        )}
+      </ul>
+      {props.blind && (
+        <p className="blind">
+          <Icon name="atencao" />
+          Sem a temperatura do processador, o Coolhead não para o teste se ele esquentar. A proteção é
+          a do próprio processador.
+        </p>
+      )}
+      <small>Dá para parar quando quiser. O resultado só é salvo se o teste terminar.</small>
+      <footer>
+        <button type="button" className="button large" onClick={props.close}>
+          Agora não
+        </button>
+        <button type="button" className="button main large" onClick={props.start}>
+          Começar
+        </button>
+      </footer>
+    </dialog>
+  );
+}
+
+function Running({ bench, info, run, fahrenheit }: Shared & { run: Run }) {
+  const { part, seconds } = run.queue[run.current];
+  const old = history(info.results, part)[0];
+  const live = liveValue(run);
+  const before = run.queue.slice(0, run.current).reduce((sum, item) => sum + item.seconds, 0);
+  const name = deviceName(part, bench.pc?.pc, part === "disk" ? bench.pc?.disk : null);
+  const left = remaining(run.total_s - run.elapsed_s);
+  const sensor = (
+    label: string,
+    kind: Parameters<typeof sensorText>[0],
+    { now, range }: Sensor,
+  ): Detail => {
+    const show = (value: number | null | undefined) => sensorText(kind, value, part, fahrenheit);
+    if (now == null) return [label, "—", part === "memory" ? "Sem sensor" : "Sem leitura"];
+    if (kind === "temperature") return [label, show(now), `Máxima ${show(range?.max)}`];
+    return [label, show(now), range ? `Média ${show(range.average)}` : ""];
+  };
+  const rows = [sensor("Temperatura", "temperature", run.temperature_c)];
+  if (part === "cpu" || part === "gpu") {
+    rows.push(sensor("Clock", "clock", run.clock_mhz), sensor("Consumo", "power", run.power_w));
+  }
+  if (part === "gpu") rows.push(sensor("Ventoinha", "fan", run.fan_pct));
+  return (
+    <>
+      <header>
+        <div>
+          <h1>{TESTING[part]}</h1>
+          <p>
+            {name && `${name}. `}
+            {run.queue.length > 1
+              ? `Teste ${run.current + 1} de ${run.queue.length}, ${left}.`
+              : `${capital(left)}.`}
+          </p>
+        </div>
+        <button type="button" className="button large" onClick={() => void bench.stop()}>
+          Parar teste
+        </button>
+      </header>
+      <div className="panels">
+        <Panel
+          part={part}
+          text={live.text}
+          unit={live.unit}
+          title="Agora"
+          about={live.about}
+          now={{ name: "Agora", values: run.chart, slots: LIVE_SLOTS }}
+          old={old}
+          rows={rows}
+        />
+        <section className="card progress">
+          <h2>{progress(run.elapsed_s, run.total_s)}</h2>
+          <progress value={run.elapsed_s} max={run.total_s} aria-label="Andamento do teste" />
+          <ul>
+            {run.queue.map((item, index) => {
+              const done = item.score && headline(item.score);
+              const active = index === run.current && !done;
+              return (
+                <li key={item.part} className={done || active ? "" : "waiting"}>
+                  <Icon name={done ? "ok" : ICONS[item.part]} size={24} />
+                  <div>
+                    <b>{PART_NAMES[item.part]}</b>
+                    <small>{done ? `${done.text} ${done.unit}` : active ? "Testando" : "Na fila"}</small>
+                  </div>
+                  <small>
+                    {done
+                      ? "Terminou"
+                      : active
+                        ? capital(remaining(before + seconds - run.elapsed_s))
+                        : duration(item.seconds)}
+                  </small>
+                </li>
+              );
+            })}
+          </ul>
+          <small>
+            Para sozinho se uma peça chegar no limite de temperatura dela. Se parar antes do fim, nada é
+            salvo.
+          </small>
+        </section>
+      </div>
+    </>
+  );
+}
+
+function Result(props: Shared & { part: TestPart; results: Outcome[]; back: () => void }) {
+  const { bench, info, fahrenheit, part, results } = props;
+  const today = new Date();
+  const [now, old] = results;
+  const main = headline(now);
+  const name = deviceName(part, now.pc, now.device);
+  const most = Math.max(...results.map((result) => headline(result).number));
+  return (
+    <>
+      <header>
+        <button type="button" className="button round" aria-label="Voltar" title="Voltar" onClick={props.back}>
+          <Icon name="voltar" />
+        </button>
+        <div>
+          <h1>{PART_NAMES[part]}</h1>
+          <p>
+            {name && `${name}. `}Teste de {when(now.id, today)}
+            {old && `, comparado com ${when(old.id, today)}`}.
+          </p>
+        </div>
+        <button type="button" className="button main large" onClick={() => props.ask([part])}>
+          Testar de novo
+        </button>
+      </header>
+      <Notices bench={bench} info={info} />
+      <div className="panels">
+        <Panel
+          part={part}
+          text={main.text}
+          unit={main.unit}
+          title={changeSentence(now, old, today)}
+          about={HEADLINES[part].about}
+          now={{ name: capital(when(now.id, today)), values: now.chart, slots: now.chart.length }}
+          old={old}
+          rows={details(now, old, fahrenheit)}
+        />
+        <section className="card history">
+          <header>
+            <h2>Histórico</h2>
+            <small>{HEADLINES[part].history}</small>
+          </header>
+          <ol>
+            {results.map((result) => {
+              const { number, text } = headline(result);
+              return (
+                <li key={result.id}>
+                  <p>
+                    <b>{capital(when(result.id, today))}</b>
+                    <b>{text}</b>
+                  </p>
+                  <div className="bar" style={{ width: `${(number / most) * 100}%` }} />
+                  <Note result={result} save={(note) => void bench.setNote(result, note)} />
+                </li>
+              );
+            })}
+          </ol>
+        </section>
+      </div>
+    </>
+  );
+}
+
+function Note({ result, save }: { result: Outcome; save: (note: string) => void }) {
+  return (
+    <input
+      key={result.note}
+      className="note"
+      defaultValue={result.note}
+      maxLength={80}
+      placeholder="Anotar"
+      aria-label={`Anotação do teste de ${when(result.id, new Date())}`}
+      onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
+      onBlur={({ target }) => target.value.trim() !== result.note && save(target.value)}
+    />
+  );
+}
+
+/** O número grande, o gráfico e as leituras. Igual durante e depois do teste. */
+function Panel(props: {
+  part: TestPart;
+  text: string;
+  unit: string;
+  title: string;
+  about: string;
+  now: { name: string; values: number[]; slots: number };
+  old: Outcome | undefined;
+  rows: Detail[];
+}) {
+  const { part, now, old, rows } = props;
+  const [ref, { width, height }] = useSize<SVGSVGElement>();
+  const past = old?.chart ?? [];
+  const top = chartTop([...now.values, ...past]);
+  // Um respiro para o traço não ser cortado nas pontas.
+  const plot = { width, height: Math.max(0, height - 14) };
+  const line = (values: number[], slots: number) =>
+    chartPath(values, slots, top, plot.width, plot.height);
+  return (
+    <section className="card panel-test">
+      <div className="headline">
+        <p>
+          <b>{props.text}</b> {props.unit}
+        </p>
+        <div>
+          <h2>{props.title}</h2>
+          <small>{props.about}</small>
+        </div>
+      </div>
+      <figure>
+        <figcaption>
+          <b>{HEADLINES[part].chart}</b>
+          <small>
+            <i /> {now.name}
+          </small>
+          {old && (
+            <small className="old">
+              <i /> {when(old.id, new Date())}
+            </small>
+          )}
+        </figcaption>
+        <div className="plot">
+          <div className="scale" aria-hidden="true">
+            {[top, top / 2, 0].map((value) => (
+              <span key={value}>{axis(value, part)}</span>
+            ))}
+          </div>
+          <svg ref={ref} aria-hidden="true">
+            <g transform="translate(0 7)">
+              {[0, 0.5, 1].map((at) => (
+                <path key={at} className="grid" d={`M0 ${at * plot.height}h${plot.width}`} />
+              ))}
+              <path className="old" d={line(past, past.length)} />
+              <path className="now" d={line(now.values, now.slots)} />
+            </g>
+          </svg>
+        </div>
+      </figure>
+      <dl>
+        {rows.map(([label, value, note]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>
+              {value}
+              <small>{note}</small>
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}

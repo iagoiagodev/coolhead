@@ -874,16 +874,19 @@ label:has(:checked) > .sample::after {
 }
 
 /* Ajustes */
-.settings {
-  /* Botões e trilhos dentro dos cartões. */
+/* Botões e trilhos dentro dos cartões. */
+.settings,
+.tests {
   --botao: var(--selecao);
   --fenda: var(--fundo);
-  flex-direction: row;
-  gap: 32px;
 }
-[data-modo="claro"] .settings {
+[data-modo="claro"] :is(.settings, .tests) {
   --botao: var(--trilho);
   --fenda: var(--trilho);
+}
+.settings {
+  flex-direction: row;
+  gap: 32px;
 }
 .sections {
   position: sticky;
@@ -1949,4 +1952,467 @@ kbd {
 /* Na janela por cima de outro app, o contorno das letras precisa caber dentro dela. */
 .floating .overlay.text {
   padding: 3px;
+}
+
+/* Testes */
+.tests {
+  font-variant-numeric: tabular-nums;
+}
+.tests small {
+  font-size: 15px;
+  line-height: 20px;
+}
+.tests b {
+  font-weight: 600;
+}
+.tests ul,
+.tests ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tests h2 {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 24px;
+}
+.tests > header {
+  gap: 18px;
+}
+.tests > header > div {
+  flex: 1;
+  min-width: 0;
+}
+.tests > header p {
+  margin-top: 2px;
+  color: var(--apoio);
+}
+.button.large {
+  height: 54px;
+  padding: 0 28px;
+  font-size: 17px;
+}
+.button.round {
+  width: 44px;
+  padding: 0;
+}
+.tests > header .round {
+  width: 46px;
+  height: 46px;
+}
+.card {
+  border-radius: 32px;
+  background: var(--cartao);
+}
+.page > .results {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  padding: 8px 32px;
+}
+.results li {
+  display: flex;
+  flex: 1 0 96px;
+  align-items: center;
+}
+.results li + li {
+  border-top: 1px solid var(--linha);
+}
+.results li > .icon {
+  color: var(--apoio);
+}
+.who {
+  flex: none;
+  width: 166px;
+  margin-left: 14px;
+  padding-right: 12px;
+}
+.who small {
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.measured {
+  flex: 0 1 196px;
+  min-width: 150px;
+  white-space: nowrap;
+}
+.measured p {
+  color: var(--apoio);
+  line-height: 46px;
+}
+.measured b {
+  margin-right: 2px;
+  color: var(--texto);
+  font-size: 40px;
+  font-weight: 300;
+  letter-spacing: -0.04em;
+}
+.during {
+  flex: none;
+  width: 206px;
+  white-space: nowrap;
+}
+.during small {
+  margin-top: 4px;
+}
+@media (max-width: 1079px) {
+  .during {
+    display: none;
+  }
+}
+.change {
+  flex: 1;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.change.quiet {
+  color: var(--apoio);
+}
+.results .round {
+  margin-right: 8px;
+}
+
+.heavy {
+  width: 520px;
+  max-width: calc(100vw - 48px);
+  padding: 36px;
+  border: 0;
+  border-radius: 32px;
+  background: var(--cartao);
+  box-shadow: 0 32px 80px rgb(0 0 0 / 0.35);
+  color: var(--texto);
+}
+.heavy[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+.heavy::backdrop {
+  background: rgb(8 10 12 / 0.62);
+}
+.heavy h2 {
+  margin-bottom: 10px;
+  font-size: 30px;
+  letter-spacing: -0.03em;
+  line-height: 38px;
+}
+.heavy h2 + p {
+  color: var(--apoio);
+  font-size: 17px;
+  line-height: 26px;
+}
+.heavy ul {
+  padding: 0 20px;
+  border-radius: 20px;
+  background: var(--fenda);
+}
+.heavy li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 52px;
+  font-weight: 500;
+}
+.heavy li + li {
+  border-top: 1px solid var(--linha);
+}
+.heavy li .icon {
+  color: var(--destaque);
+}
+.heavy .blind {
+  display: flex;
+  gap: 12px;
+  font-size: 15px;
+}
+.heavy .blind .icon {
+  margin-left: 20px;
+  color: var(--atencao);
+}
+.heavy footer {
+  display: flex;
+  gap: 12px;
+}
+.heavy footer .button {
+  flex: 1;
+}
+
+.page > .panels {
+  display: grid;
+  flex: 1 0 auto;
+  grid-template-columns: 792fr 388fr;
+  gap: 20px;
+}
+.panel-test {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 18px;
+  min-width: 0;
+  padding: 32px;
+}
+.headline {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+}
+.headline > p {
+  flex: none;
+  color: var(--apoio);
+  font-size: 24px;
+  line-height: 92px;
+  white-space: nowrap;
+}
+.headline > p b {
+  margin-right: 4px;
+  color: var(--texto);
+  font-size: 96px;
+  font-weight: 300;
+  letter-spacing: -0.05em;
+}
+.headline > div {
+  text-wrap: balance;
+  text-align: right;
+}
+.panel-test figure {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 150px;
+  max-height: 340px;
+}
+.panel-test figcaption {
+  display: flex;
+  gap: 20px;
+}
+.panel-test figcaption b {
+  flex: 1;
+}
+.panel-test figcaption small {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.panel-test figcaption i {
+  width: 18px;
+  border-top: 3px solid var(--destaque);
+  border-radius: 2px;
+}
+.panel-test figcaption .old i {
+  border-top: 2px dashed var(--apoio);
+  border-radius: 0;
+}
+.plot {
+  position: relative;
+  display: flex;
+  flex: 1;
+  gap: 12px;
+  min-height: 0;
+}
+.scale {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  justify-content: space-between;
+  min-width: 40px;
+  color: var(--apoio);
+  font-size: 14px;
+  line-height: 14px;
+  white-space: nowrap;
+}
+.plot svg {
+  flex: 1;
+  width: 0;
+  height: 100%;
+}
+.plot path {
+  fill: none;
+  stroke-linejoin: round;
+}
+.plot .grid {
+  stroke: var(--linha);
+}
+.plot .old {
+  stroke: var(--apoio);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+}
+.plot .now {
+  stroke: var(--destaque);
+  stroke-width: 2.5;
+}
+.panel-test dl {
+  display: flex;
+  padding-top: 18px;
+  border-top: 1px solid var(--linha);
+}
+.panel-test dl > div {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+}
+.panel-test dt {
+  color: var(--apoio);
+  font-size: 15px;
+  line-height: 20px;
+}
+.panel-test dd {
+  margin-top: 2px;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 28px;
+}
+.panel-test dd small {
+  min-height: 20px;
+  margin-top: 2px;
+  letter-spacing: 0;
+}
+
+.progress {
+  display: flex;
+  flex-direction: column;
+  padding: 32px;
+}
+.progress progress {
+  width: 100%;
+  height: 10px;
+  margin: 12px 0 16px;
+  border: 0;
+  border-radius: 5px;
+  appearance: none;
+  background: var(--fenda);
+  overflow: hidden;
+}
+.progress ::-webkit-progress-bar {
+  background: none;
+}
+.progress ::-webkit-progress-value {
+  border-radius: 5px;
+  background: var(--destaque);
+}
+.progress ul {
+  flex: 1;
+  margin-bottom: 16px;
+}
+.progress li {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 76px;
+}
+.progress li + li {
+  border-top: 1px solid var(--linha);
+}
+.progress li div {
+  flex: 1;
+}
+.progress li div small {
+  margin-top: 2px;
+}
+.progress li .icon {
+  color: var(--destaque);
+}
+.progress .waiting,
+.progress .waiting .icon {
+  color: var(--apoio);
+}
+
+.history {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 28px 32px 20px;
+}
+.history header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  height: 36px;
+}
+/* A lista rola sozinha e não estica a tela. */
+.history ol {
+  flex: 1 1 0;
+  min-height: 0;
+  margin-right: -20px;
+  padding-right: 20px;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--linha) transparent;
+}
+.history li {
+  padding: 14px 0 8px;
+}
+.history li + li {
+  border-top: 1px solid var(--linha);
+}
+.history li p {
+  display: flex;
+  justify-content: space-between;
+}
+.history .bar {
+  height: 6px;
+  margin: 8px 0 4px;
+  border-radius: 3px;
+  background: var(--linha);
+}
+.history li:nth-child(1) .bar {
+  background: var(--destaque);
+}
+.history li:nth-child(2) .bar {
+  background: var(--apoio);
+}
+.note {
+  width: calc(100% + 16px);
+  height: 28px;
+  margin-left: -8px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--apoio);
+  font: 400 15px/20px var(--fonte);
+}
+.note:hover,
+.note:focus {
+  background: var(--fenda);
+  color: var(--texto);
+}
+.note::placeholder {
+  color: var(--apoio);
+  opacity: 0;
+}
+.history li:hover .note::placeholder,
+.note:focus::placeholder {
+  opacity: 1;
+}
+@media (max-width: 1079px) {
+  .panel-test,
+  .progress {
+    padding: 24px;
+  }
+  .headline > p b {
+    font-size: 72px;
+  }
+  .headline > p {
+    line-height: 72px;
+  }
+  .history {
+    padding: 20px 24px;
+  }
+}
+@media (max-height: 759px) {
+  .progress li {
+    height: 60px;
+  }
+  .panel-test {
+    gap: 14px;
+  }
+  .panel-test figure {
+    min-height: 130px;
+  }
 }

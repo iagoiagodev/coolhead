@@ -339,7 +339,7 @@ impl Tracker {
 }
 
 /// FPS médio dos quadros mais lentos: um a cada `one_in`.
-pub(crate) fn slowest_fps(mut frames: Vec<f64>, one_in: usize, minimum: usize) -> Option<f64> {
+pub fn slowest_fps(mut frames: Vec<f64>, one_in: usize, minimum: usize) -> Option<f64> {
     if frames.len() < minimum {
         return None;
     }

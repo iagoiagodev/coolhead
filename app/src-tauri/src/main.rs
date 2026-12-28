@@ -3,6 +3,7 @@
 mod floating;
 mod panel;
 mod permission;
+mod tests;
 mod updates;
 
 use std::path::Path;
@@ -11,6 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use panel::Panel;
+use pcmon_bench::Bench;
 use pcmon_core::{Sampler, SystemInfo, read_system_info};
 use tauri::path::BaseDirectory;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
@@ -34,10 +36,18 @@ async fn turn_on_cpu_reading() -> Result<bool, String> {
 }
 
 /// Lê os sensores uma vez por segundo e avisa a interface, até o app fechar.
-fn sample_until_closed(app: &AppHandle, presentmon: &Path, panel: &Panel, closing: &AtomicBool) {
+fn sample_until_closed(
+    app: &AppHandle,
+    presentmon: &Path,
+    panel: &Panel,
+    bench: &Bench,
+    closing: &AtomicBool,
+) {
     while !closing.load(Ordering::Relaxed) {
         // Se a leitura falhar, avisa e tenta abrir os sensores de novo.
-        if let Err(error) = sample_until_error(app, presentmon, panel, closing) {
+        if let Err(error) = sample_until_error(app, presentmon, panel, bench, closing) {
+            // Sem sensores, ninguém vigia a temperatura do teste.
+            bench.stop();
             panel.set_readings(None);
             let _ = app.emit("sensor-error", error.to_string());
         }
@@ -49,6 +59,7 @@ fn sample_until_error(
     app: &AppHandle,
     presentmon: &Path,
     panel: &Panel,
+    bench: &Bench,
     closing: &AtomicBool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut sampler = Sampler::new(Some(presentmon))?;
@@ -59,6 +70,10 @@ fn sample_until_error(
         }
         let snapshot = sampler.sample()?;
         panel.set_readings(Some(&snapshot));
+        bench.add_snapshot(&snapshot);
+        if bench.is_running() {
+            tests::send(app);
+        }
         panel.add_frames(snapshot.fps_state, |pid, after| {
             sampler.frames_after(pid, after)
         });
@@ -94,6 +109,11 @@ fn main() {
             panel::capture_hotkeys,
             panel::set_hotkey,
             panel::reset_hotkeys,
+            tests::bench_info,
+            tests::bench_pc,
+            tests::start_tests,
+            tests::stop_tests,
+            tests::set_test_note,
             updates::download_update,
             updates::install_update
         ])
@@ -116,8 +136,10 @@ fn main() {
                 Arc::clone(&stop),
             );
             app.manage(Arc::clone(&panel));
+            let bench = tests::open(app.handle())?;
+            app.manage(Arc::clone(&bench));
             let sampling = std::thread::spawn(move || {
-                sample_until_closed(&handle, &presentmon, &panel, &stop);
+                sample_until_closed(&handle, &presentmon, &panel, &bench, &stop);
             });
             running.lock().unwrap().extend([overlay, sampling]);
             Ok(())
@@ -129,6 +151,7 @@ fn main() {
             if let RunEvent::Exit = event {
                 closing.store(true, Ordering::Relaxed);
                 app.state::<Arc<Panel>>().wake();
+                app.state::<Arc<Bench>>().close();
                 for thread in threads.lock().unwrap().drain(..) {
                     let _ = thread.join();
                 }

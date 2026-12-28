@@ -9,7 +9,9 @@ import type {
   PanelView,
   Situation,
 } from "./panel";
+import type { Outcome, PcSetup, Range, Run, Score } from "./bench";
 import type { Snapshot } from "./types";
+import type { BenchInfo, BenchPc } from "./useBench";
 
 const GB = 1024 ** 3;
 
@@ -173,3 +175,108 @@ export const demoGames: PanelGame[] = [
   { path: "C:\\exemplo\\3.exe", name: "Exemplo protegido", on: false, protected: true, game: true },
   { path: "C:\\exemplo\\4.exe", name: "Programa de exemplo", on: false, protected: false, game: false },
 ];
+
+const demoPc: PcSetup = {
+  cpu: "AMD Ryzen 5 5600 6-Core Processor",
+  gpu: "NVIDIA GeForce RTX 4060",
+  memory_bytes: 16 * GB,
+  memory_speed: 3200,
+};
+const demoChart = (base: number, phase: number) =>
+  Array.from({ length: 100 }, (_, i) => {
+    const wave = Math.sin(i * 0.9 + phase) * 0.05 + Math.sin(i * 0.31 + phase * 2) * 0.07;
+    return base * (1 + wave + ((i + Math.round(phase * 7)) % 23 === 9 ? 0.3 : 0));
+  });
+
+/** Um resultado por peça, `gain` vezes o de referência. */
+export function demoOutcomes(id: number, gain: number, note = ""): Outcome[] {
+  const range = (average: number, max: number): Range => ({ average, max });
+  const make = (score: Score, chart: number, rest: Partial<Omit<Outcome, "part">>): Outcome => ({
+    id,
+    version: 1,
+    device: null,
+    chart: demoChart(chart, gain * 9),
+    temperature_c: null,
+    clock_mhz: null,
+    power_w: null,
+    pc: demoPc,
+    note,
+    ...score,
+    ...rest,
+  });
+  return [
+    make({ part: "cpu", all_points: 4820 * gain, one_points: 812 * gain }, 4820 * gain, {
+      temperature_c: range(74, 78),
+      clock_mhz: range(4450, 4600),
+      power_w: range(74, 76),
+    }),
+    make(
+      { part: "gpu", points: 7310 * gain, average_fps: 96 * gain, low_1pct_fps: 71 * gain },
+      10.4 / gain,
+      {
+        device: demoPc.gpu,
+        temperature_c: range(64, 68),
+        clock_mhz: range(2715, 2790),
+        power_w: range(112, 115),
+      },
+    ),
+    make({ part: "memory", read_gb_s: 38.4, latency_ns: 78 }, 38.4, {}),
+    make({ part: "disk", read_mb_s: 3150 * gain, write_mb_s: 2480 }, 3150 * gain, {
+      device: "Disco de exemplo",
+    }),
+  ];
+}
+
+/** `?testes=lista|vazio|rodando|quente`, com `&peca=gpu` para abrir uma peça. */
+export function demoBench(state: string): { info: BenchInfo; pc: BenchPc } {
+  const day = 86_400_000;
+  const now = Date.now();
+  const results =
+    state === "vazio"
+      ? []
+      : [
+          ...demoOutcomes(now, 1, "Driver novo da placa de vídeo"),
+          ...demoOutcomes(now - 15 * day, 0.96),
+          ...demoOutcomes(now - 24 * day, 0.955, "Limpeza das ventoinhas"),
+          ...demoOutcomes(now - 39 * day, 0.92),
+          ...demoOutcomes(now - 55 * day, 0.93, "Primeiro teste"),
+        ];
+  const seconds: BenchInfo["seconds"] = [
+    ["cpu", 60.5],
+    ["gpu", 67],
+    ["memory", 21],
+    ["disk", 24],
+  ];
+  const sensor = (value: number, average: number, max: number) => ({
+    now: value,
+    range: { average, max },
+  });
+  const run: Run = {
+    queue: seconds.map(([part, time], index) => ({
+      part,
+      seconds: time,
+      score: index ? null : demoOutcomes(0, 1)[0],
+    })),
+    current: 1,
+    elapsed_s: 97,
+    total_s: 172.5,
+    phase: "scene",
+    value: 10.6,
+    chart: demoChart(10.4, 1.3).slice(0, 51),
+    temperature_c: sensor(66, 62, 66),
+    clock_mhz: sensor(2715, 2708, 2790),
+    power_w: sensor(112, 111, 115),
+    fan_pct: sensor(58, 52, 58),
+  };
+  return {
+    info: {
+      seconds,
+      results,
+      view: {
+        run: state === "rodando" ? run : null,
+        end: state === "quente" ? { kind: "too_hot", part: "gpu" } : null,
+      },
+    },
+    pc: { pc: demoPc, disk: "Disco de exemplo" },
+  };
+}

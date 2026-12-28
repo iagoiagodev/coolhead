@@ -271,8 +271,23 @@ Liga quando um programa marcado como jogo abre e desfaz tudo quando ele fecha.
 
 ## Testes e ajustes com IA: o que dá para fazer
 
-Fase futura. Nada implementado, telas em proposta. Os limites da placa abaixo foram lidos numa RTX 4060 com driver
-621.47, sem mudar nada. Nenhuma escrita foi testada.
+Plano e telas aprovados. Os testes e o histórico estão no app (`crates/pcmon-bench` e a aba Testes); nenhum ajuste foi
+feito ainda. Os limites da placa abaixo foram lidos numa RTX 4060 com driver 621.47, sem mudar nada. Nenhuma escrita
+foi testada.
+
+Ordem:
+
+1. Testes e histórico (feito).
+2. Conectar IA só para ler e para pedir um teste. O pedido também passa pela confirmação.
+3. Aplicar e desfazer na placa: primeiro baixar o limite de energia e pôr teto de clock.
+4. Deslocamento de clock, com teste de estabilidade em cada passo.
+5. Ventoinha, só com o processo separado que vigia o app.
+6. Curve Optimizer, por último.
+
+Fora: overclock agressivo, voltagem acima da fábrica, BIOS, PBO, curva de voltagem da placa e promessa de mais FPS.
+
+Confirmação: uma só para o plano inteiro. Ela mostra, de cada ajuste, o valor atual, o máximo e o tamanho do passo, e nada
+fora da lista muda. O plano espera a resposta da pessoa por 10 minutos; depois disso, é recusado.
 
 | Ajuste | Dá pelo Windows? | Faixa lida | Some ao reiniciar? |
 |---|---|---|---|
@@ -298,12 +313,21 @@ Fase futura. Nada implementado, telas em proposta. Os limites da placa abaixo fo
 
 Testes:
 
-- Latência da memória: dá com código próprio, sem administrador. Mede acesso aleatório num bloco maior que o cache.
+- Pontos e medidas só valem dentro do Coolhead. Cada resultado guarda a versão do teste, e versões diferentes não são
+  comparadas. Quem mudar a conta de um teste sobe a versão dele.
+- Diferença abaixo de 3% (15% no disco) aparece como "Sem diferença": pode ser só o acaso de um teste para o outro. Os 3%
+  são uma escolha; falta medir repetindo os testes no mesmo PC.
+- Para sozinho quando a peça passa três leituras seguidas no limite dela: na placa, o alvo que ela informa; no processador,
+  o valor de `cpu_limits.txt`. Teste interrompido não salva nada. Sem a temperatura do processador, a tela avisa antes de
+  começar que a parada por calor não funciona nele.
+- Em aberto: há peça feita para trabalhar no limite, como os Ryzen 7000 a 95 °C e placas que seguram a temperatura alvo.
+  Nelas, essa regra para um teste que estava normal. Decidir antes de publicar.
+- Cena 3D: desenhada fora da tela em 1920x1080, sem prévia, com D3D11.
+- Memória: leitura com todos os núcleos e acesso aleatório num bloco maior que o cache.
+- Disco: só o disco onde o Coolhead guarda os dados, sem o cache do Windows. Vale a melhor volta, e o teste lê e grava
+  pouco: em leitura contínua, um SSD NV2 caiu de 3.700 para 1.400 MB/s em segundos. Depois de
+  vários testes seguidos, ele levou mais de 3 minutos para se recuperar. Repetir logo em seguida dá um número menor.
 - Temperatura do disco: o Windows negou sem administrador. Precisa passar pelo serviço dos sensores.
-- Cena 3D: desenhar numa imagem fora da tela deve medir sem depender da janela visível. Confirmar no protótipo.
-  A janela mostra só uma prévia, e o custo dela entra na medição.
-
-Em aberto: uma confirmação para o plano inteiro ou uma por ajuste, e o prazo de 10 minutos. Não programar antes disso.
 
 Fontes: [NVML](https://github.com/NVIDIA/go-nvml/blob/main/gen/nvml/nvml.h),
 [RyzenSMU](https://github.com/namazso/PawnIO.Modules/blob/main/RyzenSMU.p),
@@ -343,11 +367,11 @@ Ordem: só leitura, testada com cada IA; as ações entram depois que Otimizaç�
 
 1. Núcleo, terminal e janela provisória (feito).
 2. FPS com PresentMon e temperatura da CPU (lendo a CPU; falta teste de FPS com jogo).
-3. Telas: Início Simples e Avançado e temas (feito). Ajustes tem Aparência, Atalhos e Overlay. Meu PC é provisória; Testes e Histórico ainda não existem.
+3. Telas: Início Simples e Avançado e temas (feito). Ajustes tem Aparência, Atalhos e Overlay. Testes tem lista, andamento, resultado e histórico. Meu PC é provisória.
 4. Detecção de apps e jogos, consumo por app e perfis (núcleo feito, sem perfis e sem tela).
 5. Atalhos e gravação de sessão, com histórico salvo, logs e comparação (atalhos do overlay no app; gravação só no núcleo).
 6. Sobreposição em jogo: janela nossa e painel dentro do jogo (painel e janela ligados ao app; falta testar em partida).
-7. Benchmarks de CPU, memória, disco e GPU, com resultado salvo. Sempre com aviso antes.
+7. Benchmarks de CPU, memória, disco e GPU, com resultado salvo (feito). Sempre com aviso antes.
 8. Instalador e releases: [plano](INSTALADOR.md).
 9. Otimizações do Windows, depois das etapas 4 a 7.
 10. Conectar IA: leitura depois da etapa 5; ações depois da 9.

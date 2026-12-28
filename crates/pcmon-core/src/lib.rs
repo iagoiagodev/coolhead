@@ -21,6 +21,7 @@ mod store;
 pub use app_window::{AppWindow, Area};
 pub use apps::{AppSample, AppsReader, RunningApp};
 pub use cpu_link::serve_cpu_sensors;
+pub use fps::slowest_fps;
 pub use hotkeys::{
     BindingStates, Bindings, Hotkey, HotkeyAction, HotkeyState, Hotkeys, default_hotkeys,
 };

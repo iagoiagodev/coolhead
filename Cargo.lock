@@ -2336,6 +2336,7 @@ name = "pcmon-app"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "pcmon-bench",
  "pcmon-core",
  "pcmon-overlay",
  "serde",
@@ -2346,10 +2347,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "pcmon-bench"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "pcmon-core",
+ "serde",
+ "sysinfo",
+ "windows",
+]
+
+[[package]]
 name = "pcmon-cli"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "pcmon-bench",
  "pcmon-core",
  "serde_json",
 ]

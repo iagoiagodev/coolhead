@@ -6,6 +6,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
+use pcmon_bench::{Bench, BenchStore, Durations, Part};
 use pcmon_core::{
     AppsReader, CpuDriverState, FpsState, Game, Hotkeys, PcSetup, Sampler, SessionStore, Snapshot,
     compare, default_hotkeys, read_system_info,
@@ -26,7 +27,8 @@ pcmon-cli watch [opções]       sensores ao vivo
 pcmon-cli apps [--all]         programas abertos; --all inclui os escondidos
 pcmon-cli hotkeys              testa se os atalhos padrão estão livres
 pcmon-cli record PASTA PID SEG grava os quadros de um programa (precisa de administrador)
-pcmon-cli compare PASTA A B    compara duas gravações";
+pcmon-cli compare PASTA A B    compara duas gravações
+pcmon-cli test PASTA [--curto] testa as peças no máximo e salva; --curto dura uns 10 s";
 
 fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
@@ -56,6 +58,7 @@ fn main() -> Result<()> {
             println!("{}", serde_json::to_string_pretty(&result)?);
             Ok(())
         }
+        Some("test") => test(args),
         _ => {
             println!("{HELP}");
             Ok(())
@@ -230,6 +233,36 @@ fn csv_row(s: &Snapshot) -> String {
         number(s.fps.as_ref().and_then(|f| f.low_1pct_fps)),
     ]
     .join(",")
+}
+
+fn test(mut args: impl Iterator<Item = String>) -> Result<()> {
+    let folder = args.next().context("diga a pasta dos resultados")?;
+    let short = Duration::from_secs(1);
+    let durations = match args.next().as_deref() {
+        Some("--curto") => Durations {
+            one_core: short,
+            all_cores: short,
+            scene: short,
+            latency: short,
+            speed: short,
+            disk: short,
+        },
+        None => Durations::default(),
+        Some(other) => bail!("opção desconhecida: {other}"),
+    };
+    let store = BenchStore::open(&folder)?;
+    let bench = Bench::new(store, std::path::absolute(folder)?, durations, || ());
+    let mut sampler = Sampler::new(None)?;
+    bench.start(&[Part::Cpu, Part::Gpu, Part::Memory, Part::Disk])?;
+    while bench.is_running() {
+        std::thread::sleep(Duration::from_secs(1));
+        bench.add_snapshot(&sampler.sample()?);
+    }
+    println!("{}", serde_json::to_string(&bench.view().end)?);
+    for outcome in bench.store().list()? {
+        println!("{}", serde_json::to_string(&outcome)?);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
