@@ -5,6 +5,7 @@ mod floating;
 mod icon;
 mod panel;
 mod permission;
+mod sessions;
 mod single;
 mod tests;
 mod updates;
@@ -18,6 +19,7 @@ use ai::Ai;
 use panel::Panel;
 use pcmon_bench::Bench;
 use pcmon_core::{Sampler, SystemInfo, read_system_info};
+use sessions::Watcher;
 use tauri::path::BaseDirectory;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 
@@ -46,15 +48,18 @@ fn sample_until_closed(
     panel: &Panel,
     bench: &Bench,
     ai: &Ai,
+    watcher: &mut Watcher,
     closing: &AtomicBool,
 ) {
     while !closing.load(Ordering::Relaxed) {
         // Se a leitura falhar, avisa e tenta abrir os sensores de novo.
-        if let Err(error) = sample_until_error(app, presentmon, panel, bench, ai, closing) {
+        if let Err(error) = sample_until_error(app, presentmon, panel, bench, ai, watcher, closing)
+        {
             // Sem sensores, ninguém vigia a temperatura do teste.
             bench.stop();
             panel.set_readings(None);
             ai.add_snapshot(None);
+            watcher.interrupted();
             let _ = app.emit("sensor-error", error.to_string());
         }
         std::thread::sleep(Duration::from_secs(1));
@@ -67,17 +72,19 @@ fn sample_until_error(
     panel: &Panel,
     bench: &Bench,
     ai: &Ai,
+    watcher: &mut Watcher,
     closing: &AtomicBool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut sampler = Sampler::new(Some(presentmon))?;
     loop {
         // O teste anda na tela 2 vezes por segundo. Os sensores, 1.
-        std::thread::sleep(Duration::from_millis(500));
+        watcher.wait(Duration::from_millis(500), &mut sampler);
         if bench.is_running() {
             tests::send(app);
         }
-        std::thread::sleep(Duration::from_millis(500));
+        watcher.wait(Duration::from_millis(500), &mut sampler);
         if closing.load(Ordering::Relaxed) {
+            watcher.close(&mut sampler);
             return Ok(());
         }
         let snapshot = sampler.sample()?;
@@ -90,6 +97,7 @@ fn sample_until_error(
         panel.add_frames(snapshot.fps_state, |pid, after| {
             sampler.frames_after(pid, after)
         });
+        watcher.step(&snapshot, &mut sampler);
         app.emit("snapshot", snapshot)?;
     }
 }
@@ -127,6 +135,10 @@ fn main() {
             panel::set_hotkey,
             panel::reset_hotkeys,
             panel::key_names,
+            sessions::sessions_info,
+            sessions::start_recording,
+            sessions::stop_recording,
+            sessions::close_summary,
             tests::bench_info,
             tests::bench_pc,
             tests::start_tests,
@@ -161,10 +173,12 @@ fn main() {
                 "presentmon/PresentMon-2.6.1-x64.exe",
                 BaseDirectory::Resource,
             )?;
+            let orders = sessions::orders();
             let (panel, overlay) = Panel::start(
                 handle.clone(),
                 app.path().app_data_dir()?.join("overlay.json"),
                 std::env::current_exe()?.with_file_name("coolhead_ingame.dll"),
+                orders.0.clone(),
                 Arc::clone(&stop),
             );
             app.manage(Arc::clone(&panel));
@@ -172,8 +186,18 @@ fn main() {
             app.manage(Arc::clone(&bench));
             let ai = ai::open(app.handle(), Arc::clone(&bench))?;
             app.manage(Arc::clone(&ai));
+            let (list, mut watcher) = sessions::open(app.handle(), Arc::clone(&panel), orders)?;
+            app.manage(list);
             let sampling = std::thread::spawn(move || {
-                sample_until_closed(&handle, &presentmon, &panel, &bench, &ai, &stop);
+                sample_until_closed(
+                    &handle,
+                    &presentmon,
+                    &panel,
+                    &bench,
+                    &ai,
+                    &mut watcher,
+                    &stop,
+                );
             });
             running.lock().unwrap().extend([overlay, sampling]);
             Ok(())

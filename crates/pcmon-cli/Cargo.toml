@@ -8,5 +8,5 @@ publish.workspace = true
 [dependencies]
 anyhow = "1.0.105"
 pcmon-bench = { path = "../pcmon-bench" }
-pcmon-core = { version = "0.1.0", path = "../pcmon-core" }
+pcmon-core = { path = "../pcmon-core" }
 serde_json = "1.0.157"

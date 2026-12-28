@@ -1,0 +1,32 @@
+# Testa o Coolhead-Setup.exe de um release (pode ser rascunho) numa máquina descartável. Não publica nada.
+name: Testar instalador
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Etiqueta do release com o Coolhead-Setup.exe
+        required: true
+permissions:
+  # Rascunhos só aparecem para quem pode escrever.
+  contents: write
+jobs:
+  instalar:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Baixar o instalador
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release }}
+        run: gh release download "$env:TAG" --repo "$env:GITHUB_REPOSITORY" --pattern Coolhead-Setup.exe --dir baixado
+      - name: Instalar, abrir, atualizar e desinstalar
+        run: ./installer/testar.ps1 -Setup baixado/Coolhead-Setup.exe -Out resultado
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: resultado
+          path: resultado
+          retention-days: 7

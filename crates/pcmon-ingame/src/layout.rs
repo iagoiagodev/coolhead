@@ -1,6 +1,6 @@
 //! Onde cada coisa do overlay fica, em medidas do desenho: tela de 1080 linhas, tamanho médio.
 
-use pcmon_overlay::{PanelStyle, PartView, View};
+use pcmon_overlay::{Note, PanelStyle, PartView, View};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Weight {
@@ -48,6 +48,16 @@ pub struct Rect {
     pub ink: Ink,
 }
 
+/// O símbolo do Coolhead: um disco com a boca aberta para a direita.
+pub struct Cunha {
+    pub x: f32,
+    /// Em cima.
+    pub y: f32,
+    pub size: f32,
+    /// Morde uma vez por segundo.
+    pub bites: bool,
+}
+
 #[derive(Default)]
 pub struct Layout {
     pub width: f32,
@@ -58,12 +68,15 @@ pub struct Layout {
     pub rects: Vec<Rect>,
     /// Canto de baixo, à esquerda, de cada triângulo de aviso.
     pub warnings: Vec<[f32; 2]>,
+    pub cunhas: Vec<Cunha>,
     /// Lugar do gráfico do tempo por quadro.
     pub chart: Option<Rect>,
 }
 
 pub const WARNING_WIDTH: f32 = 13.0;
 const WARNING_GAP: f32 = 5.0;
+const NOTE_MARK: f32 = 11.0;
+const NOTE_GAP: f32 = 7.0;
 /// Temperatura, uso, clock e watts, com letras de 16.
 const COLUMNS: [f32; 4] = [52.0, 52.0, 76.0, 60.0];
 /// Em °F a temperatura é mais larga, e o uso fica mais longe dela.
@@ -80,6 +93,10 @@ const SMALL_CHART: [f32; 2] = [72.0, 24.0];
 /// Altura da Figtree acima e abaixo da base, em relação ao tamanho.
 pub const ASCENT: f32 = 0.95;
 pub const DESCENT: f32 = 0.25;
+
+fn mark_size(number: u8) -> f32 {
+    if number > 30 { 22.0 } else { 15.0 }
+}
 
 fn line_height(size: u8) -> f32 {
     (f32::from(size) * 1.3).round()
@@ -108,6 +125,7 @@ pub fn layout(view: &View, measure: &dyn Fn(Face, &str) -> f32) -> Layout {
             outline: view.outline,
             ..Default::default()
         },
+        mark: view.mark,
     };
     match view.style {
         PanelStyle::Line => page.line_style(view),
@@ -119,6 +137,8 @@ pub fn layout(view: &View, measure: &dyn Fn(Face, &str) -> f32) -> Layout {
 struct Page<'a> {
     measure: &'a dyn Fn(Face, &str) -> f32,
     out: Layout,
+    /// A Cunha no lugar da palavra FPS.
+    mark: bool,
 }
 
 /// Uma leitura de uma peça. Só a temperatura pode estar no limite.
@@ -231,7 +251,40 @@ impl Page<'_> {
 
     fn fps_width(&self, sizes: [u8; 2], value: &str) -> f32 {
         let [number, word] = self.fps_looks(sizes);
-        self.width(number, value) + 6.0 + self.width(word, "FPS")
+        let word = if self.mark {
+            mark_size(sizes[0])
+        } else {
+            self.width(word, "FPS")
+        };
+        self.width(number, value) + 6.0 + word
+    }
+
+    /// A Cunha apoiada na linha das letras.
+    fn cunha(&mut self, x: f32, base: f32, size: f32, bites: bool) -> f32 {
+        self.out.cunhas.push(Cunha {
+            x,
+            y: base - size,
+            size,
+            bites,
+        });
+        x + size
+    }
+
+    fn note_width(&self, note: &Note) -> f32 {
+        let mark = if note.recording {
+            NOTE_MARK + NOTE_GAP
+        } else {
+            0.0
+        };
+        mark + self.width(self.label(14), &note.text)
+    }
+
+    fn note(&mut self, mut x: f32, base: f32, note: &Note) -> f32 {
+        if note.recording {
+            x = self.cunha(x, base, NOTE_MARK, true) + NOTE_GAP;
+        }
+        let ink = if note.quiet { Ink::Muted } else { Ink::Text };
+        self.text(x, base, self.look(14, Weight::Medium, ink), &note.text)
     }
 
     /// `reserved` é o texto que sempre cabe no espaço do número.
@@ -239,6 +292,9 @@ impl Page<'_> {
         let [number, word] = self.fps_looks(sizes);
         let free = self.width(number, reserved) - self.width(number, value);
         let x = self.text(x + free.max(0.0), base, number, value) + 6.0;
+        if self.mark {
+            return self.cunha(x, base, mark_size(sizes[0]), false);
+        }
         self.text(x, base, word, "FPS")
     }
 
@@ -304,7 +360,7 @@ impl Page<'_> {
         }
         let empty = x == PADDING;
         if let Some(note) = &view.note {
-            x = self.text(x, base, label, note) + GAP;
+            x = self.note(x, base, note) + GAP;
         }
         self.finish(x - GAP + PADDING, HEIGHT, 12.0, empty)
     }
@@ -376,7 +432,7 @@ impl Page<'_> {
         let empty = x == PADDING;
         if let Some(note) = &view.note {
             let base = (HEIGHT - line_height(14)) / 2.0 + above(14);
-            x = self.text(x, base, self.label(14), note) + GAP;
+            x = self.note(x, base, note) + GAP;
         }
         self.finish(x - GAP + PADDING, HEIGHT, 16.0, empty)
     }
@@ -452,6 +508,9 @@ impl Page<'_> {
             let corner = SMALL_CHART[0].max(self.width(self.frame_look(), time));
             let used = self.fps_width([40, 16], fps) + gap + corner;
             width = width.max(2.0 * padding_x + used);
+        }
+        if let Some(note) = &view.note {
+            width = width.max(2.0 * padding_x + self.note_width(note));
         }
         let (left, right) = (padding_x, width - padding_x);
         // O próximo bloco começa em `y`; o espaço entre blocos já está somado.
@@ -606,8 +665,7 @@ impl Page<'_> {
         }
         let empty = y == padding_y;
         if let Some(note) = &view.note {
-            let look = self.label(14);
-            self.text(left, y + above(14), look, note);
+            self.note(left, y + above(14), note);
             y += line_height(14) + gap;
         }
         self.finish(width, y - gap + padding_y, 18.0, empty)
@@ -618,7 +676,7 @@ impl Page<'_> {
 mod tests {
     use std::time::Duration;
 
-    use pcmon_overlay::{FrameStats, Metric, PanelConfig, Readings, view};
+    use pcmon_overlay::{FrameStats, Metric, Notice, PanelConfig, Readings, view};
 
     use super::*;
 
@@ -631,7 +689,13 @@ mod tests {
             config.items.insert(style, metrics.to_vec());
         }
         let note = metrics.is_none().then_some(Duration::ZERO);
-        let view = view(&config, &Readings::default(), &FrameStats::default(), note);
+        let view = view(
+            &config,
+            &Readings::default(),
+            &FrameStats::default(),
+            note,
+            None,
+        );
         let layout = layout(&view, &|face, text| {
             f32::from(face.size) * 0.5 * text.chars().count() as f32
         });
@@ -679,7 +743,7 @@ mod tests {
             ..Default::default()
         };
         let stats = FrameStats::default();
-        let view = view(&fahrenheit, &Readings::default(), &stats, None);
+        let view = view(&fahrenheit, &Readings::default(), &stats, None, None);
         assert_eq!(layout(&view, &|_, _| 0.0).width, 336.0);
         assert_eq!(size(PanelStyle::Line, Some(&base))[1], 40.0);
         assert_eq!(size(PanelStyle::Bar, Some(&Metric::ALL))[1], 60.0);
@@ -691,7 +755,7 @@ mod tests {
             let mut config = PanelConfig::default();
             change(&mut config);
             let stats = FrameStats::default();
-            let mut view = view(&config, &Readings::default(), &stats, None);
+            let mut view = view(&config, &Readings::default(), &stats, None, None);
             view.fps = view.fps.and(fps.map(Into::into));
             layout(&view, &|face, text| {
                 f32::from(face.size) * 0.56 * text.chars().count() as f32
@@ -725,7 +789,7 @@ mod tests {
                     ..Default::default()
                 };
                 let stats = FrameStats::default();
-                let mut view = view(&config, &Readings::default(), &stats, None);
+                let mut view = view(&config, &Readings::default(), &stats, None, None);
                 let mut width = |number: &str| {
                     view.fps = Some(number.into());
                     for average in &mut view.averages {
@@ -742,6 +806,27 @@ mod tests {
                 }
                 assert!(width("1000") > usual);
             }
+        }
+    }
+
+    #[test]
+    fn the_cunha_takes_the_place_of_the_word() {
+        for style in PanelStyle::ALL {
+            let config = PanelConfig {
+                style,
+                mark: true,
+                ..Default::default()
+            };
+            let notice = Notice {
+                text: "Gravando 2:14".into(),
+                recording: true,
+            };
+            let stats = FrameStats::default();
+            let view = view(&config, &Readings::default(), &stats, None, Some(&notice));
+            let layout = layout(&view, &|_, _| 10.0);
+            assert!(layout.texts.iter().all(|text| text.text != "FPS"));
+            let bites: Vec<bool> = layout.cunhas.iter().map(|cunha| cunha.bites).collect();
+            assert_eq!(bites, [false, true], "{style:?}");
         }
     }
 }

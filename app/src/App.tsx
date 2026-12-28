@@ -6,6 +6,10 @@ import { Advanced } from "./Advanced";
 import { AiRequestDialog } from "./ConnectAi";
 import { useSensors, useSettings, type Level, type Sensors } from "./hooks";
 import { SettingsPage, ThisPc } from "./Pages";
+import { GamesPage } from "./Games";
+import { clock } from "./played";
+import { NewsCard, useNews } from "./News";
+import { play } from "./sounds";
 import { capital, PART_NAMES, remaining, TESTING } from "./bench";
 import { format, partStatus } from "./logic";
 import { Icon, Mark, Pills, type IconName } from "./parts";
@@ -16,6 +20,7 @@ import { Welcome } from "./Welcome";
 import { UpdateButton, useUpdate } from "./Update";
 import { useAi } from "./useAi";
 import { usePanel } from "./usePanel";
+import { useSessions, type SessionList } from "./useSessions";
 
 const KNOWN_KEY = "coolhead-abertura";
 /** Cinco cliques na marca, cada um perto do outro. */
@@ -46,10 +51,11 @@ function useTreat() {
   return [treat, click] as const;
 }
 
-type Page = "inicio" | "testes" | "pc" | "ajustes";
+type Page = "inicio" | "jogos" | "testes" | "pc" | "ajustes";
 /** Só telas que já funcionam. */
 const MENU: [Page & IconName, string][] = [
   ["inicio", "Início"],
+  ["jogos", "Jogos"],
   ["testes", "Testes"],
   ["pc", "Meu PC"],
   ["ajustes", "Ajustes"],
@@ -80,14 +86,41 @@ function WindowButtons() {
   );
 }
 
-/** O que a marca do topo conta agora. Peça quente vem antes de teste. */
-function markNews({ data, points, failed }: Sensors, bench: Bench, fahrenheit: boolean) {
+/** Os sons do começo e do fim de gravação, do fim de teste e de recorde. */
+function useSounds(sessions: SessionList, bench: Bench, on: boolean) {
+  const recording = sessions.info && sessions.info.now.recording != null;
+  const testing = bench.info && bench.info.view.run != null;
+  const finished = sessions.info?.rows.find((played) => played.id === sessions.info?.now.finished);
+  const record = finished?.record_over == null ? null : finished.id;
+  const before = useRef({ recording, testing, record });
+  useEffect(() => {
+    const old = before.current;
+    before.current = { recording, testing, record };
+    if (record != null && record !== old.record) play("record", on);
+    else if (recording && old.recording === false) play("start", on);
+    else if (recording === false && old.recording) play("stop", on);
+    else if (testing === false && old.testing) play("test_end", on);
+  }, [recording, testing, record, on]);
+}
+
+/** O que a marca do topo conta agora. Peça quente vem primeiro, depois gravação e teste. */
+function markNews(
+  { data, points, failed }: Sensors,
+  bench: Bench,
+  sessions: SessionList,
+  fahrenheit: boolean,
+) {
   const hot = (["cpu", "gpu"] as const).find(
     (part) => partStatus(part, data, points, failed).state === "quente",
   );
   if (hot) {
     const now = format(points.at(-1)![`${hot}Temp`], "temp", fahrenheit);
     return { state: "quente", text: `${PART_NAMES[hot]} em ${now}.` } as const;
+  }
+  const recording = sessions.info?.now.recording;
+  if (recording) {
+    const text = `Gravando ${recording.game}. ${clock(recording.elapsed_s)}.`;
+    return { state: "gravando", text } as const;
   }
   const run = bench.info?.view.run;
   if (!run) return null;
@@ -104,8 +137,13 @@ export function App() {
   const request = ai.info?.request;
   const [page, setPage] = useState<Page>("inicio");
   const bench = useBench(page === "testes");
-  const news = markNews(sensors, bench, settings.fahrenheit);
+  const sessions = useSessions();
+  useSounds(sessions, bench, settings.sounds);
+  const news = markNews(sensors, bench, sessions, settings.fahrenheit);
   const [welcome, setWelcome] = useState(firstTime);
+  const whatsNew = useNews(update.current, welcome);
+  const [onGames, setOnGames] = useState(false);
+  const recordKey = panel.info?.hotkeys.find(({ action }) => action === "toggle_recording");
   const [treat, clickMark] = useTreat();
   /** Nunca por cima de um alerta. */
   const showTreat = treat && news?.state !== "quente";
@@ -144,7 +182,10 @@ export function App() {
                 aria-current={page === id ? "page" : undefined}
                 aria-label={name}
                 title={name}
-                onClick={() => setPage(id)}
+                onClick={() => {
+                  setOnGames(false);
+                  setPage(id);
+                }}
               >
                 <Icon name={id} size={18} />
                 <span>{name}</span>
@@ -178,6 +219,17 @@ export function App() {
             ) : (
               <Advanced sensors={sensors} fahrenheit={settings.fahrenheit} />
             ))}
+          {page === "jogos" && (
+            <GamesPage
+              sessions={sessions}
+              fahrenheit={settings.fahrenheit}
+              hotkey={recordKey?.state === "active" ? recordKey.hotkey : null}
+              addGame={() => {
+                setOnGames(true);
+                setPage("ajustes");
+              }}
+            />
+          )}
           {page === "testes" && (
             <TestsPage bench={bench} sensors={sensors} fahrenheit={settings.fahrenheit} />
           )}
@@ -190,11 +242,15 @@ export function App() {
               change={change}
               panel={panel}
               ai={ai}
+              onGames={onGames}
             />
           )}
         </main>
       )}
       {welcome && <Welcome sensors={sensors} close={closeWelcome} />}
+      {whatsNew.items && !welcome && !request && news?.state !== "quente" && (
+        <NewsCard version={update.current} items={whatsNew.items} close={whatsNew.close} />
+      )}
       {request && (
         <AiRequestDialog
           key={request.id}

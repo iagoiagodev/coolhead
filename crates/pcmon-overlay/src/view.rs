@@ -125,6 +125,8 @@ pub struct PanelConfig {
     /// Cada estilo guarda a sua lista.
     pub items: BTreeMap<PanelStyle, Vec<Metric>>,
     pub fahrenheit: bool,
+    /// A Cunha no lugar da palavra FPS.
+    pub mark: bool,
 }
 
 impl Default for PanelConfig {
@@ -140,6 +142,7 @@ impl Default for PanelConfig {
                 .map(|style| (style, style.metrics()))
                 .collect(),
             fahrenheit: false,
+            mark: false,
         }
     }
 }
@@ -225,6 +228,14 @@ pub struct Readings {
     pub memory: MemoryReadings,
 }
 
+/// Recado curto do Coolhead, como "Gravando 2:14".
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Notice {
+    pub text: String,
+    /// Com a Cunha mordendo ao lado enquanto grava.
+    pub recording: bool,
+}
+
 /// Tudo o que o Coolhead manda para o jogo.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PanelState {
@@ -233,6 +244,7 @@ pub struct PanelState {
     pub visible: bool,
     /// Quando muda, as contas do FPS recomeçam.
     pub reset: u32,
+    pub notice: Option<Notice>,
 }
 
 impl Default for PanelState {
@@ -242,6 +254,7 @@ impl Default for PanelState {
             readings: Readings::default(),
             visible: true,
             reset: 0,
+            notice: None,
         }
     }
 }
@@ -283,7 +296,17 @@ pub struct View {
     pub averages: Vec<AverageView>,
     pub parts: Vec<PartView>,
     pub memories: Vec<MemoryView>,
-    pub note: Option<String>,
+    pub note: Option<Note>,
+    /// A Cunha entra no lugar da palavra FPS.
+    pub mark: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Note {
+    pub text: String,
+    pub recording: bool,
+    /// Menos importante: em cor fraca.
+    pub quiet: bool,
 }
 
 /// `since_reset` é há quanto tempo a pessoa zerou as contas.
@@ -292,6 +315,7 @@ pub fn view(
     readings: &Readings,
     stats: &FrameStats,
     since_reset: Option<Duration>,
+    notice: Option<&Notice>,
 ) -> View {
     use Metric::*;
     let average = |metric, label, value: Option<f64>| {
@@ -382,7 +406,19 @@ pub fn view(
         .collect(),
         note: since_reset
             .filter(|time| *time < NOTE_TIME)
-            .map(|_| "Zerado".to_owned()),
+            .map(|_| Note {
+                text: "Zerado".into(),
+                recording: false,
+                quiet: true,
+            })
+            .or_else(|| {
+                notice.map(|notice| Note {
+                    text: notice.text.clone(),
+                    recording: notice.recording,
+                    quiet: false,
+                })
+            }),
+        mark: config.mark,
     }
 }
 
@@ -432,7 +468,7 @@ mod tests {
         let mut config = PanelConfig::default();
         for style in PanelStyle::ALL {
             config.style = style;
-            let view = view(&config, &readings, &stats, None);
+            let view = view(&config, &readings, &stats, None, None);
             assert_eq!(view.fps.as_deref(), Some("125"));
             let averages: Vec<_> = view.averages.iter().map(|a| a.value.as_str()).collect();
             assert_eq!(averages, ["125", "125", "—"]);
@@ -444,18 +480,23 @@ mod tests {
 
         config.style = PanelStyle::Full;
         config.fahrenheit = true;
-        let full = view(&config, &readings, &stats, Some(Duration::from_secs(1)));
+        let notice = Notice {
+            text: "Gravando 2:14".into(),
+            recording: true,
+        };
+        let after = |seconds| Some(Duration::from_secs(seconds));
+        let full = view(&config, &readings, &stats, after(1), Some(&notice));
         assert_eq!(full.frame_time.as_deref(), Some("8,0 ms"));
         assert_eq!(part(&full.parts[0]), "CPU — — — —");
         assert_eq!(part(&full.parts[1]), "GPU 188°F 94% 2,7 GHz 212 W");
         assert_eq!(full.memories[0].value, "—");
         assert_eq!(full.memories[1].value, "22,7 / 32 GB");
         assert!(!full.outline);
-        assert_eq!(full.note.as_deref(), Some("Zerado"));
+        assert_eq!(full.note.map(|note| note.text).as_deref(), Some("Zerado"));
         config.style = PanelStyle::Bar;
-        let bar = view(&config, &readings, &stats, Some(Duration::from_secs(2)));
+        let bar = view(&config, &readings, &stats, after(2), Some(&notice));
         assert_eq!(bar.memories[1].value, "22,7 GB");
-        assert_eq!(bar.note, None);
+        assert!(bar.note.is_some_and(|note| note.recording && !note.quiet));
     }
 
     #[test]

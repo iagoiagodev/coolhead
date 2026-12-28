@@ -37,6 +37,8 @@ export interface PanelConfig {
   accent: string;
   items: Record<PanelStyle, Metric[]>;
   fahrenheit: boolean;
+  /** A Cunha no lugar da palavra FPS. */
+  mark: boolean;
 }
 
 /** Textos prontos. `null` é o que a pessoa escolheu não ver. */
@@ -56,8 +58,9 @@ export interface PanelView {
     power: string | null;
   }[];
   memories: { label: string; value: string; used: number | null }[];
-  /** "Zerado há 3 s", por alguns segundos. */
-  note?: string | null;
+  /** Aviso curto, como "Gravando 2:14" ou "Zerado". */
+  note?: { text: string; recording: boolean; quiet: boolean } | null;
+  mark?: boolean;
 }
 
 export type Situation =
@@ -96,7 +99,13 @@ export interface OpenWindow {
   chosen: boolean;
 }
 
-export type HotkeyAction = "toggle_panel" | "panel_style" | "reset_stats" | "pick_window";
+export type HotkeyAction =
+  | "toggle_panel"
+  | "panel_style"
+  | "reset_stats"
+  | "pick_window"
+  | "toggle_recording"
+  | "mark";
 export interface Hotkey {
   ctrl: boolean;
   alt: boolean;

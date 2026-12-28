@@ -34,6 +34,8 @@ const PATHS = {
   voltar: "M14.5 5.5 8 12l6.5 6.5",
   jogos:
     "M8 7.5h8a5 5 0 0 1 4.9 4.1l.6 3.7a2.3 2.3 0 0 1-4.1 1.7L16 15.5H8L6.6 17a2.3 2.3 0 0 1-4.1-1.7l.6-3.7A5 5 0 0 1 8 7.5ZM8.5 10v3M7 11.5h3M15 11.5h.1M17 11.5h.1",
+  gravar:
+    "M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17ZM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z",
   escudo:
     "M12 3.5 19 6v5.5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6ZM9 12l2.2 2.2L15 10",
   conectar: "M9 3.5v5M15 3.5v5M6.5 8.5h11V11a5.5 5.5 0 0 1-11 0ZM12 16.5v4",
@@ -68,12 +70,19 @@ const LOGOS = import.meta.glob<string>("./assets/coolhead-*.svg", {
   import: "default",
 });
 
-/** O símbolo do topo, sem fundo. A boca mexe durante um teste. */
-export function Mark({ state }: { state?: "testando" | "quente" }) {
+/** O símbolo do topo, sem fundo. A boca mexe durante um teste e a ponta da linha pisca ao gravar. */
+export function Mark({ state }: { state?: "testando" | "gravando" | "quente" }) {
   return (
     <svg className={`mark ${state ?? ""}`} width="23" height="18" viewBox="0 0 23 18" aria-hidden="true">
       <path d="M8.8 9L14.3 13.5A7.5 7.5 0 1 1 14.3 4.5Z" />
-      <path d="M13 9.8L15.3 7.4L17.3 9.5L21.5 4" />
+      {state === "gravando" ? (
+        <>
+          <path d="M13 9.8L15.3 7.4L17 9.2L18.3 7.4" />
+          <circle cx="19.9" cy="5.2" r="2.7" />
+        </>
+      ) : (
+        <path d="M13 9.8L15.3 7.4L17.3 9.5L21.5 4" />
+      )}
     </svg>
   );
 }

@@ -17,7 +17,7 @@ const SEMIBOLD: &[u8] = include_bytes!("../../../third_party/figtree/Figtree-Sem
 const BOLD: &[u8] = include_bytes!("../../../third_party/figtree/Figtree-Bold.ttf");
 /// Só as letras que aparecem: a imagem fica pequena até em 4K.
 const GLYPHS: &[u32] = &[
-    0x20, 0x7A, 0xB0, 0xB0, 0xE1, 0xE1, 0xE9, 0xE9, 0x2014, 0x2014, 0,
+    0x20, 0x7A, 0xB0, 0xB0, 0xE1, 0xE1, 0xE3, 0xE3, 0xE9, 0xE9, 0x2014, 0x2014, 0,
 ];
 const MARGIN: f32 = 24.0;
 const OUTLINE: f32 = 2.5;
@@ -125,10 +125,16 @@ impl Fonts {
     }
 }
 
-/// Tamanhos de letra que estas escolhas pedem, já com o aviso de zerado.
+/// Tamanhos de letra que estas escolhas pedem, já com o recado.
 fn faces(config: &PanelConfig) -> Vec<Face> {
     let stats = FrameStats::default();
-    let view = view(config, &Readings::default(), &stats, Some(Duration::ZERO));
+    let view = view(
+        config,
+        &Readings::default(),
+        &stats,
+        Some(Duration::ZERO),
+        None,
+    );
     let mut faces = Vec::new();
     for text in &layout(&view, &|_, _| 0.0).texts {
         if !faces.contains(&text.look.face) {
@@ -225,6 +231,7 @@ pub fn draw(ui: &Ui, fonts: &mut Fonts, config: &PanelConfig, view: &View, stats
     }
     chart(&list, &layout, origin, scale, accent, stats);
     warnings(&list, &layout, origin, scale);
+    cunhas(&list, &layout, origin, scale, accent, ui.time());
     texts(&list, &pen, &layout, origin, &ink);
     fonts.widths = pen.widths.into_inner();
 }
@@ -332,6 +339,60 @@ fn warnings(list: &DrawListMut<'_>, layout: &Layout, origin: [f32; 2], scale: f3
         list.add_triangle(corners[0], corners[1], corners[2], WARNING)
             .filled(true)
             .build();
+    }
+}
+
+/// Quanto a boca abre para cada lado, em graus.
+const MOUTH: f32 = 34.6;
+
+fn cunhas(
+    list: &DrawListMut<'_>,
+    layout: &Layout,
+    origin: [f32; 2],
+    scale: f32,
+    accent: Color,
+    time: f64,
+) {
+    /// Duração da mordida, em segundos.
+    const BITE: f32 = 0.3;
+    const STEPS: u8 = 20;
+    for cunha in &layout.cunhas {
+        let unit = cunha.size * scale / 20.0;
+        let (left, top) = (origin[0] + cunha.x * scale, origin[1] + cunha.y * scale);
+        let second = time.fract() as f32;
+        let closed = if cunha.bites && second < BITE {
+            (second / BITE * std::f32::consts::PI).sin()
+        } else {
+            0.0
+        };
+        let mouth = MOUTH * (1.0 - 0.9 * closed);
+        let tip = [left + 10.6 * unit, top + 10.0 * unit];
+        // Duas metades com sobra no meio: o imgui só preenche formas sem reentrância.
+        let half = |from: f32, to: f32| {
+            let mut points = vec![tip];
+            points.extend((0..=STEPS).map(|step| {
+                let angle = from + (to - from) * f32::from(step) / f32::from(STEPS);
+                let (sin, cos) = angle.to_radians().sin_cos();
+                [
+                    left + (9.66 + 9.6 * cos) * unit,
+                    top + (10.0 + 9.6 * sin) * unit,
+                ]
+            }));
+            points.push(tip);
+            points
+        };
+        let halves = [half(mouth, 190.0), half(170.0, 360.0 - mouth)];
+        if layout.outline {
+            for points in &halves {
+                list.add_polyline(points.clone(), DARK)
+                    .thickness(2.0 * OUTLINE * scale)
+                    .build();
+            }
+        }
+        for mut points in halves {
+            points.pop();
+            list.add_polyline(points, accent).filled(true).build();
+        }
     }
 }
 

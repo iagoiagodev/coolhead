@@ -23,7 +23,7 @@ use windows::core::{HSTRING, w};
 
 use crate::PanelState;
 
-const VERSION: u32 = 3;
+const VERSION: u32 = 4;
 const TEXT_BYTES: usize = 4096;
 /// Sem notícia do Coolhead por este tempo, o painel sai do jogo sozinho.
 const SILENCE_MS: u64 = 5_000;

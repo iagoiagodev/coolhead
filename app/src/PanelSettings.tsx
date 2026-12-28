@@ -50,8 +50,10 @@ const TABS = [
   ["jogos", "Jogos"],
 ] as const;
 
-export function PanelSettings({ panel }: { panel: Panel }) {
-  const [tab, setTab] = useState<(typeof TABS)[number][0]>("visual");
+export type PanelTab = (typeof TABS)[number][0];
+
+export function PanelSettings({ panel, start = "visual" }: { panel: Panel; start?: PanelTab }) {
+  const [tab, setTab] = useState(start);
   const { info } = panel;
   if (!info) return <h1>Overlay</h1>;
   const { config } = info;
@@ -252,6 +254,10 @@ function Visual({ panel, info }: Props) {
           </label>
         </fieldset>
       </div>
+      <label className="item">
+        Mostrar marca
+        <Switch checked={config.mark} onChange={(mark) => panel.configure({ mark })} />
+      </label>
       <button type="button" className="button" onClick={() => void panel.resetConfig()}>
         Voltar o visual ao padrão
       </button>

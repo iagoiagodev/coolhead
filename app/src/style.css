@@ -386,6 +386,16 @@ fieldset {
 .mark.quente path + path {
   stroke: var(--quente);
 }
+.mark.gravando circle {
+  fill: var(--destaque);
+  stroke: none;
+  animation: gravando 1.6s steps(8) infinite;
+}
+@keyframes gravando {
+  50% {
+    opacity: 0.35;
+  }
+}
 .mark.testando path:first-child {
   animation: boca-do-topo 2s steps(12) infinite;
 }
@@ -1580,7 +1590,7 @@ kbd {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 22px;
+  gap: 17px;
   font-weight: 500;
 }
 .visual p {
@@ -2044,9 +2054,27 @@ kbd {
   stroke: #0b0d0f;
   stroke-width: 7;
 }
-.overlay .note {
-  color: var(--leve);
+.overlay .notice-line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
   font-size: 14px;
+}
+.overlay .notice-line.quiet {
+  color: var(--leve);
+}
+.mini-cunha {
+  overflow: visible;
+  fill: var(--cor);
+  stroke: var(--cor);
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+.fps .mini-cunha {
+  margin-left: 4px;
+}
+.outline .mini-cunha {
+  stroke: #0b0d0f;
 }
 .sensor.hot {
   color: #ffc46b;
@@ -3302,4 +3330,285 @@ kbd {
   .request li {
     height: 34px;
   }
+}
+
+/* Jogos */
+.now-card {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  min-height: 216px;
+  padding: 24px 32px;
+}
+.picture {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 148px;
+  height: 148px;
+}
+.picture > b {
+  position: absolute;
+  font-size: 34px;
+  font-weight: 300;
+  letter-spacing: -0.04em;
+}
+.now-text {
+  flex: 1;
+  min-width: 0;
+}
+.now-state,
+.now-record {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+.now-state.quiet {
+  color: var(--apoio);
+}
+.now-state.ok .icon,
+.now-record .icon {
+  color: var(--destaque);
+}
+.now-state.atencao .icon {
+  color: var(--atencao);
+}
+.now-text h2 {
+  margin: 8px 0 6px;
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 34px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 42px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.now-note {
+  color: var(--apoio);
+  font-size: 17px;
+  line-height: 24px;
+}
+.now-record {
+  margin-top: 8px;
+}
+.played,
+.news-card {
+  --botao: var(--selecao);
+  --fenda: var(--fundo);
+}
+[data-modo="claro"] :is(.played, .news-card) {
+  --botao: var(--trilho);
+  --fenda: var(--trilho);
+}
+.now-card kbd {
+  padding: 6px 9px;
+  font-size: 14px;
+}
+.button.tall {
+  height: 56px;
+  padding: 0 28px;
+  font-size: 17px;
+}
+.now-buttons,
+.record-now > div {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+}
+.record-now {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 18px;
+}
+.record-now .pills {
+  background: var(--fenda);
+}
+.record-now kbd {
+  margin-left: 4px;
+}
+.record-now p {
+  margin-right: auto;
+  color: var(--apoio);
+  font-size: 15px;
+}
+.big {
+  flex: none;
+  color: var(--apoio);
+  font-variant-numeric: tabular-nums;
+}
+.big b {
+  display: block;
+  color: var(--texto);
+  font-size: 52px;
+  font-weight: 300;
+  letter-spacing: -0.04em;
+  line-height: 56px;
+}
+.first-steps {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 32px;
+  margin: 0;
+  padding: 36px 40px 40px;
+  list-style: none;
+}
+.first-steps .icon {
+  color: var(--destaque);
+}
+.first-steps h3 {
+  margin: 14px 0 4px;
+  font-size: 20px;
+  font-weight: 600;
+}
+.first-steps p {
+  color: var(--apoio);
+}
+.games-list {
+  padding: 16px 32px;
+}
+.games-list :is(th, td) {
+  padding-left: 16px;
+  text-align: left;
+}
+.games-list :is(th, td):first-child {
+  width: 30%;
+  padding-left: 0;
+}
+.games-list td {
+  height: 76px;
+  color: var(--apoio);
+  font-size: 16px;
+  font-weight: 400;
+}
+.games-list td:first-child {
+  max-width: 0;
+  overflow: hidden;
+  color: var(--texto);
+  font-size: 18px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.games-list .figure {
+  color: var(--texto);
+  font-size: 26px;
+  font-weight: 300;
+  letter-spacing: -0.02em;
+  line-height: 28px;
+}
+.games-list .record-seal {
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.games-list td .button {
+  color: var(--texto);
+  margin-left: auto;
+}
+.session {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.session > span {
+  flex: none;
+  width: 56px;
+  height: 56px;
+}
+.played .with-back {
+  justify-content: flex-start;
+  gap: 16px;
+}
+.with-back > div {
+  min-width: 0;
+}
+.with-back h1 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.with-back p {
+  color: var(--apoio);
+}
+/* O jogo fechou: o retrato se desenha, os textos sobem e os botões chegam por último. */
+.now-card .portrait {
+  mask: conic-gradient(from 90deg, #000 var(--volta), transparent 0);
+  animation: dar-a-volta 600ms linear 200ms backwards;
+}
+.now-text > * {
+  animation: subir 160ms var(--suave) 200ms backwards;
+}
+.now-text > :nth-child(2) {
+  animation-delay: 260ms;
+}
+.now-text > :nth-child(3) {
+  animation-delay: 320ms;
+}
+.now-text > .now-record {
+  animation: selo 180ms var(--mordida) 900ms backwards;
+}
+.now-buttons {
+  animation: aparecer 160ms var(--suave) 1000ms backwards;
+}
+@media (max-width: 1179px) {
+  .now-card {
+    flex-wrap: wrap;
+  }
+  .now-text {
+    flex-basis: 400px;
+  }
+  .record-now,
+  .now-buttons {
+    margin-left: auto;
+  }
+}
+
+/* Novidades */
+.news-card {
+  position: fixed;
+  z-index: 4;
+  right: 24px;
+  bottom: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  width: 420px;
+  padding: 26px;
+  border-radius: 28px;
+  background: var(--cartao);
+  box-shadow: 0 24px 60px rgb(0 0 0 / 0.28);
+  animation: chegar 180ms var(--mordida);
+}
+.news-card h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.news-card ol {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  counter-reset: novidade;
+  list-style: none;
+}
+.news-card li {
+  display: flex;
+  gap: 10px;
+}
+.news-card li::before {
+  flex: none;
+  width: 14px;
+  color: var(--apoio);
+  counter-increment: novidade;
+  content: counter(novidade);
 }

@@ -1,0 +1,725 @@
+//! Partidas: o que o Coolhead mede sozinho em cada jogo e o que a pessoa manda gravar.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::time::{Duration, Instant};
+
+use pcmon_core::{
+    FpsState, Game, PcSetup, RunningApp, Sampler, Session, SessionEnd, SessionStore, Snapshot,
+    load_settings, read_system_info, save_settings,
+};
+use pcmon_overlay::FrameStats;
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter, Manager, State};
+
+use crate::panel::Panel;
+
+/// Menos que isso é abrir e fechar, não uma partida.
+const SHORTEST_S: f64 = 60.0;
+/// Com menos quadros, a média não diz nada.
+const FEWEST_FRAMES: u64 = 100;
+/// O recorde só compara partidas em que deu tempo de o jogo mostrar o pior dele.
+const RECORD_PLAYED_S: f64 = 300.0;
+const RECORD_RECORDED_S: f64 = 30.0;
+const KEPT: usize = 500;
+/// Pedaços do retrato: ao encher, dois viram um.
+const SLICES: usize = 144;
+const FIRST_SLICE_MS: f64 = 250.0;
+const CLOSING_TRIES: u32 = 6;
+
+/// Pedidos da tela e dos atalhos, cumpridos por quem lê os sensores.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Order {
+    Start { limit_s: Option<f64> },
+    Stop,
+    Toggle,
+    Mark,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+struct Peak {
+    celsius: f64,
+    /// Hora, em ms.
+    at_ms: u64,
+}
+
+impl Peak {
+    fn keep(peak: &mut Option<Self>, celsius: Option<f64>, at_ms: u64) {
+        if let Some(celsius) = celsius
+            && peak.is_none_or(|peak| celsius > peak.celsius)
+        {
+            *peak = Some(Self { celsius, at_ms });
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct Played {
+    /// Quando começou, em ms.
+    id: u64,
+    ended_ms: u64,
+    game: Game,
+    /// A pessoa mandou gravar. Sem isso, o Coolhead mediu sozinho.
+    recorded: bool,
+    /// Só o tempo com o jogo na frente.
+    duration_s: f64,
+    average_fps: Option<f64>,
+    low_1pct_fps: Option<f64>,
+    cpu: Option<Peak>,
+    gpu: Option<Peak>,
+    /// Quadro mais lento de cada pedaço, em ms.
+    worst: Vec<f32>,
+}
+
+impl Played {
+    fn from_recording(session: &Session) -> Self {
+        let summary = &session.summary;
+        let mut slices = Slices::default();
+        for ms in &session.frame_ms {
+            slices.add(f64::from(*ms));
+        }
+        let (mut cpu, mut gpu) = (None, None);
+        for reading in &session.readings {
+            let at_ms = summary.id + (reading.at_s.max(0.0) * 1_000.0) as u64;
+            Peak::keep(&mut cpu, reading.cpu_temperature_c, at_ms);
+            Peak::keep(&mut gpu, reading.gpu_temperature_c, at_ms);
+        }
+        Self {
+            id: summary.id,
+            ended_ms: summary.id + (summary.duration_s * 1_000.0) as u64,
+            game: summary.game.clone(),
+            recorded: true,
+            duration_s: summary.duration_s,
+            average_fps: Some(summary.stats.average_fps),
+            low_1pct_fps: summary.stats.low_1pct_fps,
+            cpu,
+            gpu,
+            worst: slices.finish(),
+        }
+    }
+
+    /// O mesmo jogo tem a mesma chave, com qualquer mistura de maiúsculas no caminho.
+    fn key(&self) -> String {
+        let path = self.game.path.as_deref().map(Path::to_string_lossy);
+        path.map_or_else(|| self.game.name.clone(), |path| path.to_lowercase())
+    }
+
+    /// O 1% mais lento, quando esta partida pode entrar na disputa.
+    fn for_record(&self) -> Option<f64> {
+        let least = if self.recorded {
+            RECORD_RECORDED_S
+        } else {
+            RECORD_PLAYED_S
+        };
+        self.low_1pct_fps
+            .filter(|_| self.duration_s >= least)
+            .map(f64::round)
+    }
+}
+
+/// Uma partida pronta para a tela, da mais nova para a mais antiga.
+#[derive(Debug, Clone, Serialize)]
+pub struct Row {
+    #[serde(flatten)]
+    played: Played,
+    key: String,
+    /// O melhor 1% mais lento de antes, que esta partida bateu.
+    record_over: Option<f64>,
+}
+
+fn rows(played: &[Played]) -> Vec<Row> {
+    let mut best: HashMap<(String, bool), f64> = HashMap::new();
+    let mut rows: Vec<Row> = played
+        .iter()
+        .map(|played| {
+            let key = played.key();
+            let mut record_over = None;
+            if let Some(low) = played.for_record() {
+                let best = best.entry((key.clone(), played.recorded)).or_insert(low);
+                if low > *best {
+                    record_over = Some(std::mem::replace(best, low));
+                }
+            }
+            Row {
+                played: played.clone(),
+                key,
+                record_over,
+            }
+        })
+        .collect();
+    rows.reverse();
+    rows
+}
+
+/// O quadro mais lento de cada pedaço da partida, sem crescer com ela.
+struct Slices {
+    worst: Vec<f32>,
+    slice_ms: f64,
+    now_ms: f64,
+    now_worst: f64,
+}
+
+impl Default for Slices {
+    fn default() -> Self {
+        Self {
+            worst: Vec::new(),
+            slice_ms: FIRST_SLICE_MS,
+            now_ms: 0.0,
+            now_worst: 0.0,
+        }
+    }
+}
+
+impl Slices {
+    fn add(&mut self, ms: f64) {
+        self.now_ms += ms;
+        self.now_worst = self.now_worst.max(ms);
+        if self.now_ms < self.slice_ms {
+            return;
+        }
+        if self.worst.len() == SLICES {
+            self.worst = self
+                .worst
+                .chunks(2)
+                .map(|pair| pair.iter().copied().fold(0.0, f32::max))
+                .collect();
+            self.slice_ms *= 2.0;
+            if self.now_ms < self.slice_ms {
+                return;
+            }
+        }
+        // Um décimo de ms basta para o desenho e deixa o arquivo pequeno.
+        self.worst
+            .push((self.now_worst * 10.0).round() as f32 / 10.0);
+        self.now_ms = 0.0;
+        self.now_worst = 0.0;
+    }
+
+    fn finish(self) -> Vec<f32> {
+        self.worst
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct NowGame {
+    name: String,
+    seconds: f64,
+    fps: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct NowRecording {
+    game: String,
+    elapsed_s: f64,
+    limit_s: Option<f64>,
+    marks: usize,
+    fps: Option<f64>,
+}
+
+/// O que muda a cada segundo.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Now {
+    game: Option<NowGame>,
+    recording: Option<NowRecording>,
+    fps_state: FpsState,
+    /// A partida que acabou e ainda não foi fechada na tela.
+    finished: Option<u64>,
+    /// Por que a última gravação não deu certo.
+    problem: Option<String>,
+    /// Muda quando a lista ganha uma partida.
+    revision: u32,
+}
+
+pub struct Sessions {
+    file: PathBuf,
+    shared: Mutex<Shared>,
+    orders: Mutex<Sender<Order>>,
+}
+
+struct Shared {
+    /// Da mais antiga para a mais nova.
+    played: Vec<Played>,
+    now: Now,
+}
+
+impl Sessions {
+    fn lock(&self) -> MutexGuard<'_, Shared> {
+        self.shared.lock().unwrap()
+    }
+
+    fn order(&self, order: Order) {
+        let _ = self.orders.lock().unwrap().send(order);
+    }
+
+    fn add(&self, played: Played, show: bool) {
+        let mut shared = self.lock();
+        if show {
+            shared.now.finished = Some(played.id);
+        }
+        shared.now.revision += 1;
+        shared.played.push(played);
+        shared.played.sort_by_key(|played| played.ended_ms);
+        let extra = shared.played.len().saturating_sub(KEPT);
+        shared.played.drain(..extra);
+        let list = shared.played.clone();
+        drop(shared);
+        // Sem disco, a lista vale até fechar.
+        let _ = save_settings(&self.file, &list);
+    }
+}
+
+/// Um jogo aberto.
+struct Open {
+    app: RunningApp,
+    name: String,
+    started_ms: u64,
+    duration_s: f64,
+    frames: u64,
+    stats: FrameStats,
+    slices: Slices,
+    /// Instante do último quadro contado, no relógio do medidor.
+    counted_ms: f64,
+    cpu: Option<Peak>,
+    gpu: Option<Peak>,
+}
+
+impl Open {
+    fn new(app: RunningApp, name: String, now_ms: u64) -> Self {
+        Self {
+            app,
+            name,
+            started_ms: now_ms,
+            duration_s: 0.0,
+            frames: 0,
+            stats: FrameStats::default(),
+            slices: Slices::default(),
+            counted_ms: f64::NEG_INFINITY,
+            cpu: None,
+            gpu: None,
+        }
+    }
+
+    fn add_frames(&mut self, frames: Vec<(f64, f64)>, in_front: bool) {
+        for (time, ms) in frames {
+            self.counted_ms = time;
+            // Atrás de outra janela, muitos jogos desenham devagar de propósito.
+            if in_front {
+                self.frames += 1;
+                self.stats.add(ms);
+                self.slices.add(ms);
+            }
+        }
+        if !in_front {
+            self.stats.pause();
+        }
+    }
+
+    fn game(&self) -> Game {
+        Game {
+            name: self.name.clone(),
+            path: Some(self.app.path.clone()),
+        }
+    }
+
+    fn finish(self, now_ms: u64) -> Option<Played> {
+        if self.duration_s < SHORTEST_S {
+            return None;
+        }
+        let measured = self.frames >= FEWEST_FRAMES;
+        Some(Played {
+            id: self.started_ms,
+            ended_ms: now_ms,
+            game: self.game(),
+            recorded: false,
+            duration_s: self.duration_s,
+            average_fps: self.stats.average().filter(|_| measured),
+            low_1pct_fps: self.stats.low_1().filter(|_| measured),
+            cpu: self.cpu,
+            gpu: self.gpu,
+            worst: if measured {
+                self.slices.finish()
+            } else {
+                Vec::new()
+            },
+        })
+    }
+}
+
+/// Fica com a thread dos sensores.
+pub struct Watcher {
+    app: AppHandle,
+    sessions: Arc<Sessions>,
+    panel: Arc<Panel>,
+    orders: Receiver<Order>,
+    store: SessionStore,
+    pc: Arc<OnceLock<PcSetup>>,
+    open: Vec<Open>,
+    /// O último jogo que ficou na frente.
+    current: Option<u32>,
+    last: Instant,
+    recording: bool,
+}
+
+/// `orders` é o par do que o overlay recebeu, para os atalhos chegarem aqui.
+pub fn open(
+    app: &AppHandle,
+    panel: Arc<Panel>,
+    (sender, orders): (Sender<Order>, Receiver<Order>),
+) -> anyhow::Result<(Arc<Sessions>, Watcher)> {
+    let folder = app.path().app_data_dir()?;
+    let file = folder.join("partidas.json");
+    let sessions = Arc::new(Sessions {
+        shared: Mutex::new(Shared {
+            played: load_settings(&file).unwrap_or_default(),
+            now: Now::default(),
+        }),
+        file,
+        orders: Mutex::new(sender),
+    });
+    let pc = Arc::new(OnceLock::new());
+    let reading = Arc::clone(&pc);
+    std::thread::spawn(move || reading.set(PcSetup::from(&read_system_info())));
+    let watcher = Watcher {
+        app: app.clone(),
+        sessions: Arc::clone(&sessions),
+        panel,
+        orders,
+        store: SessionStore::open(folder.join("gravacoes"))?,
+        pc,
+        open: Vec::new(),
+        current: None,
+        last: Instant::now(),
+        recording: false,
+    };
+    Ok((sessions, watcher))
+}
+
+pub fn orders() -> (Sender<Order>, Receiver<Order>) {
+    channel()
+}
+
+impl Watcher {
+    /// Espera cumprindo os pedidos que chegarem.
+    pub fn wait(&mut self, time: Duration, sampler: &mut Sampler) {
+        let until = Instant::now() + time;
+        loop {
+            let left = until.saturating_duration_since(Instant::now());
+            match self.orders.recv_timeout(left) {
+                Ok(order) => {
+                    self.obey(order, sampler);
+                    self.send(sampler);
+                }
+                Err(RecvTimeoutError::Timeout) => return,
+                Err(RecvTimeoutError::Disconnected) => return std::thread::sleep(left),
+            }
+        }
+    }
+
+    fn obey(&mut self, order: Order, sampler: &mut Sampler) {
+        let running = sampler.recording_status();
+        match (order, running) {
+            (Order::Start { limit_s }, None) => self.start(limit_s, sampler),
+            (Order::Toggle, None) => self.start(None, sampler),
+            (Order::Stop | Order::Toggle, Some(_)) => sampler.stop_recording(),
+            (Order::Mark, Some(status)) => {
+                sampler.mark();
+                self.panel
+                    .flash(format!("Marcado {}", clock(status.elapsed_s)));
+            }
+            (Order::Start { .. }, Some(_)) | (Order::Stop | Order::Mark, None) => {}
+        }
+    }
+
+    fn start(&mut self, limit_s: Option<f64>, sampler: &mut Sampler) {
+        self.look();
+        let limit = limit_s.and_then(|limit| Duration::try_from_secs_f64(limit).ok());
+        let pc = self.pc.get().cloned().unwrap_or_default();
+        let current = self.open.iter().find(|o| Some(o.app.pid) == self.current);
+        let started = match current {
+            Some(open) => sampler
+                .start_recording(open.game(), pc, open.app.pid, limit)
+                .map_err(|error| error.to_string()),
+            None => Err("nenhum jogo aberto".into()),
+        };
+        self.recording = started.is_ok();
+        let problem = started.err();
+        if problem.is_some() {
+            self.panel.flash("Sem gravar: veja o Coolhead".into());
+        }
+        self.sessions.lock().now.problem = problem;
+    }
+
+    /// Descobre o jogo da frente. Devolve o processo quando ele está mesmo na frente agora.
+    fn look(&mut self) -> Option<u32> {
+        let app = RunningApp::foreground()?;
+        let pid = app.pid;
+        if pid == std::process::id() {
+            return None;
+        }
+        if !self.open.iter().any(|open| open.app.pid == pid) {
+            let name = self.panel.game_name(&app.path)?;
+            self.open.push(Open::new(app, name, now_ms()));
+            // O resumo da partida anterior dá lugar ao jogo aberto.
+            self.sessions.lock().now.finished = None;
+        }
+        self.current = Some(pid);
+        Some(pid)
+    }
+
+    /// Uma vez por segundo, logo depois de ler os sensores.
+    pub fn step(&mut self, snapshot: &Snapshot, sampler: &mut Sampler) {
+        let elapsed = self.last.elapsed().as_secs_f64();
+        self.last = Instant::now();
+        let front = self.look();
+        for open in &mut self.open {
+            let in_front = front == Some(open.app.pid);
+            open.add_frames(
+                sampler.frames_after(open.app.pid, open.counted_ms),
+                in_front,
+            );
+            if in_front {
+                // Depois de o PC dormir, a volta traria horas que ninguém jogou.
+                open.duration_s += elapsed.min(5.0);
+                let at_ms = snapshot.timestamp_ms;
+                Peak::keep(&mut open.cpu, snapshot.cpu.temperature_c, at_ms);
+                let gpu = snapshot.gpus.first().and_then(|gpu| gpu.temperature_c);
+                Peak::keep(&mut open.gpu, gpu, at_ms);
+            }
+        }
+        self.close_exited();
+        if let Some(finished) = sampler.take_finished() {
+            self.recording = false;
+            self.recorded(finished);
+        }
+        self.sessions.lock().now.fps_state = snapshot.fps_state;
+        self.send(sampler);
+    }
+
+    fn close_exited(&mut self) {
+        let exited = |open: &mut Open| open.app.has_exited();
+        for open in self.open.extract_if(.., exited).collect::<Vec<_>>() {
+            if self.current == Some(open.app.pid) {
+                self.current = None;
+            }
+            if let Some(played) = open.finish(now_ms()) {
+                self.sessions.add(played, true);
+            }
+        }
+    }
+
+    fn recorded(&mut self, finished: anyhow::Result<Session>) {
+        let session = match finished {
+            Ok(session) => session,
+            Err(error) => {
+                self.sessions.lock().now.problem = Some(error.to_string());
+                self.panel.flash("Nada gravado".into());
+                return;
+            }
+        };
+        let played = Played::from_recording(&session);
+        self.panel.flash(format!(
+            "Gravado: {}, média {:.0}",
+            short(played.duration_s),
+            session.summary.stats.average_fps
+        ));
+        if let Err(error) = self.store.save(&session) {
+            self.sessions.lock().now.problem = Some(error.to_string());
+        }
+        // O jogo fechou no meio: quem conta a história é o resumo da partida inteira.
+        let shared = self.sessions.lock();
+        let told = session.summary.end == SessionEnd::GameClosed
+            && shared
+                .played
+                .iter()
+                .any(|other| Some(other.id) == shared.now.finished && other.key() == played.key());
+        drop(shared);
+        self.sessions.add(played, !told);
+    }
+
+    /// Conta para o overlay e para a tela o que está acontecendo.
+    fn send(&self, sampler: &Sampler) {
+        let status = sampler.recording_status();
+        self.panel
+            .set_recording(status.as_ref().map(|status| status.elapsed_s));
+        let current = self.open.iter().find(|o| Some(o.app.pid) == self.current);
+        let fps = current.and_then(|open| open.stats.fps());
+        let mut shared = self.sessions.lock();
+        shared.now.game = current.map(|open| NowGame {
+            name: open.name.clone(),
+            seconds: open.duration_s,
+            fps,
+        });
+        shared.now.recording = status.map(|status| NowRecording {
+            game: status.game.name,
+            elapsed_s: status.elapsed_s,
+            limit_s: status.limit_s,
+            marks: status.marks,
+            fps,
+        });
+        let now = shared.now.clone();
+        drop(shared);
+        let _ = self.app.emit("sessions", now);
+    }
+
+    /// A leitura caiu: o medidor volta com o relógio do zero e a gravação se perde.
+    pub fn interrupted(&mut self) {
+        for open in &mut self.open {
+            open.counted_ms = f64::NEG_INFINITY;
+            open.stats.pause();
+        }
+        self.panel.set_recording(None);
+        let mut shared = self.sessions.lock();
+        shared.now.recording = None;
+        if std::mem::take(&mut self.recording) {
+            shared.now.problem = Some("a leitura parou no meio da gravação".into());
+            drop(shared);
+            self.panel.flash("A leitura parou, nada gravado".into());
+        }
+    }
+
+    /// O app está fechando: salva a gravação e as partidas abertas.
+    pub fn close(&mut self, sampler: &mut Sampler) {
+        if sampler.recording_status().is_some() {
+            sampler.stop_recording();
+        }
+        if self.recording {
+            for _ in 0..CLOSING_TRIES {
+                std::thread::sleep(Duration::from_millis(500));
+                if sampler.sample().is_err() {
+                    break;
+                }
+                if let Some(finished) = sampler.take_finished() {
+                    self.recorded(finished);
+                    break;
+                }
+            }
+        }
+        for open in std::mem::take(&mut self.open) {
+            if let Some(played) = open.finish(now_ms()) {
+                self.sessions.add(played, false);
+            }
+        }
+    }
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |time| time.as_millis() as u64)
+}
+
+/// "2:14" ou "1:02:14".
+pub fn clock(seconds: f64) -> String {
+    let seconds = seconds.max(0.0) as u64;
+    let (hours, minutes, seconds) = (seconds / 3_600, seconds / 60 % 60, seconds % 60);
+    if hours > 0 {
+        format!("{hours}:{minutes:02}:{seconds:02}")
+    } else {
+        format!("{minutes}:{seconds:02}")
+    }
+}
+
+/// "45 s" ou "3 min".
+fn short(seconds: f64) -> String {
+    let seconds = seconds.round() as u64;
+    if seconds < 60 {
+        format!("{seconds} s")
+    } else {
+        format!("{} min", (seconds + 30) / 60)
+    }
+}
+
+#[derive(Serialize)]
+pub struct SessionsInfo {
+    now: Now,
+    rows: Vec<Row>,
+}
+
+#[tauri::command(async)]
+pub fn sessions_info(sessions: State<Arc<Sessions>>) -> SessionsInfo {
+    let shared = sessions.lock();
+    SessionsInfo {
+        now: shared.now.clone(),
+        rows: rows(&shared.played),
+    }
+}
+
+#[tauri::command]
+pub fn start_recording(sessions: State<Arc<Sessions>>, limit_s: Option<f64>) {
+    sessions.order(Order::Start { limit_s });
+}
+
+#[tauri::command]
+pub fn stop_recording(sessions: State<Arc<Sessions>>) {
+    sessions.order(Order::Stop);
+}
+
+/// Fecha o cartão da última partida. Ela continua na lista.
+#[tauri::command]
+pub fn close_summary(sessions: State<Arc<Sessions>>) {
+    sessions.lock().now.finished = None;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn played(id: u64, low: f64, duration_s: f64, recorded: bool) -> Played {
+        Played {
+            id,
+            ended_ms: id,
+            game: Game {
+                name: "Jogo".into(),
+                path: Some(PathBuf::from(if id % 2 == 0 {
+                    r"C:\Jogo.exe"
+                } else {
+                    r"c:\jogo.EXE"
+                })),
+            },
+            recorded,
+            duration_s,
+            average_fps: Some(120.0),
+            low_1pct_fps: Some(low),
+            cpu: None,
+            gpu: None,
+            worst: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_record_needs_to_beat_an_earlier_game() {
+        let list = [
+            played(1, 96.0, 400.0, false),
+            // Empate depois de arredondar.
+            played(2, 96.4, 400.0, false),
+            // Curta demais.
+            played(3, 140.0, 90.0, false),
+            // Gravação só disputa com gravação.
+            played(4, 130.0, 60.0, true),
+            played(5, 101.0, 400.0, false),
+            played(6, 100.0, 400.0, false),
+        ];
+        let over: Vec<_> = rows(&list).into_iter().map(|row| row.record_over).collect();
+        assert_eq!(over, [None, Some(96.0), None, None, None, None]);
+    }
+
+    #[test]
+    fn the_portrait_keeps_the_slowest_frames_and_stays_small() {
+        let mut slices = Slices::default();
+        for frame in 0..400_000 {
+            slices.add(if frame == 200_000 { 90.0 } else { 7.0 });
+        }
+        let worst = slices.finish();
+        assert!((SLICES / 2..=SLICES).contains(&worst.len()));
+        assert_eq!(worst.iter().filter(|ms| **ms == 90.0).count(), 1);
+    }
+
+    #[test]
+    fn times_are_short() {
+        assert_eq!(clock(134.9), "2:14");
+        assert_eq!(clock(3_734.0), "1:02:14");
+        assert_eq!([short(45.0), short(200.0)], ["45 s", "3 min"]);
+    }
+}

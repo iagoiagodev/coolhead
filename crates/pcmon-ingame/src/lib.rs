@@ -49,7 +49,7 @@ impl ImguiRenderLoop for Panel {
                 self.reset_at = Some(now);
                 self.updated = None;
             }
-            if old.is_none_or(|old| old.config != state.config) {
+            if old.is_none_or(|old| old.config != state.config || old.notice != state.notice) {
                 self.updated = None;
             }
             self.state = Some(state);
@@ -61,7 +61,13 @@ impl ImguiRenderLoop for Panel {
         if self.updated.is_none_or(|updated| now - updated >= REFRESH) {
             self.updated = Some(now);
             let since_reset = self.reset_at.map(|reset| now - reset);
-            self.view = view(&state.config, &state.readings, &self.stats, since_reset);
+            self.view = view(
+                &state.config,
+                &state.readings,
+                &self.stats,
+                since_reset,
+                state.notice.as_ref(),
+            );
         }
     }
 

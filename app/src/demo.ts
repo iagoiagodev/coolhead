@@ -11,6 +11,7 @@ import type {
 } from "./panel";
 import type { Outcome, PcSetup, Range, Run, Score } from "./bench";
 import type { AiApp, AiInfo } from "./ai";
+import type { Now, Played, SessionsInfo } from "./played";
 import type { Snapshot, SystemInfo } from "./types";
 import type { BenchInfo, BenchPc } from "./useBench";
 
@@ -99,6 +100,7 @@ export function demoPanel(situation: Situation, fahrenheit = false): PanelInfo {
     accent: "#ff7f5c",
     items: { line: base, compact, text: base, full: all, bar: all },
     fahrenheit,
+    mark: false,
   };
   const quiet = ["off", "no_games", "waiting"].includes(situation);
   const key = (number: number) => ({ ctrl: true, alt: true, shift: false, key: number });
@@ -117,6 +119,8 @@ export function demoPanel(situation: Situation, fahrenheit = false): PanelInfo {
       { action: "panel_style", hotkey: key(120), state: "active" },
       { action: "pick_window", hotkey: key(116), state: "active" },
       { action: "reset_stats", hotkey: key(117), state: "active" },
+      { action: "toggle_recording", hotkey: key(119), state: "active" },
+      { action: "mark", hotkey: key(121), state: "active" },
     ],
     window: null,
   };
@@ -136,6 +140,7 @@ export function demoView(config: PanelConfig): PanelView {
   return {
     style: config.style,
     outline: config.style === "text",
+    mark: config.mark,
     fahrenheit: config.fahrenheit,
     fps: has("fps") ? "—" : null,
     frame_time: has("frame_time") ? "—" : null,
@@ -333,6 +338,55 @@ export function demoAi(state: string): AiInfo {
 }
 
 /** O PC de exemplo. Só fora do aplicativo. */
+/** `?jogos=nenhum|vazio|aberto|permissao|gravando|resumo|semfps` */
+export function demoSessions(state: string): SessionsInfo {
+  const now = Date.now();
+  const game = "Jogo de exemplo";
+  const make = (name: string, hoursAgo: number, minutes: number, low: number | null, rest: Partial<Played> = {}) => {
+    const ended = now - hoursAgo * 3_600_000;
+    const average = low && low * 1.3;
+    return {
+      id: ended - minutes * 60_000,
+      ended_ms: ended,
+      game: { name, path: null },
+      recorded: false,
+      duration_s: minutes * 60,
+      average_fps: average,
+      low_1pct_fps: low,
+      cpu: { celsius: 78, at_ms: ended - 2_400_000 },
+      gpu: { celsius: 74, at_ms: ended - 800_000 },
+      worst: average ? demoWorst(1000 / average, 90) : [],
+      key: name,
+      record_over: null,
+      ...rest,
+    } satisfies Played;
+  };
+  const rows = [
+    make(game, 0.02, 72, state === "semfps" ? null : 101, { record_over: state === "semfps" ? null : 96 }),
+    make("Corrida de exemplo", 5, 38, 71),
+    make(game, 27, 3, 98, { recorded: true }),
+    make(game, 51, 64, 96),
+    make("Jogo sem leitura", 80, 25, null),
+  ];
+  const quiet: Now = {
+    game: null,
+    recording: null,
+    fps_state: "ready",
+    finished: null,
+    problem: null,
+    revision: 0,
+  };
+  const recording = { game, elapsed_s: 134, limit_s: 300, marks: 1, fps: 142 };
+  const changes: Record<string, Partial<Now>> = {
+    aberto: { game: { name: game, seconds: 760, fps: 142 } },
+    permissao: { game: { name: game, seconds: 760, fps: null }, fps_state: "needs_permission" },
+    gravando: { game: { name: game, seconds: 760, fps: 142 }, recording },
+    resumo: { finished: rows[0].id },
+    semfps: { finished: rows[0].id },
+  };
+  return { now: { ...quiet, ...changes[state] }, rows: state === "vazio" ? [] : rows };
+}
+
 export const EXAMPLE_INFO: SystemInfo = {
   os: "Windows 11",
   cpu: {

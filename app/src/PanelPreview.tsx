@@ -114,6 +114,13 @@ function chartLine(times: number[]): string {
 }
 const CHART_POINTS = 120;
 
+/** A marca do overlay, nas medidas de crates/pcmon-ingame/src/draw.rs. */
+const MiniCunha = ({ size }: { size: number }) => (
+  <svg className="mini-cunha" width={size} height={size} viewBox="0 0 20 20" aria-hidden="true">
+    <path d="M10.6 10L16.9 15A8.8 8.8 0 1 1 16.9 5Z" />
+  </svg>
+);
+
 export function Overlay(props: { view: PanelView; config: PanelConfig; chart?: number[] }) {
   const { view, config, chart: times = [] } = props;
   const compact = view.style === "compact";
@@ -159,7 +166,7 @@ export function Overlay(props: { view: PanelView; config: PanelConfig; chart?: n
         <div className="top-row">
           {view.fps != null && (
             <span className="fps">
-              <b>{view.fps}</b> FPS
+              <b>{view.fps}</b> {view.mark ? <MiniCunha size={view.style === "line" ? 15 : 22} /> : "FPS"}
             </span>
           )}
           {card && view.frame_time != null && (
@@ -208,7 +215,12 @@ export function Overlay(props: { view: PanelView; config: PanelConfig; chart?: n
           ))}
         </div>
       )}
-      {view.note && <span className="note">{view.note}</span>}
+      {view.note && (
+        <span className={view.note.quiet ? "notice-line quiet" : "notice-line"}>
+          {view.note.recording && <MiniCunha size={11} />}
+          {view.note.text}
+        </span>
+      )}
     </div>
   );
 }

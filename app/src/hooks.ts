@@ -171,6 +171,7 @@ export interface Settings {
   level: Level;
   fahrenheit: boolean;
   animations: boolean;
+  sounds: boolean;
 }
 
 const KEY = "coolhead";
@@ -180,6 +181,7 @@ const DEFAULTS: Settings = {
   level: "simples",
   fahrenheit: false,
   animations: true,
+  sounds: false,
 };
 
 function load(): Settings {

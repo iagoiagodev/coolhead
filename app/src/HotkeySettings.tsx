@@ -31,6 +31,18 @@ const ACTIONS: Record<HotkeyAction, { icon: IconName; name: string; use: string;
     name: "Zerar média, 1% low e 0,1% low",
     use: "zerar a média, o 1% low e o 0,1% low",
   },
+  toggle_recording: {
+    icon: "gravar",
+    name: "Começar ou parar a gravação",
+    use: "começar ou parar a gravação",
+    help: "O resultado fica na tela Jogos",
+  },
+  mark: {
+    icon: "ok",
+    name: "Marcar um momento",
+    use: "marcar um momento",
+    help: "Só vale durante uma gravação",
+  },
 };
 
 interface Refused {

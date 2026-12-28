@@ -1,0 +1,50 @@
+import { useEffect, useState } from "react";
+import { Cunha } from "./parts";
+import { DEMO } from "./useBench";
+
+const SEEN_KEY = "coolhead-novidades";
+/** O que mudou em cada versão, em até quatro linhas. */
+const NEWS: Record<string, string[]> = {
+  "0.2.0": [
+    "Tela Jogos, com o resumo e os recordes de cada partida.",
+    "Grave um trecho do jogo e marque momentos pelo teclado.",
+    "Testes de processador, placa, memória e disco.",
+    "Overlay em qualquer janela, com estilo novo.",
+  ],
+};
+
+/** A lista desta versão, uma vez só. Quem acabou de instalar não tem o que comparar. */
+export function useNews(version: string, firstTime: boolean) {
+  const [items, setItems] = useState<string[] | null>(null);
+  const seen = () => localStorage.setItem(SEEN_KEY, version);
+  useEffect(() => {
+    if (!version) return;
+    if (DEMO) setItems(NEWS[new URLSearchParams(location.search).get("novidades") ?? ""] ?? null);
+    else if (firstTime || !NEWS[version]) seen();
+    else if (localStorage.getItem(SEEN_KEY) !== version) setItems(NEWS[version]);
+  }, [version]);
+  const close = () => {
+    seen();
+    setItems(null);
+  };
+  return { items, close };
+}
+
+export function NewsCard({ version, items, close }: { version: string; items: string[]; close: () => void }) {
+  return (
+    <section className="news-card" aria-labelledby="novidades">
+      <h2 id="novidades">
+        <Cunha size={26} mouth="open" />
+        Novo no {version}
+      </h2>
+      <ol>
+        {items.map((item) => (
+          <li key={item}>{item}</li>
+        ))}
+      </ol>
+      <button type="button" className="button" onClick={close}>
+        Fechar
+      </button>
+    </section>
+  );
+}

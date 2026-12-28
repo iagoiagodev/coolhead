@@ -17,13 +17,15 @@ use pcmon_core::{
     same_program, save_settings,
 };
 use pcmon_overlay::{
-    FrameStats, MemoryReadings, PanelConfig, PanelState, PanelWriter, PartReadings, Position,
-    Protected, Readings, Unsupported, View, anti_cheat_in_game, anti_cheat_on_pc, attach, view,
+    FrameStats, MemoryReadings, Notice, PanelConfig, PanelState, PanelWriter, PartReadings,
+    Position, Protected, Readings, Unsupported, View, anti_cheat_in_game, anti_cheat_on_pc, attach,
+    view,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 
 use crate::floating::{self, Size};
+use crate::sessions::{Order, clock};
 
 const TICK: Duration = Duration::from_secs(1);
 const CHECK_ANTI_CHEAT: Duration = Duration::from_secs(5);
@@ -37,14 +39,18 @@ const DRAWING_LIMIT: Duration = Duration::from_secs(15);
 const RESET_NOTE: Duration = Duration::from_secs(8);
 /// Por quanto tempo a tela mostra que a janela escolhida tem anti-cheat.
 const REFUSED_NOTE: Duration = Duration::from_secs(8);
+/// Por quanto tempo o overlay mostra um recado como "Marcado 2:14".
+const FLASH: Duration = Duration::from_secs(2);
 /// Sem quadros novos por esse tempo, a janela parou de desenhar.
 const NO_FRAMES: Duration = Duration::from_secs(2);
 /// Só os atalhos que já fazem alguma coisa.
-const ACTIONS: [HotkeyAction; 4] = [
+const ACTIONS: [HotkeyAction; 6] = [
     HotkeyAction::TogglePanel,
     HotkeyAction::PanelStyle,
     HotkeyAction::PickWindow,
     HotkeyAction::ResetStats,
+    HotkeyAction::ToggleRecording,
+    HotkeyAction::Mark,
 ];
 
 fn first_hotkeys() -> Bindings {
@@ -170,6 +176,21 @@ struct Chosen {
 }
 
 impl Shared {
+    /// O recado do overlay agora.
+    fn notice(&self) -> Option<Notice> {
+        let flash = self.flash.as_ref().filter(|(_, at)| at.elapsed() < FLASH);
+        if let Some((text, _)) = flash {
+            return Some(Notice {
+                text: text.clone(),
+                recording: false,
+            });
+        }
+        self.recording.map(|started| Notice {
+            text: format!("Gravando {}", clock(started.elapsed().as_secs_f64())),
+            recording: true,
+        })
+    }
+
     /// O overlay vai para esta janela. Se ela já teve o overlay, as contas continuam.
     fn put_on(&mut self, window: AppWindow, name: String, from_game: bool) {
         let same = |chosen: &mut Chosen| chosen.window.id() == window.id();
@@ -235,6 +256,9 @@ struct Shared {
     refused: Option<Refused>,
     /// Jogo que está com o overlay por dentro.
     in_game: Option<u32>,
+    /// Quando a gravação começou.
+    recording: Option<Instant>,
+    flash: Option<(String, Instant)>,
 }
 
 pub struct Panel {
@@ -245,6 +269,7 @@ pub struct Panel {
     wake: Sender<()>,
     /// Acorda a thread que abre a janela do overlay.
     open: Sender<()>,
+    orders: Sender<Order>,
 }
 
 #[derive(Default)]
@@ -344,11 +369,12 @@ impl Panel {
         app: AppHandle,
         file: PathBuf,
         dll: PathBuf,
+        orders: Sender<Order>,
         closing: Arc<AtomicBool>,
     ) -> (Arc<Self>, JoinHandle<()>) {
         let (wake, wakes) = channel();
         let (open, opens) = channel();
-        let panel = Arc::new(Self::new(file, wake, open));
+        let panel = Arc::new(Self::new(file, wake, open, orders));
         let bindings = panel.lock().saved.hotkeys.clone();
         let (floating, handle) = (Arc::clone(&panel), app.clone());
         std::thread::spawn(move || floating::run(&handle, &floating, &opens));
@@ -364,7 +390,7 @@ impl Panel {
         (panel, thread)
     }
 
-    fn new(file: PathBuf, wake: Sender<()>, open: Sender<()>) -> Self {
+    fn new(file: PathBuf, wake: Sender<()>, open: Sender<()>, orders: Sender<Order>) -> Self {
         Self {
             shared: Mutex::new(Shared {
                 saved: Saved::read(&file),
@@ -383,12 +409,15 @@ impl Panel {
                 rested: None,
                 refused: None,
                 in_game: None,
+                recording: None,
+                flash: None,
             }),
             file,
             hotkeys: Mutex::default(),
             apps: Mutex::default(),
             wake,
             open,
+            orders,
         }
     }
 
@@ -432,6 +461,37 @@ impl Panel {
         }
     }
 
+    /// `elapsed_s` é há quanto tempo está gravando.
+    pub fn set_recording(&self, elapsed_s: Option<f64>) {
+        let started = elapsed_s.and_then(|elapsed| {
+            Instant::now().checked_sub(Duration::try_from_secs_f64(elapsed).ok()?)
+        });
+        let mut shared = self.lock();
+        let changed = shared.recording.is_some() != started.is_some();
+        shared.recording = started;
+        drop(shared);
+        if changed {
+            self.wake();
+        }
+    }
+
+    /// Mostra um recado no overlay por 2 segundos.
+    pub fn flash(&self, text: String) {
+        self.lock().flash = Some((text, Instant::now()));
+        self.wake();
+    }
+
+    /// O nome, se for um jogo: a pessoa pôs na lista do overlay ou o Windows conhece como jogo.
+    pub fn game_name(&self, path: &Path) -> Option<String> {
+        if let Some(game) = self.lock().saved.game(path) {
+            return Some(game.name.clone());
+        }
+        // A lista de programas pode estar sendo feita agora: fica para a próxima leitura.
+        let mut apps = self.apps.try_lock().ok()?;
+        let library = &mut apps.reader().ok()?.library;
+        (library.kind(path) == AppKind::Game).then(|| library.name(path))
+    }
+
     pub fn window(&self) -> Option<Arc<AppWindow>> {
         let shared = self.lock();
         shared
@@ -470,6 +530,7 @@ impl Panel {
                 &shared.readings,
                 &chosen.stats,
                 since_reset.filter(|time| *time < RESET_NOTE),
+                shared.notice().as_ref(),
             ),
             config,
             chart: chosen.stats.chart().collect(),
@@ -564,7 +625,7 @@ impl Panel {
         let stats = chosen.map_or(&none, |chosen| &chosen.stats);
         Info {
             on: shared.saved.on,
-            view: view(&config, &shared.readings, stats, None),
+            view: view(&config, &shared.readings, stats, None, None),
             config,
             status: shared.status.clone(),
             reset_seconds: shared
@@ -635,6 +696,12 @@ fn press(panel: &Arc<Panel>, action: HotkeyAction) {
                 let panel = Arc::clone(panel);
                 std::thread::spawn(move || panel.choose_focused(window));
             }
+        }
+        HotkeyAction::ToggleRecording => {
+            let _ = panel.orders.send(Order::Toggle);
+        }
+        HotkeyAction::Mark => {
+            let _ = panel.orders.send(Order::Mark);
         }
         _ => {}
     }
@@ -775,6 +842,7 @@ impl Worker {
                 readings: shared.readings.clone(),
                 visible: shared.saved.on,
                 reset: shared.reset,
+                notice: shared.notice(),
             });
         }
     }
@@ -1210,7 +1278,8 @@ mod tests {
         let again = || AppWindow::find(id).unwrap();
         let (wake, _wakes) = channel();
         let (open, _opens) = channel();
-        let panel = Panel::new(PathBuf::from(r"X:\nada\overlay.json"), wake, open);
+        let (orders, _) = channel();
+        let panel = Panel::new(PathBuf::from(r"X:\nada\overlay.json"), wake, open, orders);
         let count = |ms| panel.add_frames(FpsState::Ready, |_, _| vec![(ms, ms)]);
         panel.change(|saved| {
             saved.config.style = PanelStyle::Full;

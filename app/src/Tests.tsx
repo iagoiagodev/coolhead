@@ -408,7 +408,7 @@ const Seal = () => (
   </span>
 );
 
-function Portrait({ worst, size }: { worst: number[]; size: number }) {
+export function Portrait({ worst, size }: { worst: number[]; size: number }) {
   const drawing = portrait(worst, size);
   if (!drawing) return null;
   return (
