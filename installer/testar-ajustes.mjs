@@ -51,11 +51,7 @@ const points = () =>
 
 let page;
 async function open() {
-  spawn(`${app}\\Coolhead.exe`, {
-    detached: true,
-    stdio: "ignore",
-    env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` },
-  }).unref();
+  spawn(`${app}\\Coolhead.exe`, { detached: true, stdio: "ignore" }).unref();
   const target = await until(async () => {
     try {
       const list = await (await fetch(`http://127.0.0.1:${PORT}/json`)).json();
@@ -113,6 +109,11 @@ const choose = () =>
 const kill = () => execFileSync("taskkill", ["/f", "/im", "Coolhead.exe"]);
 
 async function main() {
+  // Abre a porta de teste da parte visual. O WebView2 ignora a variável de ambiente em programa de administrador.
+  powershell(`
+    $key = 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments'
+    New-Item $key -Force | Out-Null
+    Set-ItemProperty $key Coolhead.exe '--remote-debugging-port=${PORT}'`);
   // Num Windows novo a gravação já vem desligada: liga para ter o que mudar.
   powershell(`
     $key = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR'
@@ -177,6 +178,7 @@ try {
   await main();
 } catch (error) {
   check("roteiro", false, `${error}`);
+  console.log(powershell("Get-CimInstance Win32_Process -Filter \"Name='Coolhead.exe' or Name='msedgewebview2.exe'\" | ForEach-Object CommandLine"));
   if (page) await Promise.race([picture("erro"), sleep(5000)]);
 }
 try {
