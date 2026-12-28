@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   axis,
+  bestText,
   changeSentence,
   changeText,
   chartPath,
@@ -12,7 +13,9 @@ import {
   duringTest,
   endText,
   history,
+  isRecord,
   liveValue,
+  portrait,
   progress,
   remaining,
   when,
@@ -105,4 +108,27 @@ test("diz por que o teste não acabou", () => {
   assert.equal(endText({ kind: "finished" }), null);
   assert.match(endText({ kind: "too_hot", part: "gpu" })!, /placa de vídeo chegou no limite/);
   assert.match(endText({ kind: "failed", part: "disk", reason: "falta espaço" })!, /disco.*falta espaço/);
+});
+
+test("recorde só com resultado anterior e ganho acima da variação", () => {
+  assert.equal(isRecord(gpu, [gpu]), false);
+  assert.equal(isRecord(gpu, [gpu, oldGpu]), true);
+  assert.equal(isRecord(oldGpu, [gpu, oldGpu]), false);
+  const tie = { ...oldGpu, average_fps: 95 } as typeof gpu;
+  assert.equal(isRecord(gpu, [gpu, tie]), false);
+  assert.equal(isRecord(gpu, [gpu, { ...oldGpu, device: "Outra placa" }]), false);
+  assert.equal(isRecord(gpu, history([gpu, { ...oldGpu, version: 0 }], "gpu")), false);
+  assert.equal(bestText(gpu, [gpu, oldGpu]), "O melhor dos 2 testes desta placa");
+  assert.equal(bestText(oldGpu, [gpu, oldGpu]), "O melhor desta placa é 96 FPS");
+  const ten = Array.from({ length: 10 }, (_, i) => ({ ...oldGpu, id: gpu.id - i }));
+  assert.equal(bestText(ten[0], ten), "Teste nº 10 desta placa.");
+});
+
+test("o retrato só aparece com quadros medidos e separa os lentos", () => {
+  assert.equal(portrait([], 136), null);
+  const even = portrait(Array(144).fill(8), 636)!;
+  assert.equal(even.normal.split("M").length - 1, 144);
+  assert.equal(even.slow, "");
+  const spiky = portrait(Array.from({ length: 144 }, (_, i) => (i === 70 ? 30 : 8)), 636)!;
+  assert.equal(spiky.slow.split("M").length - 1, 1);
 });

@@ -2,6 +2,7 @@
 
 mod ai;
 mod floating;
+mod icon;
 mod panel;
 mod permission;
 mod tests;
@@ -129,13 +130,21 @@ fn main() {
             updates::install_update
         ])
         // A janela do overlay sozinha não pode manter o app aberto.
-        .on_window_event(|window, event| {
-            if window.label() == "main" && matches!(event, WindowEvent::Destroyed) {
-                window.app_handle().exit(0);
+        .on_window_event(|window, event| match event {
+            _ if window.label() != "main" => {}
+            WindowEvent::Destroyed => window.app_handle().exit(0),
+            WindowEvent::ScaleFactorChanged { .. } => {
+                if let Some(window) = window.get_webview_window("main") {
+                    let _ = icon::fit(&window);
+                }
             }
+            _ => {}
         })
         .setup(move |app| {
             let handle = app.handle().clone();
+            if let Some(window) = app.get_webview_window("main") {
+                icon::fit(&window)?;
+            }
             let presentmon = app.path().resolve(
                 "presentmon/PresentMon-2.6.1-x64.exe",
                 BaseDirectory::Resource,

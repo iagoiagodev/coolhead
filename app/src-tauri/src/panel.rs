@@ -67,6 +67,9 @@ struct Saved {
     config: PanelConfig,
     games: Vec<SavedGame>,
     hotkeys: Bindings,
+    /// O Compacto já passou para a lista nova. Falta nos arquivos de antes dela.
+    #[serde(default)]
+    compact_renewed: bool,
 }
 
 impl Default for Saved {
@@ -76,6 +79,7 @@ impl Default for Saved {
             config: PanelConfig::default(),
             games: Vec::new(),
             hotkeys: first_hotkeys(),
+            compact_renewed: true,
         }
     }
 }
@@ -84,6 +88,10 @@ impl Saved {
     fn read(path: &Path) -> Self {
         let mut saved: Self = load_settings(path).unwrap_or_default();
         saved.config = saved.config.normalized();
+        if !saved.compact_renewed {
+            saved.config.renew_compact();
+            saved.compact_renewed = true;
+        }
         saved.hotkeys.retain(|(action, _)| ACTIONS.contains(action));
         // Quem já usava o app também ganha os atalhos novos, se as teclas estiverem livres.
         for (action, keys) in first_hotkeys() {
@@ -1078,6 +1086,8 @@ pub fn reset_hotkeys(panel: Shown<'_>) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    use pcmon_overlay::{Metric, PanelStyle};
+
     use super::*;
 
     #[test]
@@ -1105,6 +1115,39 @@ mod tests {
         let hotkeys = Saved::read(&file).hotkeys;
         std::fs::remove_dir_all(folder).unwrap();
         assert_eq!(find(&hotkeys, HotkeyAction::PickWindow), None);
+    }
+
+    #[test]
+    fn the_new_compact_arrives_once_and_only_for_who_never_changed_it() {
+        let folder = std::env::temp_dir().join(format!("coolhead-compacto-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("overlay.json");
+        let compact = |saved: &Saved| saved.config.items[&PanelStyle::Compact].clone();
+        let old = |items: &str| {
+            let text = format!(r#"{{"on":true,"config":{{"items":{{"compact":[{items}]}}}}}}"#);
+            std::fs::write(&file, text).unwrap();
+            Saved::read(&file)
+        };
+        let base = r#""fps","average","low_1","low_01","cpu_temperature","gpu_temperature""#;
+        let untouched = PanelConfig::default().items[&PanelStyle::Line].clone();
+        let mut renewed = old(base);
+        assert!(renewed.on);
+        assert_eq!(
+            compact(&renewed),
+            PanelConfig::default().items[&PanelStyle::Compact]
+        );
+
+        // O que a pessoa desliga depois da troca não volta, nem se sobrar a lista antiga.
+        renewed
+            .config
+            .items
+            .insert(PanelStyle::Compact, untouched.clone());
+        save_settings(&file, &renewed).unwrap();
+        assert_eq!(compact(&Saved::read(&file)), untouched);
+
+        let chosen = old(r#""fps","gpu_temperature""#);
+        assert_eq!(compact(&chosen), [Metric::Fps, Metric::GpuTemperature]);
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

@@ -9,10 +9,12 @@ import {
   type Reading,
   type Unit,
 } from "./logic";
-import { Curve } from "./parts";
+import { Cunha, Curve, Digits } from "./parts";
 import { TurnOn } from "./TurnOn";
 
 const MINUTES = 5;
+/** Espaço no fim da linha para a Cunha. */
+const TIP = 13;
 const CHARTS: [string, keyof Omit<Point, "t">, Unit][] = [
   ["Temperatura da placa de vídeo", "gpuTemp", "temp"],
   ["Temperatura do processador", "cpuTemp", "temp"],
@@ -99,17 +101,20 @@ function Chart(props: {
 }) {
   const [ref, { width, height }] = useSize<HTMLDivElement>();
   const toY = (value: number) => height - 2 - (Math.min(100, value) / 100) * (height - 4);
-  const line = trace(props.points, props.pick, MINUTES * 60_000, width, toY);
+  const line = trace(props.points, props.pick, MINUTES * 60_000, Math.max(0, width - TIP), toY);
   return (
     <figure>
       <figcaption>
         <h2>{props.name}</h2>
         <span>últimos {MINUTES} min</span>
-        <strong>{props.value}</strong>
+        <strong>
+          <Digits text={props.value} />
+        </strong>
       </figcaption>
       <div ref={ref}>
         <svg width={width} height={height} aria-hidden="true">
           <Curve line={line} floor={height} />
+          {line.last && <Cunha size={16} at={[line.last[0] + 4, line.last[1]]} />}
         </svg>
         {props.missing}
       </div>

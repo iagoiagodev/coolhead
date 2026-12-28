@@ -14,6 +14,7 @@
   --sobre-destaque: #2A0D04;
   --atencao: #FFC46B;
   --quente: #FF8FA3;
+  --frio: #8FC8F7;
 }
 [data-tema="grafite"][data-modo="claro"] {
   color-scheme: light;
@@ -28,6 +29,7 @@
   --sobre-destaque: #FFFFFF;
   --atencao: #7A4B00;
   --quente: #A3123A;
+  --frio: #1D62A3;
 }
 [data-tema="noite"][data-modo="escuro"] {
   color-scheme: dark;
@@ -42,6 +44,7 @@
   --sobre-destaque: #14102B;
   --atencao: #FFC46B;
   --quente: #FF8A6B;
+  --frio: #8FC8F7;
 }
 [data-tema="noite"][data-modo="claro"] {
   color-scheme: light;
@@ -56,6 +59,7 @@
   --sobre-destaque: #FFFFFF;
   --atencao: #7A4B00;
   --quente: #B8391B;
+  --frio: #1D62A3;
 }
 [data-tema="roxo"][data-modo="escuro"] {
   color-scheme: dark;
@@ -70,6 +74,7 @@
   --sobre-destaque: #14102B;
   --atencao: #FFC46B;
   --quente: #FF8A6B;
+  --frio: #8FC8F7;
 }
 [data-tema="roxo"][data-modo="claro"] {
   color-scheme: light;
@@ -84,6 +89,7 @@
   --sobre-destaque: #FFFFFF;
   --atencao: #7A4B00;
   --quente: #B8391B;
+  --frio: #1D62A3;
 }
 [data-tema="mono"][data-modo="escuro"] {
   color-scheme: dark;
@@ -98,6 +104,7 @@
   --sobre-destaque: #000000;
   --atencao: #FFC46B;
   --quente: #FF8A6B;
+  --frio: #8FC8F7;
 }
 [data-tema="mono"][data-modo="claro"] {
   color-scheme: light;
@@ -112,4 +119,5 @@
   --sobre-destaque: #FFFFFF;
   --atencao: #7A4B00;
   --quente: #B8391B;
+  --frio: #1D62A3;
 }

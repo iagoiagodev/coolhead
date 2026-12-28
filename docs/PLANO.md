@@ -162,6 +162,9 @@ Estado do painel dentro do jogo:
 - Print comum em exclusiva devolve uma imagem velha. Use `print_tela`, nos exemplos de `pcmon-ingame`.
 - Cinco estilos: Linha, Compacto e Só números (simples), Completo e Barra (avançados). Cada um guarda a
   própria lista de itens. No tamanho Médio, em 1920x1080, nenhum texto fica abaixo de 14 px.
+- O Compacto mostra de fábrica FPS, média, 1% low, 0,1% low, tempo por quadro com gráfico, temperatura e uso de CPU e
+  GPU, VRAM e RAM. Clock e watts vêm desligados. Quem tinha a lista antiga de fábrica passa para a nova uma vez só
+  (`compact_renewed` no `overlay.json`); lista escolhida não muda, e o que for desligado depois não volta.
 - O aplicativo empacotado foi testado no menu do It Takes Two: achou o jogo sozinho, mostrou os cinco
   estilos, mudou posição, tamanho, opacidade, cor e itens na hora, guardou as escolhas ao reabrir e saiu
   do jogo ao fechar. Mostrar/esconder, trocar de estilo e zerar pelo teclado funcionaram ali e no programa
@@ -368,6 +371,23 @@ uma IA usar as ferramentas de um programa. Vem desligado.
 
 Falta: conversa real com cada IA; saber se o aplicativo do ChatGPT usa a conexão na conversa comum ou só no Codex; ver se
 atualizar o Coolhead com uma IA aberta pede conversa nova; tirar a conexão das IAs ao desinstalar.
+
+## Personalidade
+
+A Cunha (a peça do símbolo) é quem vive no app: morde na abertura, anda na ponta da curva, vira o selo de recorde e
+muda de estado no topo quando há teste rodando ou peça quente. Tudo usa leitura real; sem leitura, não aparece.
+
+- Contador de leituras do dia: conta só o que foi lido de verdade, uma vez por segundo, enquanto o app está aberto.
+- Recorde: precisa passar o melhor teste anterior da mesma peça e da mesma versão do teste por mais que a margem de
+  ruído (3 %; no disco, 15 %). O primeiro teste não é recorde.
+- Retrato do teste: cada risco é o pior quadro de um pedaço do teste da placa. Só existe nos testes feitos a partir
+  desta versão. "Salvar retrato" gera um PNG de 1080x1080 no lugar que a pessoa escolher; nada é enviado.
+- Coral só no botão principal e em dado ao vivo. Azul só no estado frio.
+- Com as animações do Windows desligadas, tudo aparece parado e pronto.
+- Ícone: cada tamanho do `icon.ico` tem desenho próprio. Não usar `tauri icon`, que encolhe um só. `icon.rs` escolhe o
+  tamanho pela escala da tela. O app não tem ícone na bandeja; se ganhar, usar a mesma regra.
+- Falta: resumo depois do jogo, recorde da sessão e estado "gravando" (dependem das telas de Jogos), avisos do overlay
+  ao gravar e marcar, marca opcional no overlay, sons e o aviso de novidades depois de uma atualização.
 
 ## Etapas
 

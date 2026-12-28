@@ -31,6 +31,8 @@ export const HOUR = 3_600_000;
 /** O estado usa a média dos últimos segundos, para não piscar entre um e outro. */
 const AVERAGE_MS = 10_000;
 const NEAR_LIMIT_C = 10;
+/** Até esta parte do limite, a peça está fria. */
+const COLD_SHARE = 2 / 3;
 const SERVICE_START_MS = 5000;
 
 const CPU_REASON = {
@@ -199,6 +201,20 @@ export function readings(data: Snapshot): Group[] {
   ];
 }
 
+/** Quantas leituras vieram com valor. As que faltam não contam. */
+export const answering = (groups: Group[]) =>
+  groups.flatMap((group) => group.rows).filter((row) => row.value != null).length;
+
+export interface Today {
+  day: string;
+  readings: number;
+}
+/** Soma as leituras do dia. Vira zero à meia-noite do PC. */
+export function countToday(old: Today | null, readings: number, now: Date): Today {
+  const day = now.toDateString();
+  return { day, readings: (old?.day === day ? old.readings : 0) + readings };
+}
+
 export function widen(ranges: Ranges, groups: Group[]): Ranges {
   const next = { ...ranges };
   for (const { id, value } of groups.flatMap((group) => group.rows)) {
@@ -241,7 +257,7 @@ export function format(value: Reading | undefined, unit: Unit, fahrenheit = fals
   return bare ? number : number + SUFFIX[unit];
 }
 
-export type State = "ok" | "atencao" | "quente" | "semlimite" | "semleitura" | "carregando";
+export type State = "frio" | "ok" | "atencao" | "quente" | "semlimite" | "semleitura" | "carregando";
 export type Part = "cpu" | "gpu";
 export interface Status {
   state: State;
@@ -299,6 +315,9 @@ export function partStatus(
   const temperature = Math.round(average(recent.map(pick))!);
   if (temperature >= limit) return { state: "quente", word: "Quente", note: HOT[part] };
   if (temperature >= limit - NEAR_LIMIT_C) return { state: "atencao", word: "Perto do limite" };
+  if (temperature <= limit * COLD_SHARE) {
+    return { state: "frio", word: part === "cpu" ? "Frio" : "Fria" };
+  }
   return { state: "ok", word: "Normal" };
 }
 

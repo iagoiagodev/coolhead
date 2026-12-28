@@ -11,7 +11,7 @@ import type {
 } from "./panel";
 import type { Outcome, PcSetup, Range, Run, Score } from "./bench";
 import type { AiApp, AiInfo } from "./ai";
-import type { Snapshot } from "./types";
+import type { Snapshot, SystemInfo } from "./types";
 import type { BenchInfo, BenchPc } from "./useBench";
 
 const GB = 1024 ** 3;
@@ -82,6 +82,7 @@ export function demoHour(state: string): Snapshot[] {
 /** `?overlay=` com uma situação de `panel.ts`. */
 export function demoPanel(situation: Situation, fahrenheit = false): PanelInfo {
   const base: Metric[] = ["fps", "average", "low_1", "low_01", "cpu_temperature", "gpu_temperature"];
+  const compact: Metric[] = [...base, "frame_time", "cpu_usage", "gpu_usage", "vram", "memory"];
   const all: Metric[] = [
     ...base,
     ...(["frame_time", "vram", "memory"] as const),
@@ -95,7 +96,7 @@ export function demoPanel(situation: Situation, fahrenheit = false): PanelInfo {
     scale_pct: 100,
     opacity_pct: 86,
     accent: "#ff7f5c",
-    items: { line: base, compact: base, text: base, full: all, bar: all },
+    items: { line: base, compact, text: base, full: all, bar: all },
     fahrenheit,
   };
   const quiet = ["off", "no_games", "waiting"].includes(situation);
@@ -189,6 +190,12 @@ const demoChart = (base: number, phase: number) =>
     return base * (1 + wave + ((i + Math.round(phase * 7)) % 23 === 9 ? 0.3 : 0));
   });
 
+const demoWorst = (base: number, phase: number) =>
+  Array.from({ length: 144 }, (_, i) => {
+    const wave = Math.sin(i * 0.12 + phase) * 0.08 + Math.sin(i * 1.7 + phase) * 0.05;
+    return base * (1.15 + wave + ((i * 7 + Math.round(phase)) % 41 < 2 ? 0.75 : 0));
+  });
+
 /** Um resultado por peça, `gain` vezes o de referência. */
 export function demoOutcomes(id: number, gain: number, note = ""): Outcome[] {
   const range = (average: number, max: number): Range => ({ average, max });
@@ -197,6 +204,7 @@ export function demoOutcomes(id: number, gain: number, note = ""): Outcome[] {
     version: 1,
     device: null,
     chart: demoChart(chart, gain * 9),
+    worst: score.part === "gpu" ? demoWorst(chart, gain * 90) : [],
     temperature_c: null,
     clock_mhz: null,
     power_w: null,
@@ -228,7 +236,7 @@ export function demoOutcomes(id: number, gain: number, note = ""): Outcome[] {
   ];
 }
 
-/** `?testes=lista|vazio|rodando|quente`, com `&peca=gpu` para abrir uma peça. */
+/** `?testes=lista|vazio|rodando|acaba|quente`, com `&peca=gpu` para abrir uma peça. */
 export function demoBench(state: string): { info: BenchInfo; pc: BenchPc } {
   const day = 86_400_000;
   const now = Date.now();
@@ -274,7 +282,7 @@ export function demoBench(state: string): { info: BenchInfo; pc: BenchPc } {
       seconds,
       results,
       view: {
-        run: state === "rodando" ? run : null,
+        run: state === "rodando" || state === "acaba" ? run : null,
         end: state === "quente" ? { kind: "too_hot", part: "gpu" } : null,
       },
     },
@@ -321,3 +329,44 @@ export function demoAi(state: string): AiInfo {
         : null,
   };
 }
+
+/** O PC de exemplo. Só fora do aplicativo. */
+export const EXAMPLE_INFO: SystemInfo = {
+  os: "Windows 11",
+  cpu: {
+    name: "AMD Ryzen 5 5600 6-Core Processor",
+    vendor: "AMD",
+    family: null,
+    model: null,
+    stepping: null,
+    cores: 6,
+    threads: 12,
+    base_clock_mhz: null,
+    socket: "AM4",
+    l2_kb: null,
+    l3_kb: null,
+    instructions: [],
+  },
+  board: null,
+  bios: null,
+  memory_modules: [0, 1].map((slot) => ({
+    slot: `DIMM ${slot}`,
+    manufacturer: null,
+    part_number: null,
+    capacity_bytes: 8 * 2 ** 30,
+    configured_speed: 3200,
+    voltage_mv: null,
+  })),
+  gpus: [
+    {
+      name: "NVIDIA GeForce RTX 4060",
+      driver: null,
+      vbios: null,
+      cores: null,
+      vram_bytes: 8 * 2 ** 30,
+      memory_bus_bits: null,
+    },
+  ],
+  disks: [{ model: "SSD de exemplo", size_bytes: 500e9, bus: "NVMe", kind: "SSD" }],
+  warnings: [],
+};

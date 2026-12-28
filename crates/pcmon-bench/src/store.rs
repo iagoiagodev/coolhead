@@ -21,6 +21,10 @@ pub struct Outcome {
     pub device: Option<String>,
     /// A medida principal durante o teste: ms por quadro, pontos, GB/s ou MB/s.
     pub chart: Vec<f32>,
+    /// O quadro mais demorado de cada parte do teste, em ms. Vazio nas outras peças e nos
+    /// resultados salvos antes de o app guardar isto.
+    #[serde(default)]
+    pub worst: Vec<f32>,
     pub temperature_c: Option<Range>,
     pub clock_mhz: Option<Range>,
     pub power_w: Option<Range>,
@@ -94,6 +98,7 @@ mod tests {
             },
             device: None,
             chart: vec![38.0, 39.0],
+            worst: Vec::new(),
             temperature_c: None,
             clock_mhz: None,
             power_w: None,

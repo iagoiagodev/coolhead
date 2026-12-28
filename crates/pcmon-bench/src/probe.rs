@@ -9,6 +9,8 @@ use serde::Serialize;
 
 /// Pontos do gráfico de um teste inteiro.
 pub const CHART_POINTS: u32 = 100;
+/// Partes de mesmo tempo em que o retrato divide o teste da placa de vídeo.
+pub const SLICES: usize = 144;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -40,6 +42,8 @@ pub struct Live {
     /// Na unidade da fase: pontos, ms por quadro, ns, GB/s ou MB/s.
     pub value: Option<f64>,
     pub chart: Vec<f32>,
+    /// O quadro mais demorado de cada parte do teste, em ms. Só na placa de vídeo.
+    pub worst: Vec<f32>,
 }
 
 #[derive(Default)]
@@ -79,9 +83,29 @@ impl Probe {
         }
     }
 
+    pub fn set_worst(&self, worst: Vec<f32>) {
+        self.live.lock().unwrap().worst = worst;
+    }
+
     pub fn live(&self) -> Live {
         self.live.lock().unwrap().clone()
     }
+}
+
+/// O quadro mais demorado em cada uma das `slices` partes de mesmo tempo. Um quadro que
+/// atravessa duas partes conta nas duas, então nenhuma fica vazia.
+pub fn worst_slices(frames: &[f64], slices: usize) -> Vec<f32> {
+    let total: f64 = frames.iter().sum();
+    let mut worst = vec![0.0_f32; slices];
+    let mut start = 0.0;
+    for &ms in frames {
+        let slice = |at: f64| ((at / total * slices as f64) as usize).min(slices - 1);
+        for value in &mut worst[slice(start)..=slice(start + ms)] {
+            *value = value.max(ms as f32);
+        }
+        start += ms;
+    }
+    worst
 }
 
 /// Repete `work` em cada thread e devolve quanto foi feito por segundo, já multiplicado por
@@ -170,6 +194,18 @@ mod tests {
         let four = throughput(&probe, Phase::AllCores, 4, SHORT, 1.0, |_| (), nap).unwrap();
         assert!(four > one * 2.0, "{one} {four}");
         assert_eq!(probe.live().chart.len(), CHART_POINTS as usize);
+    }
+
+    #[test]
+    fn each_slice_keeps_its_longest_frame() {
+        let mut frames = vec![10.0; 100];
+        frames[55] = 40.0;
+        let worst = worst_slices(&frames, 10);
+        assert_eq!(worst.len(), 10);
+        assert_eq!(worst.iter().filter(|ms| **ms == 40.0).count(), 1);
+        assert!(worst.iter().all(|ms| *ms >= 10.0));
+        // Um quadro só, mais longo que uma parte, preenche todas.
+        assert_eq!(worst_slices(&[500.0], 4), [500.0; 4]);
     }
 
     #[test]

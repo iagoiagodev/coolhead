@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { example } from "./demo.ts";
 import {
+  answering,
+  countToday,
   diskLabel,
   format,
   HOUR,
@@ -59,7 +61,7 @@ test("sem leitura diz o motivo e uma peça não derruba a outra", () => {
   const off = example({ cpuTemp: null, t: 60_000 });
   const points = [toPoint(example({ cpuTemp: null })), toPoint(off)];
   assert.equal(partStatus("cpu", off, points, false).canTurnOn, true);
-  assert.equal(partStatus("gpu", off, points, false).word, "Normal");
+  assert.equal(partStatus("gpu", off, points, false).word, "Fria");
   // Recém-aberto, o serviço ainda pode responder: não oferece o botão.
   assert.equal(partStatus("cpu", off, [toPoint(off)], false).state, "carregando");
 });
@@ -67,7 +69,7 @@ test("sem leitura diz o motivo e uma peça não derruba a outra", () => {
 test("um pico curto não muda o estado", () => {
   const calm = Array.from({ length: 9 }, (_, i) => toPoint(example({ t: i * 1000 })));
   const spike = example({ t: 9000, gpuTemp: 95 });
-  assert.equal(partStatus("gpu", spike, [...calm, toPoint(spike)], false).word, "Normal");
+  assert.equal(partStatus("gpu", spike, [...calm, toPoint(spike)], false).word, "Fria");
 });
 
 test("a máxima só fala em última hora quando há uma hora de leitura", () => {
@@ -100,4 +102,19 @@ test("nome dos discos", () => {
   assert.equal(diskLabel("0 C:"), "C:");
   assert.equal(diskLabel("1 D: E:"), "D: E:");
   assert.equal(diskLabel("2"), "Disco 2");
+});
+
+test("longe do limite a peça está fria", () => {
+  // Placa com limite de 83 °C: até 55 °C.
+  assert.deepEqual(statusOf("gpu", example({ gpuTemp: 54 })), { state: "frio", word: "Fria" });
+  assert.equal(statusOf("gpu", example({ gpuTemp: 60 })).state, "ok");
+  assert.equal(statusOf("cpu", example({ cpuTemp: 45 })).word, "Frio");
+});
+
+test("o contador soma só o que teve leitura e zera no outro dia", () => {
+  const all = answering(readings(example({})));
+  assert.ok(answering(readings(example({ gpuTemp: null }))) < all);
+  const today = countToday(null, 10, new Date(2026, 11, 27, 23, 59));
+  assert.equal(countToday(today, 12, new Date(2026, 11, 27, 23, 59)).readings, 22);
+  assert.equal(countToday(today, 12, new Date(2026, 11, 28)).readings, 12);
 });

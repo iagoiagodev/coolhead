@@ -28,6 +28,8 @@ export type Outcome = Score & {
   device: string | null;
   /** A medida principal durante o teste. Na placa de vídeo, ms por quadro. */
   chart: number[];
+  /** O quadro mais demorado de cada parte do teste, em ms. Vazio quando não foi guardado. */
+  worst: number[];
   temperature_c: Range | null;
   clock_mhz: Range | null;
   power_w: Range | null;
@@ -205,6 +207,71 @@ export function changeSentence(now: Outcome, before: Outcome | undefined, today:
   return `${amount} ${a.unit} a ${kind === "more" ? "mais" : "menos"} que ${/^\d/.test(date) ? "em " : ""}${date}`;
 }
 
+/** Só dá para dizer "o melhor desta placa" entre testes da mesma placa. */
+const sameDevice = (a: Outcome, b: Outcome) => {
+  if (a.part === "cpu") return a.pc.cpu === b.pc.cpu;
+  if (a.part === "memory") return a.pc.memory_bytes === b.pc.memory_bytes;
+  return a.device === b.device;
+};
+
+/** Passou o melhor resultado anterior da mesma peça por mais que o acaso de cada teste. */
+export function isRecord(result: Outcome, results: Outcome[]): boolean {
+  const before = results.filter((old) => old.id < result.id && sameDevice(old, result));
+  return before.length > 0 && before.every((old) => change(result, old).kind === "more");
+}
+
+const THIS: Record<TestPart, string> = {
+  cpu: "deste processador",
+  gpu: "desta placa",
+  memory: "desta memória",
+  disk: "deste disco",
+};
+/** Teste redondo: 10, 50, 100 e depois de 100 em 100. */
+const isRound = (count: number) => count === 10 || count === 50 || (count > 0 && count % 100 === 0);
+/** "Teste nº 100 desta placa.", "O melhor dos 5 testes desta placa" ou "O melhor desta placa é 93 FPS" */
+export function bestText(now: Outcome, results: Outcome[]): string {
+  const same = results.filter((result) => sameDevice(result, now));
+  if (same.length < 2) return HEADLINES[now.part].about;
+  const count = same.filter((result) => result.id <= now.id).length;
+  if (isRound(count)) return `Teste nº ${count} ${THIS[now.part]}.`;
+  if (isRecord(now, results)) return `O melhor dos ${same.length} testes ${THIS[now.part]}`;
+  const best = same.map(headline).reduce((a, b) => (b.number > a.number ? b : a));
+  return `O melhor ${THIS[now.part]} é ${best.text} ${best.unit}`;
+}
+
+/** Traços do retrato, num quadro de 100 por 100: os normais e os engasgos. */
+export interface Portrait {
+  normal: string;
+  slow: string;
+  stroke: number;
+}
+/** Quanto acima do normal um quadro precisa demorar para virar engasgo. */
+const SLOW = 1.35;
+/**
+ * O teste em volta da Cunha, no sentido do relógio. Cada traço é uma parte do teste e o tamanho é
+ * o quadro mais demorado dela, comparado com o normal daquele teste.
+ */
+export function portrait(worst: number[], size: number): Portrait | null {
+  if (!worst.length) return null;
+  const usual = worst.toSorted((a, b) => a - b)[Math.floor(worst.length / 2)];
+  const [wanted, stroke] = size < 60 ? [36, 2.6] : size < 200 ? [72, 1.35] : [144, 0.72];
+  const count = Math.min(wanted, worst.length);
+  const lines = { normal: "", slow: "" };
+  for (let i = 0; i < count; i += 1) {
+    const slice = worst.slice(
+      Math.floor((i * worst.length) / count),
+      Math.floor(((i + 1) * worst.length) / count),
+    );
+    const ratio = Math.max(...slice) / usual;
+    const angle = ((34 + (292 * (i + 0.5)) / count) * Math.PI) / 180;
+    const outer = Math.min(48.5, 29 + Math.max(0, (ratio - 1) * 18 + 4.4));
+    const point = (radius: number) =>
+      `${(50 + radius * Math.cos(angle)).toFixed(2)} ${(50 + radius * Math.sin(angle)).toFixed(2)}`;
+    lines[ratio >= SLOW ? "slow" : "normal"] += `M${point(25)}L${point(outer)}`;
+  }
+  return { ...lines, stroke };
+}
+
 const MONTHS = "jan fev mar abr mai jun jul ago set out nov dez".split(" ");
 /** "hoje, 19:32", "12 dez" ou "12 dez 2025" */
 export function when(id: number, today: Date): string {
@@ -330,6 +397,19 @@ export function chartTop(values: number[]): number {
 }
 export const axis = (value: number, part: TestPart) =>
   value === 0 ? "0" : count(value, value % 1 ? 1 : 0) + CHART_UNITS[part];
+
+/** A ponta da linha, onde fica a Cunha. */
+export function chartTip(
+  values: number[],
+  slots: number,
+  top: number,
+  width: number,
+  height: number,
+): [x: number, y: number] | null {
+  if (!values.length) return null;
+  const x = Math.min(1, (values.length - 1) / Math.max(slots - 1, 1)) * width;
+  return [x, height - (values.at(-1)! / top) * height];
+}
 
 /** Caminho do desenho. `slots` é quantos pontos cabem na largura. */
 export function chartPath(

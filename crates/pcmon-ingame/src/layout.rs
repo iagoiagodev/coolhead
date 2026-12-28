@@ -74,6 +74,9 @@ const OUTLINED_POWER: f32 = 64.0;
 /// Espaço sempre guardado na Linha e na Barra: elas não mudam de largura entre 9 e 999 FPS.
 const THREE_DIGITS: &str = "000";
 
+/// Gráfico no canto do Compacto.
+const SMALL_CHART: [f32; 2] = [72.0, 24.0];
+
 /// Altura da Figtree acima e abaixo da base, em relação ao tamanho.
 pub const ASCENT: f32 = 0.95;
 pub const DESCENT: f32 = 0.25;
@@ -211,9 +214,11 @@ impl Page<'_> {
         self.text(x, base, look, reading.text)
     }
 
-    /// `reserved` é o texto que sempre cabe no espaço do número.
-    fn fps(&mut self, x: f32, base: f32, sizes: [u8; 2], value: &str, reserved: &str) -> f32 {
-        let [number, word] = sizes;
+    fn frame_look(&self) -> Look {
+        self.look(16, Weight::Medium, Ink::Text)
+    }
+
+    fn fps_looks(&self, [number, word]: [u8; 2]) -> [Look; 2] {
         let weight = if number > 30 {
             Weight::Medium
         } else {
@@ -221,9 +226,19 @@ impl Page<'_> {
         };
         let mut look = self.look(number, weight, Ink::Text);
         look.spacing = f32::from(number) * if self.out.outline { 0.02 } else { -0.03 };
-        let free = self.width(look, reserved) - self.width(look, value);
-        let x = self.text(x + free.max(0.0), base, look, value) + 6.0;
-        let word = self.look(word, Weight::SemiBold, Ink::Accent);
+        [look, self.look(word, Weight::SemiBold, Ink::Accent)]
+    }
+
+    fn fps_width(&self, sizes: [u8; 2], value: &str) -> f32 {
+        let [number, word] = self.fps_looks(sizes);
+        self.width(number, value) + 6.0 + self.width(word, "FPS")
+    }
+
+    /// `reserved` é o texto que sempre cabe no espaço do número.
+    fn fps(&mut self, x: f32, base: f32, sizes: [u8; 2], value: &str, reserved: &str) -> f32 {
+        let [number, word] = self.fps_looks(sizes);
+        let free = self.width(number, reserved) - self.width(number, value);
+        let x = self.text(x + free.max(0.0), base, number, value) + 6.0;
         self.text(x, base, word, "FPS")
     }
 
@@ -411,7 +426,8 @@ impl Page<'_> {
         let columns = columns.map(|width| width * zoom);
 
         // Duas temperaturas cabem lado a lado; mais que isso, uma linha por peça.
-        let side_by_side = view.style == PanelStyle::Compact
+        let compact = view.style == PanelStyle::Compact;
+        let side_by_side = compact
             && view.parts.iter().all(|part| {
                 part_readings(part)
                     .iter()
@@ -428,15 +444,41 @@ impl Page<'_> {
         let base_width = match view.style {
             PanelStyle::Full => 316.0,
             PanelStyle::Text => 172.0,
-            _ if view.outline => 236.0,
-            _ => 212.0,
+            _ => 228.0,
         };
-        let width = f32::max(base_width, 2.0 * padding_x + 44.0 * zoom + columns_used);
+        let mut width = f32::max(base_width, 2.0 * padding_x + 44.0 * zoom + columns_used);
+        if compact && let (Some(fps), Some(time)) = (&view.fps, &view.frame_time) {
+            // Com 1000 FPS ou mais, o número encostaria no gráfico.
+            let corner = SMALL_CHART[0].max(self.width(self.frame_look(), time));
+            let used = self.fps_width([40, 16], fps) + gap + corner;
+            width = width.max(2.0 * padding_x + used);
+        }
         let (left, right) = (padding_x, width - padding_x);
         // O próximo bloco começa em `y`; o espaço entre blocos já está somado.
         let mut y = padding_y;
 
-        if view.fps.is_some() || view.frame_time.is_some() {
+        if compact && let Some(time) = &view.frame_time {
+            let [chart_width, chart_height] = SMALL_CHART;
+            let corner = line_height(16) + 3.0 + chart_height;
+            let (height, base) = line(&[40, 16]);
+            let row = if let Some(fps) = &view.fps {
+                let row = corner.max(height);
+                self.fps(left, y + (row - height) / 2.0 + base, [40, 16], fps, "");
+                row
+            } else {
+                corner
+            };
+            let top = y + (row - corner) / 2.0;
+            self.text_right(right, top + above(16), self.frame_look(), time);
+            self.out.chart = Some(Rect {
+                x: right - chart_width,
+                y: top + line_height(16) + 3.0,
+                width: chart_width,
+                height: chart_height,
+                ink: Ink::Accent,
+            });
+            y += row + gap;
+        } else if view.fps.is_some() || view.frame_time.is_some() {
             let sizes = match view.style {
                 PanelStyle::Full => [44, 16],
                 PanelStyle::Text => [44, 20],
@@ -451,12 +493,11 @@ impl Page<'_> {
                 self.fps(left, y + base, sizes, fps, "");
             }
             if let Some(time) = &view.frame_time {
-                let look = self.look(16, Weight::Medium, Ink::Text);
-                self.text_right(right, y + base, look, time);
+                self.text_right(right, y + base, self.frame_look(), time);
             }
             y += height + gap;
         }
-        if view.frame_time.is_some() {
+        if view.frame_time.is_some() && !compact {
             self.out.chart = Some(Rect {
                 x: left,
                 y,
@@ -500,7 +541,11 @@ impl Page<'_> {
             self.rule(left, y, right - left, 1.0);
             y += 1.0 + if full { 12.0 } else { 10.0 };
         }
-        let row_gap = if plain { gap } else { 6.0 };
+        let row_gap = match view.style {
+            PanelStyle::Text => gap,
+            PanelStyle::Compact => 4.0,
+            _ => 6.0,
+        };
         if side_by_side && !view.parts.is_empty() {
             let (height, base) = line(&[15, 17]);
             let look = self.value(17);
@@ -623,7 +668,8 @@ mod tests {
             Metric::CpuTemperature,
             Metric::GpuTemperature,
         ];
-        assert_eq!(size(PanelStyle::Compact, Some(&base))[0], 212.0);
+        assert_eq!(size(PanelStyle::Compact, Some(&base))[0], 228.0);
+        assert_eq!(size(PanelStyle::Compact, Some(&Metric::ALL))[0], 316.0);
         assert_eq!(size(PanelStyle::Full, Some(&Metric::ALL))[0], 316.0);
         // Só números tem contorno: letra 19 e colunas mais largas.
         assert_eq!(size(PanelStyle::Text, Some(&Metric::ALL))[0], 346.75);
@@ -637,6 +683,36 @@ mod tests {
         assert_eq!(layout(&view, &|_, _| 0.0).width, 336.0);
         assert_eq!(size(PanelStyle::Line, Some(&base))[1], 40.0);
         assert_eq!(size(PanelStyle::Bar, Some(&Metric::ALL))[1], 60.0);
+    }
+
+    #[test]
+    fn compact_keeps_the_chart_in_the_corner() {
+        let make = |change: &dyn Fn(&mut PanelConfig), fps: Option<&str>| {
+            let mut config = PanelConfig::default();
+            change(&mut config);
+            let stats = FrameStats::default();
+            let mut view = view(&config, &Readings::default(), &stats, None);
+            view.fps = view.fps.and(fps.map(Into::into));
+            layout(&view, &|face, text| {
+                f32::from(face.size) * 0.56 * text.chars().count() as f32
+            })
+        };
+        let usual = make(&|_| {}, Some("142"));
+        assert_eq!([usual.width, usual.height], [228.0, 252.0]);
+        // Sem FPS, o tempo e o gráfico continuam na linha de cima.
+        for layout in [&usual, &make(&|_| {}, None)] {
+            let chart = layout.chart.as_ref().unwrap();
+            assert_eq!(chart.x + chart.width, 212.0);
+            assert!(chart.y < 45.0);
+        }
+        assert_eq!(
+            make(&|config| config.fahrenheit = true, Some("142")).width,
+            228.0
+        );
+        let fast = make(&|_| {}, Some("1000"));
+        let word = fast.texts.iter().find(|text| text.text == "FPS").unwrap();
+        let end = word.x + 16.0 * 0.56 * 3.0;
+        assert!(end + 11.9 <= fast.chart.as_ref().unwrap().x);
     }
 
     #[test]
