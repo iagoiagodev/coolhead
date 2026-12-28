@@ -274,7 +274,7 @@ async function compareTweak() {
     await record(number, (on) => value() === (on ? "0" : "1"), async () => {
       const { items, entries } = await call("tweaks_info");
       const { now } = await call("comparison_info");
-      const mine = [...items, ...entries].filter(({ tweak }) => /recording/i.test(tweak));
+      const mine = [...items, ...entries].filter(({ tweak }) => tweak === "gravacao");
       return `registro=${value()} lado=${now} ${JSON.stringify(mine)}`;
     });
   }
