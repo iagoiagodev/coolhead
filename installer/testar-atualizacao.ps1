@@ -34,6 +34,7 @@ if (-not (Get-Service CoolheadSensores -ErrorAction Ignore)) {
 $command = (Get-CimInstance Win32_Service -Filter "Name='CoolheadSensores'").PathName
 Write-Result "serviço da ${old}: $command"
 if (-not $command) { throw 'o serviço antigo não ligou' }
+$oldService = $command -match ' servico( 2)?$'
 
 if ($Package) {
     $apply = Start-Process "$base\Update.exe" 'apply', '--silent', '--package', "`"$((Resolve-Path $Package).Path)`"" -PassThru
@@ -42,7 +43,7 @@ if ($Package) {
     Write-Result "aplicou o pacote: versão $(Get-Installed)"
     if ((Get-Installed) -ne $Expected) { throw 'não atualizou' }
     # Com o serviço antigo, quem abre é o testar-servico.mjs: aberto aqui, o app já atualizaria o serviço.
-    if ($command -notmatch ' servico$') {
+    if (-not $oldService) {
         Start-Process $app
         $open = Wait-Until { Get-Process Coolhead -ErrorAction Ignore | Where-Object MainWindowHandle -ne 0 } 60
         Start-Sleep 8
@@ -73,7 +74,15 @@ if ($Package) {
     if (-not ($updated -and $open)) { throw 'não atualizou' }
 }
 
-if ($command -match ' servico$') {
+if ($oldService -and -not $Package) {
+    # Aqui o app abre como administrador e atualiza o serviço sozinho.
+    $current = { (Get-CimInstance Win32_Service -Filter "Name='CoolheadSensores'").PathName -match ' servico 3$' }
+    $renewed = Wait-Until $current 90
+    Write-Result "serviço atualizado pelo app: $renewed"
+    if (-not $renewed) { throw 'o app não atualizou o serviço' }
+}
+
+if ($oldService -and $Package) {
     Get-Process Coolhead -ErrorAction Ignore | Stop-Process -Force
     Start-Sleep 3
     node "$PSScriptRoot\testar-servico.mjs" "$base\current" $Out

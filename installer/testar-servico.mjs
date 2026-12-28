@@ -1,4 +1,4 @@
-// Quem vem da 0.3.0 com o serviço antigo: o convite, a recusa e a atualização. SÓ para máquina descartável.
+// Quem vem de uma versão com o serviço antigo: o convite, a recusa e a atualização. SÓ para máquina descartável.
 // node testar-servico.mjs <pasta do app já atualizado> <pasta do resultado>
 import { existsSync } from "node:fs";
 import { check, click, entered, finish, kill, open, picture, powershell, prepare, run, shows, sleep, text, until } from "./tela.mjs";
@@ -9,7 +9,7 @@ const PRESENTMON = `${process.env.ProgramFiles}\\Coolhead\\PresentMon-2.6.1-x64.
 prepare(app, out, "servico.txt");
 
 const service = () => powershell(`"$((Get-CimInstance Win32_Service -Filter "Name='CoolheadSensores'") | ForEach-Object { "$($_.State) $($_.PathName)" })"`);
-const isOld = () => service().startsWith("Running") && service().endsWith(" servico");
+const isOld = () => service().startsWith("Running") && / servico( 2)?$/.test(service());
 async function reopen(limited) {
   kill();
   await sleep(2000);
