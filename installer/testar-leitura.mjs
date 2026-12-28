@@ -48,7 +48,7 @@ const front = () =>
       [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, IntPtr extra);
 '@
     foreach ($i in 1..40) {
-      $window = [Win.Front]::FindWindow('CoolheadAlvo', $null)
+      $window = [Win.Front]::FindWindow('CoolheadAlvo', [NullString]::Value)
       if ($window -ne 0 -and [Win.Front]::GetForegroundWindow() -eq $window) { 'na frente'; break }
       [Win.Front]::keybd_event(0x12, 0, 0, 0)
       [Win.Front]::keybd_event(0x12, 0, 2, 0)
@@ -67,7 +67,7 @@ async function start(first) {
 const alone = () =>
   spawnSync(
     `${app}\\presentmon\\PresentMon-2.6.1-x64.exe`,
-    ["--session_name", "teste", "--output_stdout", "--no_console_stats", "--timed", "3", "--terminate_after_timed"],
+    ["--session_name", "teste", "--output_stdout", "--no_console_stats", "--timed", "3", "--terminate_after_timed", "--no_track_display", "--no_track_gpu", "--no_track_input"],
     { encoding: "utf8", timeout: 20_000 },
   );
 
@@ -94,6 +94,7 @@ async function fps() {
   check("sem app aberto, PresentMon parado", !parents().length && sessions() === "0");
   await start(true);
   const works = await until(measured, 40);
+  // Aqui o Windows desenha pelo processador: com placa de vídeo o PresentMon segue o quadro até a tela.
   check("FPS sem administrador", works, JSON.stringify((await latest())?.fps_state));
   if (!works) {
     const { stdout, stderr } = alone();

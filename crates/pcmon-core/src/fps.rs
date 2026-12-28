@@ -16,6 +16,9 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use windows::Win32::Foundation::HANDLE;
+use windows::Win32::Graphics::Dxgi::{
+    CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, IDXGIFactory1,
+};
 use windows::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
@@ -58,6 +61,7 @@ impl PresentMon {
         let mut child = command(exe, session)
             .args(["--output_stdout", "--no_console_stats", "--no_track_input"])
             .args(["--stop_existing_session", "--exclude", "dwm.exe"])
+            .args(tracking(has_video_card().unwrap_or(true)))
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
@@ -259,6 +263,38 @@ fn kill_with_us(child: &Child) -> Result<OwnedHandle> {
         AssignProcessToJobObject(job, HANDLE(child.as_raw_handle()))?;
         Ok(owned)
     }
+}
+
+/// O PresentMon segue cada quadro até a tela, e é assim que ele vê jogos em OpenGL e Vulkan. Sem driver
+/// de vídeo (máquina virtual, Windows recém-instalado) esse aviso nunca chega e ele não mostra nada:
+/// aí conta os quadros só na saída do programa.
+fn tracking(video_card: bool) -> &'static [&'static str] {
+    if video_card {
+        &[]
+    } else {
+        &["--no_track_display", "--no_track_gpu"]
+    }
+}
+
+/// `false` se o Windows desenha tudo pelo processador.
+fn has_video_card() -> windows::core::Result<bool> {
+    /// O "Microsoft Basic Render Driver", que nem sempre se diz um programa.
+    const BASIC_RENDER: (u32, u32) = (0x1414, 0x8C);
+    // SAFETY: só lista as placas; os objetos são contados e soltos aqui.
+    unsafe {
+        let factory: IDXGIFactory1 = CreateDXGIFactory1()?;
+        for index in 0.. {
+            let Ok(adapter) = factory.EnumAdapters1(index) else {
+                break;
+            };
+            let desc = adapter.GetDesc1()?;
+            let software = desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0;
+            if !software && (desc.VendorId, desc.DeviceId) != BASIC_RENDER {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }
 
 fn foreground_pid() -> u32 {
