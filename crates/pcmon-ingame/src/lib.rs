@@ -2,6 +2,8 @@
 //! não lê a memória do jogo, não captura teclas e não acessa arquivos nem rede.
 
 mod draw;
+mod drawing;
+mod dx11;
 mod hook;
 mod layout;
 mod probe;
@@ -11,7 +13,7 @@ use std::ffi::c_void;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::time::{Duration, Instant};
 
-use hudhook::hooks::dx11::ImguiDx11Hooks;
+use dx11::Dx11;
 use hudhook::hooks::dx12::ImguiDx12Hooks;
 use hudhook::imgui::{Context, Ui};
 use hudhook::windows::Win32::Foundation::{HINSTANCE, HMODULE};
@@ -106,14 +108,9 @@ impl ImguiRenderLoop for Panel {
 /// Quando mais de um tipo aparece, espera um pouco para ver todos antes de escolher.
 const LOOK: Duration = Duration::from_millis(500);
 
-#[derive(Clone, Copy, PartialEq)]
-enum Graphics {
+enum Found {
     Dx11,
     Dx12,
-}
-
-enum Found {
-    Dxgi(Graphics),
     Vulkan(Box<Vulkan>),
 }
 
@@ -138,8 +135,8 @@ fn look(reader: &PanelReader) -> Option<Found> {
                 // A placa pode mostrar o Vulkan por uma tela do DirectX: o Vulkan ganha.
                 return Some(match vulkan {
                     Some(vulkan) if in_vulkan => Found::Vulkan(Box::new(vulkan)),
-                    _ if dx12 => Found::Dxgi(Graphics::Dx12),
-                    _ => Found::Dxgi(Graphics::Dx11),
+                    _ if dx12 => Found::Dx12,
+                    _ => Found::Dx11,
                 });
             }
         }
@@ -164,17 +161,23 @@ fn stay(module: HMODULE) {
         return;
     }
     // Os desvios de olhar saem antes de os de desenhar entrarem.
-    let found = look(&reader);
-    let graphics = match found {
+    match look(&reader) {
         None => return hook::stop(),
+        Some(Found::Dx11) => {
+            if let Some(dx11) = Dx11::start(panel) {
+                wait_closed(&reader);
+                dx11.leave();
+            }
+            return hook::stop();
+        }
         Some(Found::Vulkan(vulkan)) => {
             vulkan.draw(panel);
             wait_closed(&reader);
             vulkan.leave();
             return hook::stop();
         }
-        Some(Found::Dxgi(graphics)) => graphics,
-    };
+        Some(Found::Dx12) => {}
+    }
     // A hudhook solta esta segunda referência quando sai, no próximo quadro do jogo.
     if hold(module).is_none() {
         return hook::stop();
@@ -182,10 +185,7 @@ fn stay(module: HMODULE) {
     // Ela para com pânico quando não consegue montar a tela provisória.
     let applied = catch_unwind(AssertUnwindSafe(|| {
         let builder = Hudhook::builder().with_hmodule(HINSTANCE(module.0));
-        let builder = match graphics {
-            Graphics::Dx11 => builder.with::<ImguiDx11Hooks>(panel),
-            Graphics::Dx12 => builder.with::<ImguiDx12Hooks>(panel),
-        };
+        let builder = builder.with::<ImguiDx12Hooks>(panel);
         builder.build().apply().is_ok()
     }));
     if matches!(applied, Ok(true)) {

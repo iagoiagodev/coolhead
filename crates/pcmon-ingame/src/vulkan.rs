@@ -14,13 +14,14 @@ use std::sync::{Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
 
 use ash::vk;
-use hudhook::imgui::{BackendFlags, Context};
-use hudhook::windows::Win32::Foundation::HMODULE;
-use hudhook::windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+use hudhook::windows::Win32::Foundation::{FreeLibrary, HMODULE};
+use hudhook::windows::Win32::System::LibraryLoader::{
+    GetModuleHandleExW, GetModuleHandleW, GetProcAddress,
+};
 use hudhook::windows::core::{PCSTR, w};
-use hudhook::{ImguiRenderLoop, RenderContext};
 
 use crate::Panel;
+use crate::drawing::{Drawing, OTHER_WINDOW};
 use crate::hook::{self, Inside, Slot};
 use gpu::Gpu;
 
@@ -43,8 +44,6 @@ static STATE: Mutex<Option<State>> = Mutex::new(None);
 /// refaça é a resposta comum de quando a janela muda, e ele pode ignorar.
 const REBUILD_REQUESTS: u8 = 3;
 const REBUILD_EVERY: Duration = Duration::from_secs(1);
-/// Com duas janelas ao mesmo tempo, desenha só na primeira.
-const OTHER_WINDOW: Duration = Duration::from_secs(1);
 
 /// O que o jogo pediu ao criar a tela.
 #[derive(Clone, Copy)]
@@ -61,12 +60,6 @@ struct Card {
     memory: vk::PhysicalDeviceMemoryProperties,
     /// A única família de filas que desenha. `None`: há mais de uma, não dá para saber qual é.
     family: Option<u32>,
-}
-
-struct Drawing {
-    context: Context,
-    panel: Panel,
-    last: Instant,
 }
 
 struct State {
@@ -122,6 +115,27 @@ impl Library {
 /// Desvios do Vulkan, e a instância que segura o driver carregado enquanto eles existem.
 pub struct Vulkan {
     instance: ash::Instance,
+    /// Sai por último, depois da instância.
+    _held: Held,
+}
+
+/// Referência à `vulkan-1.dll` que o jogo carregou.
+struct Held(Library);
+
+impl Held {
+    fn vulkan() -> Option<Self> {
+        let mut module = HMODULE::default();
+        // SAFETY: o nome é fixo; só aumenta a contagem de um módulo já carregado.
+        unsafe { GetModuleHandleExW(0, w!("vulkan-1.dll"), &mut module) }.ok()?;
+        Some(Self(Library(module)))
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        // SAFETY: devolve a referência pega em `vulkan`.
+        let _ = unsafe { FreeLibrary(self.0.0) };
+    }
 }
 
 impl Vulkan {
@@ -132,13 +146,15 @@ impl Vulkan {
 
     /// Começa só olhando. `None` se o jogo não carregou o Vulkan ou se não deu.
     pub fn start() -> Option<Self> {
-        // SAFETY: só procura um módulo já carregado.
-        let library = Library(unsafe { GetModuleHandleW(w!("vulkan-1.dll")) }.ok()?);
+        // Com uma referência nossa: o jogo pode soltar a DLL e carregar de novo ao refazer tudo, e os
+        // desvios se perderiam junto.
+        let held = Held::vulkan()?;
+        let library = held.0;
         let find = library.find(c"vkGetInstanceProcAddr");
         if find.is_null() {
             return None;
         }
-        // SAFETY: a função tem esta assinatura, e a DLL fica carregada porque o jogo a usa.
+        // SAFETY: a função tem esta assinatura, e `held` mantém a DLL carregada.
         let entry = unsafe {
             ash::Entry::from_static_fn(ash::StaticFn {
                 get_instance_proc_addr: std::mem::transmute::<
@@ -154,7 +170,10 @@ impl Vulkan {
         let info = vk::InstanceCreateInfo::default().enabled_extension_names(&extensions);
         // SAFETY: `info` vive durante a chamada.
         let instance = unsafe { entry.create_instance(&info, None) }.ok()?;
-        let vulkan = Self { instance };
+        let vulkan = Self {
+            instance,
+            _held: held,
+        };
         let mut cards = [const { None }; SLOTS];
         // SAFETY: a instância está viva.
         for card in unsafe { vulkan.instance.enumerate_physical_devices() }.unwrap_or_default() {
@@ -180,15 +199,8 @@ impl Vulkan {
     }
 
     pub fn draw(&self, panel: Panel) {
-        let mut context = Context::create();
-        context.set_ini_filename(None);
-        context.io_mut().backend_flags |= BackendFlags::RENDERER_HAS_VTX_OFFSET;
         if let Some(state) = state().as_mut() {
-            state.drawing = Some(Drawing {
-                context,
-                panel,
-                last: Instant::now(),
-            });
+            state.drawing = Some(Drawing::new(panel));
         }
     }
 
@@ -442,24 +454,12 @@ unsafe fn frame(slot: usize, queue: vk::Queue, info: &vk::PresentInfoKHR<'_>) ->
             state.screens.get_mut(&chain)?.supported = false;
             return None;
         };
-        drawing.panel.initialize(&mut drawing.context, &mut gpu);
-        // O imgui não abre um quadro sem letras, e as nossas só vêm com o primeiro recado.
-        let fonts = drawing.context.fonts();
-        let image = fonts.build_rgba32_texture();
-        let id = gpu.load_texture(image.data, image.width, image.height);
-        if let Ok(id) = id {
-            fonts.tex_id = id;
-        }
+        drawing.start(&mut gpu);
         state.gpu = Some(gpu);
     }
     let gpu = state.gpu.as_mut()?;
-    let io = drawing.context.io_mut();
-    io.display_size = [screen.extent.width as f32, screen.extent.height as f32];
-    io.update_delta_time(now - drawing.last);
-    drawing.last = now;
-    drawing.panel.before_render(&mut drawing.context, gpu);
-    drawing.panel.render(drawing.context.frame());
-    let data = drawing.context.render();
+    let size = [screen.extent.width as f32, screen.extent.height as f32];
+    let data = drawing.frame(size, now, gpu);
     // SAFETY: os sinais e a imagem são deste quadro.
     unsafe {
         let waits = match info.wait_semaphore_count {

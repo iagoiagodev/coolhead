@@ -21,8 +21,8 @@ use hudhook::windows::core::{HRESULT, Interface};
 
 use crate::hook::{self, Inside, Slot};
 
-type Present = unsafe extern "system" fn(*mut std::ffi::c_void, u32, u32) -> HRESULT;
-type Present1 =
+pub type Present = unsafe extern "system" fn(*mut std::ffi::c_void, u32, u32) -> HRESULT;
+pub type Present1 =
     unsafe extern "system" fn(*mut std::ffi::c_void, u32, u32, *const std::ffi::c_void) -> HRESULT;
 
 static PRESENT: Slot = Slot::new();
@@ -30,7 +30,7 @@ static PRESENT1: Slot = Slot::new();
 static DX11: AtomicBool = AtomicBool::new(false);
 static DX12: AtomicBool = AtomicBool::new(false);
 
-/// Desvios que só olham. Saem antes de os da hudhook entrarem no mesmo lugar.
+/// Desvios que só olham. Saem antes de os de desenhar entrarem no mesmo lugar.
 pub struct DxgiProbe;
 
 impl DxgiProbe {
@@ -107,7 +107,7 @@ unsafe fn look(chain: *mut std::ffi::c_void, flags: u32) {
 }
 
 /// `Present` e `Present1`, iguais para o DirectX 11 e o 12. Vêm de uma tela provisória.
-fn addresses() -> Option<(usize, usize)> {
+pub fn addresses() -> Option<(usize, usize)> {
     let window = DummyHwnd::new();
     let create = |kind| {
         let mut chain = None;
