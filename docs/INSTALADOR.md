@@ -3,10 +3,16 @@
 Objetivo: releases com um setup que funciona sem internet e instala tudo.
 Montar: `installer\montar.ps1` (sai em `target\instalador\Coolhead-Setup.exe`).
 
-Testado em 28/12/2026 com a versão 0.4.0, duas vezes, em máquinas limpas do GitHub Actions (Windows Server 2025 sem
-WebView2, em AMD e Intel; Windows 11 ARM só para os ajustes). Passaram: instalar, FPS igual ao do nosso programa de teste
-(na tela, na gravação e no overlay), resposta dos discos, queda do app e do serviço, arquivo trocado, vir da 0.3.0 com o
-serviço antigo e desinstalar sem sobras. Essas máquinas não têm placa de vídeo nem disco físico: falta ver isso num PC real.
+Testado em 28/12/2026 com a versão 0.6.0, duas vezes, em máquinas limpas do GitHub Actions. Passaram:
+
+- **Windows Server 2025, sem WebView2:** instalar, FPS igual ao do nosso programa de teste (na tela, na gravação e no
+  overlay), resposta dos discos, queda do app e do serviço, arquivo trocado, vir da versão anterior com o serviço
+  antigo, desinstalar sem sobras, Modo Jogo (ligar, desfazer, queda no meio, desinstalar) e Testar antes e depois.
+- **Windows 11 ARM, com o app de x64 emulado:** aplicar e desfazer os ajustes, Limpeza, Inicialização com a entrada de
+  verdade no Windows e Testar antes e depois com um ajuste.
+
+No Server, o teste dá à conta comum a permissão de trocar o plano de energia que o Windows 11 já dá. O jogo e os
+programas de fundo são nossos. Falta ver num PC real: placa de vídeo, disco físico, jogo de verdade e anti-cheat.
 Repita com o fluxo "Testar instalador", que aceita um release em rascunho.
 
 A busca de atualização também passou, com um servidor local imitando o GitHub: achar, baixar, trocar de versão e reabrir.
