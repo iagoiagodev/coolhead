@@ -335,16 +335,21 @@ export interface Line {
   last: [x: number, y: number] | null;
 }
 
-/** Transforma as leituras em pontos do desenho; `now` fica em `width`. */
+/** Onde a Cunha fica: na ponta esquerda, comendo a leitura mais antiga. */
+export const mouthOf = (line: Line) => line.parts[0]?.[0] ?? null;
+
+/** Transforma as leituras em pontos do desenho: a mais nova fica em `width`, a mais velha em `from`. */
 export function trace(
   points: Point[],
   pick: (point: Point) => Reading,
   span: number,
   width: number,
   toY: (value: number) => number,
+  from = 0,
 ): Line {
+  const room = Math.max(1, width - from);
   const now = points.at(-1)?.t ?? 0;
-  const step = Math.max(1000, (span / Math.max(width, 1)) * 3);
+  const step = Math.max(1000, (span / room) * 3);
   const parts: Line["parts"] = [];
   let part: [number, number][] = [];
   let bucket: { key: number; t: number; total: number; count: number } | null = null;
@@ -353,7 +358,7 @@ export function trace(
   const flush = () => {
     if (!bucket) return;
     const t = bucket.t / bucket.count;
-    part.push([width - ((now - t) / span) * width, toY(bucket.total / bucket.count)]);
+    part.push([width - ((now - t) / span) * room, toY(bucket.total / bucket.count)]);
     bucket = null;
   };
   const cut = () => {
@@ -380,5 +385,8 @@ export function trace(
   const current = points.length ? pick(points.at(-1)!) : null;
   const last: Line["last"] = current == null ? null : [width, toY(current)];
   if (last) parts.at(-1)?.push(last);
+  // Com a janela cheia, a média do primeiro trecho não pode fazer a ponta tremer.
+  const first = parts[0]?.[0];
+  if (first && first[0] - from < 6) first[0] = from;
   return { parts, last };
 }

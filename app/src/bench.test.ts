@@ -102,6 +102,8 @@ test("escala e traço do gráfico", () => {
   assert.equal(axis(10, "gpu"), "10 ms");
   assert.equal(axis(3000, "cpu"), "3.000");
   assert.equal(chartPath([0, 10], 3, 10, 100, 50), "M0.0 50.0L50.0 0.0");
+  // Durante o teste a linha sai da boca da Cunha.
+  assert.equal(chartPath([0, 10, 5], 3, 10, 109, 50, 9), "M9.0 50.0L59.0 0.0L109.0 25.0");
 });
 
 test("diz por que o teste não acabou", () => {

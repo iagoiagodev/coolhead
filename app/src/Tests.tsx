@@ -7,7 +7,6 @@ import {
   changeSentence,
   changeText,
   chartPath,
-  chartTip,
   chartTop,
   details,
   deviceName,
@@ -44,7 +43,7 @@ const ICONS: Record<TestPart, IconName> = { cpu: "cpu", gpu: "gpu", memory: "ram
 /** O teste entrega uns 100 pontos de gráfico. */
 const LIVE_SLOTS = 100;
 
-/** Quanto a tela do teste fica depois do fim: a barra completa e a Cunha fecha na ponta. */
+/** Quanto a tela do teste fica depois do fim: a Cunha come o último pedaço da barra. */
 const ENDING_MS = 380;
 
 /** O teste que acabou de terminar, enquanto a tela dele se despede. */
@@ -347,7 +346,7 @@ function Running({ bench, info, run, fahrenheit, ended }: Shared & { run: Run; e
             role="progressbar"
             aria-label="Andamento do teste"
             aria-valuenow={Math.round(done * 100)}
-            style={{ "--feito": `${done * 100}%` } as CSSProperties}
+            style={{ "--feito": done } as CSSProperties}
           >
             <Cunha size={24} />
           </div>
@@ -567,14 +566,14 @@ function Panel(props: {
   const top = chartTop([...now.values, ...past]);
   // Um respiro para o traço não ser cortado nas pontas.
   const plot = { width, height: Math.max(0, height - 14) };
-  const tip =
-    props.portrait === undefined &&
-    chartTip(now.values, now.slots, top, plot.width, plot.height);
+  const running = props.portrait === undefined;
+  // Durante o teste as duas linhas saem da boca da Cunha.
+  const from = running ? 9 : 0;
   const line = (values: number[], slots: number) =>
-    chartPath(values, slots, top, plot.width, plot.height);
+    chartPath(values, slots, top, plot.width, plot.height, from);
   return (
     <section className="card panel-test">
-      <div className={props.portrait === undefined ? "headline" : "headline done"}>
+      <div className={running ? "headline" : "headline done"}>
         <p>
           <b>{props.text}</b> {props.unit}
         </p>
@@ -610,7 +609,9 @@ function Panel(props: {
               ))}
               <path className="old" d={line(past, past.length)} />
               <path className="now" d={line(now.values, now.slots)} />
-              {tip && <Cunha size={18} at={tip} />}
+              {running && now.values.length > 0 && (
+                <Cunha size={18} at={[from, plot.height * (1 - now.values[0] / top)]} />
+              )}
             </g>
           </svg>
         </div>

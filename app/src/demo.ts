@@ -1,5 +1,5 @@
 // Dados de EXEMPLO, só para os testes e para ver a tela no navegador com `npm run dev`
-// (`?estado=ok|atencao|quente|semleitura|semplaca|carregando`). O app de verdade nunca usa isto.
+// (`?estado=ok|atencao|quente|semleitura|semplaca|carregando|comecando`). O app de verdade nunca usa isto.
 import type {
   Metric,
   OpenWindow,
@@ -65,7 +65,7 @@ export function demoHour(state: string): Snapshot[] {
   const target =
     { atencao: [76, 88], quente: [90, 97], semplaca: [null, null] }[state] ?? [54, 31];
   const now = Date.now();
-  return Array.from({ length: 3600 }, (_, i) => {
+  const hour = Array.from({ length: 3600 }, (_, i) => {
     const rise = 1 / (1 + Math.exp((3000 - i) / 120));
     const mix = (from: number, to: number | null) =>
       to == null ? null : from + (to - from) * rise + 3 * Math.sin(i / 90);
@@ -77,6 +77,7 @@ export function demoHour(state: string): Snapshot[] {
       cpuUse: 22 + 12 * Math.sin(i / 40),
     });
   });
+  return state === "comecando" ? hour.slice(-720) : hour;
 }
 
 /** `?overlay=` com uma situação de `panel.ts`. */

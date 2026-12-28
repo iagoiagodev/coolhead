@@ -1,5 +1,5 @@
 // Peças pequenas usadas em mais de uma tela. Ícones e medidas vêm do design.
-import type { CSSProperties } from "react";
+import { useEffect, useRef, type CSSProperties } from "react";
 import type { Sensors, Theme } from "./hooks";
 import { answering, readings, type Line, type State } from "./logic";
 
@@ -79,17 +79,27 @@ export function Mark({ state }: { state?: "testando" | "quente" }) {
 }
 
 /**
- * A marca sozinha, na ponta dos gráficos. `mouth`: `live` abre e fecha enquanto chegam leituras,
+ * A marca sozinha, na ponta esquerda dos gráficos. `mouth`: `live` abre e fecha enquanto chegam leituras,
  * `closed` é sem leitura, `open` fica parada.
  */
 export function Cunha(props: {
   size: number;
   mouth?: "live" | "closed" | "open";
+  /** Uso da peça, em %. Acima da metade a boca acelera, até o dobro. */
+  use?: number | null;
   /** Centro, quando fica dentro de um gráfico. */
   at?: [x: number, y: number];
   style?: CSSProperties;
 }) {
-  const { size, mouth = "live", at, style } = props;
+  const { size, mouth = "live", use, at, style } = props;
+  const path = useRef<SVGPathElement>(null);
+  const pace = 1 + Math.min(1, Math.max(0, ((use ?? 0) - 50) / 50));
+  // Muda a velocidade sem recomeçar a mordida.
+  useEffect(() => {
+    for (const animation of path.current!.getAnimations()) {
+      if ((animation as CSSAnimation).animationName === "boca") animation.updatePlaybackRate(pace);
+    }
+  });
   return (
     <svg
       className={`cunha ${mouth}`}
@@ -101,7 +111,7 @@ export function Cunha(props: {
       style={style}
       aria-hidden="true"
     >
-      <path d="M53 50L85.14 76.48A44 44 0 1 1 85.14 23.52Z" />
+      <path ref={path} d="M53 50L85.14 76.48A44 44 0 1 1 85.14 23.52Z" />
     </svg>
   );
 }

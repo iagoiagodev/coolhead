@@ -1,3 +1,4 @@
+import { useId, type CSSProperties } from "react";
 import { useSize, type Sensors } from "./hooks";
 import {
   busiestDisk,
@@ -8,6 +9,7 @@ import {
   HOUR,
   mainGpu,
   mb,
+  mouthOf,
   partStatus,
   peak,
   sum,
@@ -22,6 +24,8 @@ import { TurnOn } from "./TurnOn";
 
 /** Onde fica o "Agora" na largura da tela. */
 const NOW = 0.86;
+/** Diâmetro das Cunhas do gráfico. */
+const SIZE: Record<Part, number> = { cpu: 16, gpu: 22 };
 /** Faixa de temperatura desenhada na curva, em °C. */
 const COLD = 22;
 const HOT = 102;
@@ -33,6 +37,12 @@ const PICK: Record<Part, (point: Point) => Reading> = {
   cpu: (point) => point.cpuTemp,
   gpu: (point) => point.gpuTemp,
 };
+const USE: Record<Part, (point: Point) => Reading> = {
+  cpu: (point) => point.cpuUse,
+  gpu: (point) => point.gpuUse,
+};
+/** O mesmo recuo de `--inside`, em style.css. */
+const inside = (width: number) => 1.6 * Math.min(40, Math.max(24, 24 + (width - 960) * 0.05));
 
 export function Simple(props: {
   sensors: Sensors;
@@ -167,16 +177,24 @@ function Temperature(props: { part: Part; sensors: Sensors; fahrenheit: boolean 
 
 function LastHour({ points, gpuState }: { points: Point[]; gpuState: State }) {
   const [ref, { width, height }] = useSize<HTMLDivElement>();
+  const id = useId();
   const now = width * NOW;
+  // A Cunha fica parada aqui, em cima de "Há 1 hora".
+  const column = inside(width) + SIZE.gpu / 2;
   const base = height * 0.8;
   const toY = (celsius: number) => {
     const level = Math.min(1, Math.max(0, (celsius - COLD) / (HOT - COLD)));
     return base - level * (base - 12);
   };
-  const lines = (["cpu", "gpu"] as const).map((part) => ({
-    part,
-    line: trace(points, PICK[part], HOUR, now, toY),
-  }));
+  const lines = (["cpu", "gpu"] as const).map((part) => {
+    const line = trace(points, PICK[part], HOUR, now, toY, column);
+    return { part, line, mouth: mouthOf(line) };
+  });
+  const [cpu, gpu] = lines.map(({ mouth }) => mouth);
+  // Muito perto uma da outra, só a da placa come as duas linhas.
+  const together = cpu && gpu && Math.hypot(cpu[0] - gpu[0], cpu[1] - gpu[1]) < 20;
+  const started = Boolean(cpu ?? gpu);
+  const edge = gpu?.[0] ?? column;
   const ends = lines
     .flatMap(({ part, line }) => (line.last ? [{ part, y: line.last[1] }] : []))
     .sort((a, b) => a.y - b.y);
@@ -189,39 +207,65 @@ function LastHour({ points, gpuState }: { points: Point[]; gpuState: State }) {
       ref={ref}
       aria-label="Temperatura do processador e da placa de vídeo na última hora"
     >
-      <svg key={ends.length ? "on" : "off"} width={width} height={height} aria-hidden="true">
+      <svg
+        key={started ? "on" : "off"}
+        width={width}
+        height={height}
+        style={
+          { "--area": `url(#${id}-area)`, "--corte": `url(#${id}-corte)` } as CSSProperties
+        }
+        aria-hidden="true"
+      >
         <defs>
-          <linearGradient id="fade" x1="0" y1="0" x2="0" y2="1">
+          <linearGradient id={`${id}-area`} className="fade" x1="0" y1="0" x2="0" y2="1">
             <stop className="top" />
             <stop className="bottom" offset="1" />
           </linearGradient>
+          <linearGradient
+            id={`${id}-lado`}
+            gradientUnits="userSpaceOnUse"
+            x1={edge + 1}
+            x2={edge + 185}
+            y1="0"
+            y2="0"
+          >
+            <stop stopColor="#fff" stopOpacity="0" />
+            <stop stopColor="#fff" offset="1" />
+          </linearGradient>
+          <mask id={`${id}-corte`} maskUnits="userSpaceOnUse" x="0" y="0" width={width} height={height}>
+            <rect width={width} height={height} fill={`url(#${id}-lado)`} />
+          </mask>
         </defs>
-        {ends.length ? (
+        {ends.length > 0 && (
           <path className="guide" d={`M${now} ${Math.min(height * 0.2, ends[0].y)}V${base}`} />
-        ) : (
-          <g className="waiting">
-            <path className="empty" d={`M0 ${height * 0.48}H${width}`} />
-            {height > 0 && <Cunha size={22} mouth="closed" at={[now + 4, height * 0.48]} />}
-          </g>
         )}
-        {lines.map(({ part, line }) => {
-          const start = line.parts[0]?.[0];
-          return (
+        {!started && height > 0 && (
+          <>
+            <path className="flat" d={`M${column + 9} ${height * 0.48}H${width}`} />
+            <Cunha size={SIZE.gpu} mouth="closed" at={[column, height * 0.48]} />
+          </>
+        )}
+        <g className="drawn">
+          {lines.map(({ part, line }) => (
             <g key={part} className={part}>
-              {/* Tracejado: ainda não havia leitura aqui. */}
-              {start && start[0] > 12 && (
-                <path className="empty" d={`M0 ${start[1]}H${start[0] - 8}`} />
-              )}
               <Curve line={line} floor={height} />
-              {line.last && (
-                <Cunha
-                  size={part === "gpu" ? 22 : 16}
-                  at={[now + (part === "gpu" ? 4 : 3), line.last[1]]}
-                />
-              )}
             </g>
-          );
-        })}
+          ))}
+        </g>
+        {lines.map(
+          ({ part, line, mouth }) =>
+            mouth &&
+            !(together && part === "cpu") && (
+              <g key={part} className={part}>
+                <Cunha
+                  size={SIZE[part]}
+                  mouth={line.last ? "live" : "closed"}
+                  use={USE[part](points.at(-1)!)}
+                  at={mouth}
+                />
+              </g>
+            ),
+        )}
       </svg>
       {ends.map(({ part, y }, index) => (
         <span
@@ -235,7 +279,7 @@ function LastHour({ points, gpuState }: { points: Point[]; gpuState: State }) {
       <span className="time" style={{ left: "var(--inside)" }}>
         Há 1 hora
       </span>
-      <span className="time centre" style={{ left: `${NOW * 50}%` }}>
+      <span className="time centre" style={{ left: (column + now) / 2 }}>
         Há 30 min
       </span>
       <strong className="time centre" style={{ left: `${NOW * 100}%` }}>

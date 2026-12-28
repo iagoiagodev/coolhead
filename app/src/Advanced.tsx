@@ -4,6 +4,7 @@ import {
   format,
   partStatus,
   readings,
+  mouthOf,
   trace,
   type Point,
   type Reading,
@@ -13,12 +14,13 @@ import { Cunha, Curve, Digits } from "./parts";
 import { TurnOn } from "./TurnOn";
 
 const MINUTES = 5;
-/** Espaço no fim da linha para a Cunha. */
-const TIP = 13;
-const CHARTS: [string, keyof Omit<Point, "t">, Unit][] = [
-  ["Temperatura da placa de vídeo", "gpuTemp", "temp"],
-  ["Temperatura do processador", "cpuTemp", "temp"],
-  ["Uso da placa de vídeo", "gpuUse", "pct"],
+/** Centro da Cunha, que come a linha pela esquerda. */
+const MOUTH = 8;
+type Key = keyof Omit<Point, "t">;
+const CHARTS: [name: string, key: Key, unit: Unit, use: Key][] = [
+  ["Temperatura da placa de vídeo", "gpuTemp", "temp", "gpuUse"],
+  ["Temperatura do processador", "cpuTemp", "temp", "cpuUse"],
+  ["Uso da placa de vídeo", "gpuUse", "pct", "gpuUse"],
 ];
 
 export function Advanced({ sensors, fahrenheit }: { sensors: Sensors; fahrenheit: boolean }) {
@@ -33,13 +35,14 @@ export function Advanced({ sensors, fahrenheit }: { sensors: Sensors; fahrenheit
   return (
     <div className="advanced">
       <section className="charts">
-        {CHARTS.map(([name, key, unit]) => (
+        {CHARTS.map(([name, key, unit, use]) => (
           <Chart
             key={key}
             name={name}
             value={format(last?.[key], unit, fahrenheit)}
             points={points}
             pick={(point) => point[key]}
+            use={last?.[use]}
             missing={missing(key)}
           />
         ))}
@@ -97,11 +100,13 @@ function Chart(props: {
   value: string;
   points: Point[];
   pick: (point: Point) => Reading;
+  use: Reading | undefined;
   missing: ReactNode;
 }) {
   const [ref, { width, height }] = useSize<HTMLDivElement>();
   const toY = (value: number) => height - 2 - (Math.min(100, value) / 100) * (height - 4);
-  const line = trace(props.points, props.pick, MINUTES * 60_000, Math.max(0, width - TIP), toY);
+  const line = trace(props.points, props.pick, MINUTES * 60_000, width, toY, MOUTH);
+  const mouth = mouthOf(line);
   return (
     <figure>
       <figcaption>
@@ -112,9 +117,21 @@ function Chart(props: {
         </strong>
       </figcaption>
       <div ref={ref}>
-        <svg width={width} height={height} aria-hidden="true">
-          <Curve line={line} floor={height} />
-          {line.last && <Cunha size={16} at={[line.last[0] + 4, line.last[1]]} />}
+        <svg key={mouth ? "on" : "off"} width={width} height={height} aria-hidden="true">
+          <g className="drawn">
+            <Curve line={line} floor={height} />
+          </g>
+          {mouth ? (
+            <Cunha size={16} mouth={line.last ? "live" : "closed"} use={props.use} at={mouth} />
+          ) : (
+            props.missing &&
+            height > 0 && (
+              <>
+                <path className="flat" d={`M${MOUTH + 9} ${height - 9}H${width}`} />
+                <Cunha size={16} mouth="closed" at={[MOUTH, height - 9]} />
+              </>
+            )
+          )}
         </svg>
         {props.missing}
       </div>

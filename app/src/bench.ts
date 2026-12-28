@@ -398,28 +398,17 @@ export function chartTop(values: number[]): number {
 export const axis = (value: number, part: TestPart) =>
   value === 0 ? "0" : count(value, value % 1 ? 1 : 0) + CHART_UNITS[part];
 
-/** A ponta da linha, onde fica a Cunha. */
-export function chartTip(
-  values: number[],
-  slots: number,
-  top: number,
-  width: number,
-  height: number,
-): [x: number, y: number] | null {
-  if (!values.length) return null;
-  const x = Math.min(1, (values.length - 1) / Math.max(slots - 1, 1)) * width;
-  return [x, height - (values.at(-1)! / top) * height];
-}
-
-/** Caminho do desenho. `slots` é quantos pontos cabem na largura. */
+/** Caminho do desenho, de `from` até `width`. `slots` é quantos pontos cabem. */
 export function chartPath(
   values: number[],
   slots: number,
   top: number,
   width: number,
   height: number,
+  from = 0,
 ): string {
-  const x = (index: number) => (Math.min(1, index / Math.max(slots - 1, 1)) * width).toFixed(1);
+  const x = (index: number) =>
+    (from + Math.min(1, index / Math.max(slots - 1, 1)) * (width - from)).toFixed(1);
   const y = (value: number) => (height - (value / top) * height).toFixed(1);
   return values.map((value, i) => `${i ? "L" : "M"}${x(i)} ${y(value)}`).join("");
 }

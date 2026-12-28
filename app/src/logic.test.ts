@@ -7,6 +7,7 @@ import {
   diskLabel,
   format,
   HOUR,
+  mouthOf,
   partStatus,
   peak,
   readings,
@@ -96,6 +97,24 @@ test("a linha quebra onde faltou leitura e não inventa passado", () => {
   assert.equal(line.parts.length, 3);
   assert.deepEqual(line.last, [60, 53]);
   assert.ok(line.parts[0][0][0] >= 40);
+});
+
+test("a Cunha para na esquerda e a linha vai da boca dela até Agora", () => {
+  const trail = (seconds: number) =>
+    trace(
+      Array.from({ length: seconds }, (_, i) => point(i * 1000, 50)),
+      (p) => p.gpuTemp,
+      60_000,
+      110,
+      (value) => value,
+      10,
+    );
+  for (const seconds of [61, 75, 90, 91, 200]) assert.deepEqual(mouthOf(trail(seconds)), [10, 50]);
+  // Com metade do tempo, ela ainda está no meio do caminho.
+  const [x] = mouthOf(trail(31))!;
+  assert.ok(x > 55 && x < 65);
+  assert.deepEqual(trail(31).last, [110, 50]);
+  assert.equal(mouthOf(trail(0)), null);
 });
 
 test("nome dos discos", () => {

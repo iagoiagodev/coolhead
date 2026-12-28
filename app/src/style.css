@@ -97,10 +97,10 @@ fieldset {
 }
 @keyframes desenhar {
   from {
-    clip-path: inset(0 100% 0 0);
+    clip-path: inset(0 0 0 100%) view-box;
   }
   to {
-    clip-path: inset(0 0 0 0);
+    clip-path: inset(0) view-box;
   }
 }
 @keyframes subir {
@@ -132,11 +132,11 @@ fieldset {
   }
   40% {
     d: path("M53 50L77.9 84.1A44 44 0 1 1 77.9 15.9Z");
-    transform: translateX(25%) scale(1.22);
+    transform: scale(1.22);
   }
   65% {
     d: path("M53 50L93.94 52.3A44 44 0 1 1 93.94 47.7Z");
-    transform: translateX(25%) scale(1.1);
+    transform: scale(1.1);
   }
   100% {
     d: path("M53 50L85.14 76.48A44 44 0 1 1 85.14 23.52Z");
@@ -155,11 +155,20 @@ fieldset {
 .cards {
   animation-delay: 80ms;
 }
-.hour > svg {
-  animation: desenhar 500ms var(--suave) 200ms backwards;
+/* De Agora até a boca da Cunha, que já está na esquerda e morde ao receber. */
+.hour {
+  --comeca: 200ms;
+  --desenha: 500ms;
+}
+.charts {
+  --comeca: 80ms;
+  --desenha: 420ms;
+}
+.drawn {
+  animation: desenhar var(--desenha) var(--suave) var(--comeca) backwards;
 }
 .name-of {
-  animation: aparecer 150ms var(--suave) 700ms backwards;
+  animation: aparecer 150ms var(--suave) 200ms backwards;
 }
 .word .icon {
   animation: meia-volta 400ms var(--mordida);
@@ -186,6 +195,17 @@ fieldset {
 .cunha.live path {
   animation: boca 2s steps(12) infinite;
 }
+.hour .cunha,
+.charts .cunha {
+  animation: aparecer 120ms var(--suave) 80ms backwards;
+  transition-property: color, x, y;
+}
+.hour .cunha.live path,
+.charts .cunha.live path {
+  animation:
+    mordida 180ms var(--mordida) calc(var(--comeca) + var(--desenha)),
+    boca 2s steps(12) calc(var(--comeca) + var(--desenha) + 180ms) infinite;
+}
 /* Quente não é hora de brincar. */
 .quente .cunha.live path {
   animation: none;
@@ -199,7 +219,7 @@ fieldset {
 .cunha,
 .line,
 .name-of,
-#fade stop {
+.fade stop {
   transition-duration: 400ms;
   transition-property: color, stroke, stop-color;
   transition-timing-function: var(--suave);
@@ -714,26 +734,26 @@ main {
   stroke-width: 2;
 }
 .hour .area {
-  fill: url(#fade);
+  fill: var(--area);
+  mask: var(--corte);
   fill-opacity: 1;
 }
 .hour .cpu .area {
   display: none;
 }
-#fade .top {
+.fade .top {
   stop-color: var(--cor, var(--destaque));
   stop-opacity: 0.26;
 }
-#fade .bottom {
+.fade .bottom {
   stop-color: var(--cor, var(--destaque));
   stop-opacity: 0;
 }
-.empty,
+.flat,
 .guide {
   fill: none;
   stroke: var(--linha);
   stroke-width: 2;
-  stroke-dasharray: 2 9;
   stroke-linecap: round;
 }
 .guide {
@@ -920,14 +940,17 @@ strong.time {
   white-space: nowrap;
 }
 @media (max-width: 1119px) {
-  .charts figcaption span {
+  .charts figcaption > span {
     display: none;
   }
 }
-.charts h2 {
+.charts figcaption h2 {
+  font-size: 16px;
+  letter-spacing: normal;
+  line-height: 22px;
   font-weight: 600;
 }
-.charts figcaption span {
+.charts figcaption > span {
   color: var(--apoio);
   font-size: 14px;
 }
@@ -2739,20 +2762,33 @@ kbd {
   border-radius: 5px;
   background: var(--fenda);
 }
+/* O coral é o que falta. */
 .advance::before {
   position: absolute;
-  inset: 0 auto 0 0;
-  width: var(--feito);
+  inset: 0 0 0 calc((100% - 24px) * var(--feito) + 9px);
   border-radius: 5px;
   background: var(--destaque);
   content: "";
-  transition: width 200ms var(--suave);
+  transition: left 200ms var(--suave);
 }
 .advance .cunha {
   position: absolute;
   top: -7px;
-  left: clamp(-4px, calc(var(--feito) - 12px), calc(100% - 20px));
+  left: calc((100% - 24px) * var(--feito) - 12px);
   transition: left 200ms var(--suave);
+}
+/* Come o último pedaço e deixa a barra vazia. */
+.advance.ended::before {
+  opacity: 0;
+  transition:
+    left 200ms var(--suave),
+    opacity 0s 317ms;
+}
+.advance.ended .cunha {
+  transform: translateX(12px);
+  transition:
+    left 200ms var(--suave),
+    transform 117ms linear 200ms;
 }
 .advance.ended .cunha path {
   animation: morder 180ms linear 200ms;
