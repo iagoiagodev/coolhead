@@ -1,6 +1,7 @@
 //! Ajustes do próprio usuário. Não precisam de administrador.
 
 use std::ffi::c_void;
+use std::sync::Mutex;
 
 use anyhow::{Result, bail};
 use windows::Media::Capture::{AppCaptureManager, AppCaptureSettings, IAppCaptureManagerStatics};
@@ -11,7 +12,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SYSTEM_PARAMETERS_INFO_ACTION,
     SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
 };
-use windows::core::{Interface, Type, factory};
+use windows::core::{AgileReference, Interface, Type, factory};
 use windows_registry::{CURRENT_USER, Key, LOCAL_MACHINE};
 
 use crate::{Tweak, Value};
@@ -28,31 +29,46 @@ const FIRST_WINDOWS_11: u32 = 22000;
 const WINDOWS_11_22H2: u32 = 22621;
 const WINDOWS_11_23H2: u32 = 22631;
 
-/// Liga na hora com a parte do Windows que cuida das gravações. Ela se encerra
-/// depois de uns 5 minutos parada, e a ligação que `AppCaptureManager::` guarda
-/// passa a falhar para sempre com "servidor RPC não disponível".
-fn capture_manager() -> windows::core::Result<IAppCaptureManagerStatics> {
-    factory::<AppCaptureManager, IAppCaptureManagerStatics>()
+/// A ligação com o serviço do Windows que cuida das gravações. Fica guardada:
+/// soltar a cada leitura faz o serviço desligar e ligar sem parar, e ele trava.
+static CAPTURE: Mutex<Option<AgileReference<IAppCaptureManagerStatics>>> = Mutex::new(None);
+
+/// O serviço se encerra sozinho depois de uns 5 minutos, e a ligação guardada
+/// (a de `AppCaptureManager::` também) passa a falhar para sempre. Aí liga de novo.
+fn with_capture<T>(
+    work: impl Fn(&IAppCaptureManagerStatics) -> windows::core::Result<T>,
+) -> windows::core::Result<T> {
+    let mut kept = CAPTURE.lock().unwrap_or_else(|error| error.into_inner());
+    if let Some(Ok(done)) = kept.as_ref().map(|kept| work(&kept.resolve()?)) {
+        return Ok(done);
+    }
+    *kept = None;
+    let manager = factory::<AppCaptureManager, IAppCaptureManagerStatics>()?;
+    let done = work(&manager)?;
+    *kept = Some(AgileReference::new(&manager)?);
+    Ok(done)
 }
 
-fn capture_settings() -> windows::core::Result<AppCaptureSettings> {
-    let manager = capture_manager()?;
+fn capture_settings(
+    manager: &IAppCaptureManagerStatics,
+) -> windows::core::Result<AppCaptureSettings> {
     let mut settings = std::ptr::null_mut();
     // SAFETY: `manager` está vivo durante a chamada, e o Windows só devolve
     // sucesso com um objeto que passa a ser nosso.
     unsafe {
-        (Interface::vtable(&manager).GetCurrentSettings)(Interface::as_raw(&manager), &mut settings)
+        (Interface::vtable(manager).GetCurrentSettings)(Interface::as_raw(manager), &mut settings)
             .and_then(|| Type::from_abi(settings))
     }
 }
 
-fn apply_capture_settings(settings: &AppCaptureSettings) -> windows::core::Result<()> {
-    let manager = capture_manager()?;
+fn set_recording(manager: &IAppCaptureManagerStatics, on: bool) -> windows::core::Result<()> {
+    let settings = capture_settings(manager)?;
+    settings.SetIsHistoricalCaptureEnabled(on)?;
     // SAFETY: os dois objetos estão vivos durante a chamada.
     unsafe {
-        (Interface::vtable(&manager).ApplySettings)(
-            Interface::as_raw(&manager),
-            Interface::as_raw(settings),
+        (Interface::vtable(manager).ApplySettings)(
+            Interface::as_raw(manager),
+            Interface::as_raw(&settings),
         )
     }
     .ok()
@@ -83,10 +99,11 @@ pub fn read(tweak: Tweak) -> Result<Option<Value>> {
     }
     Ok(match tweak {
         // Edição do Windows sem gravação de jogos: a chamada nem existe.
-        Tweak::BackgroundRecording => capture_settings()
-            .and_then(|settings| settings.IsHistoricalCaptureEnabled())
-            .ok()
-            .map(|on| Value::Number(on.into())),
+        Tweak::BackgroundRecording => {
+            with_capture(|manager| capture_settings(manager)?.IsHistoricalCaptureEnabled())
+                .ok()
+                .map(|on| Value::Number(on.into()))
+        }
         Tweak::MouseAcceleration => {
             let mut mouse = [0; 3];
             mouse_info(SPI_GETMOUSE, &mut mouse, Default::default())?;
@@ -123,9 +140,7 @@ pub fn write(tweak: Tweak, value: Value) -> Result<()> {
     }
     match (tweak, value) {
         (Tweak::BackgroundRecording, Value::Number(on @ 0..=1)) => {
-            let settings = capture_settings()?;
-            settings.SetIsHistoricalCaptureEnabled(on == 1)?;
-            apply_capture_settings(&settings)?;
+            with_capture(|manager| set_recording(manager, on == 1))?;
         }
         (Tweak::MouseAcceleration, Value::Mouse(mut mouse)) => {
             mouse_info(
