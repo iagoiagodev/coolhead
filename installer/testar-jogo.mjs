@@ -184,7 +184,7 @@ async function mode() {
 }
 
 /** Uma gravação de 1 minuto no lado que falta. */
-async function record(number, matches) {
+async function record(number, matches, look) {
   const side = await until(async () => {
     const { next, now } = await call("comparison_info");
     return next === now ? { next } : null;
@@ -197,7 +197,11 @@ async function record(number, matches) {
     check("a tela mostra a gravação", await shows("Continue jogando", 20));
     await picture("6-gravando");
   }
+  let last;
   const counted = await until(async () => {
+    const seen = await look?.();
+    if (seen !== last) console.log(`${new Date().toISOString()} ${seen}`);
+    last = seen;
     const { open: test, done, note } = await call("comparison_info");
     if (note) return { note };
     if (!test) return { all: done[0].without.length + done[0].with.length };
@@ -267,7 +271,12 @@ async function compareTweak() {
       if (await shows("Nada foi mudado ainda", 60)) await click("Ligar proteção e tentar de novo");
       check("aplicou", await until(() => value() === "0", 120), value());
     }
-    await record(number, (on) => value() === (on ? "0" : "1"));
+    await record(number, (on) => value() === (on ? "0" : "1"), async () => {
+      const { items, entries } = await call("tweaks_info");
+      const { now } = await call("comparison_info");
+      const mine = [...items, ...entries].filter(({ tweak }) => /recording/i.test(tweak));
+      return `registro=${value()} lado=${now} ${JSON.stringify(mine)}`;
+    });
   }
   await result();
   await click("Desfazer ajuste");

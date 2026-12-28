@@ -36,10 +36,12 @@ function enter() {
     Set-ItemProperty $wait StartupDelayInMSec 0 -Type DWord
     Set-ItemProperty $wait WaitForIdleState 0 -Type DWord
     Get-Process ligado, desligado, pasta, todos -ErrorAction Ignore | Stop-Process -Force
+    # As marcas de "já abri nesta sessão" saem antes, porque o Explorer volta sozinho.
+    Get-ChildItem HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\SessionInfo -ErrorAction Ignore | ForEach-Object {
+      foreach ($mark in 'RunStuffHasBeenRun', 'StartupHasBeenRun', 'UserInitHasBeenRun') { Remove-Item "$($_.PSPath)\\$mark" -Recurse -ErrorAction Ignore }
+    }
     Stop-Process -Name explorer -Force -ErrorAction Ignore
-    Start-Sleep 2
-    Get-ChildItem HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\SessionInfo -ErrorAction Ignore |
-      ForEach-Object { Remove-Item "$($_.PSPath)\\StartupHasBeenRun", "$($_.PSPath)\\UserInitHasBeenRun" -Recurse -ErrorAction Ignore }
+    Start-Sleep 3
     if (-not (Get-Process explorer -ErrorAction Ignore)) { Start-Process explorer }
     exit 0`);
 }
