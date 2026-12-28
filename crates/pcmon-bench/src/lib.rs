@@ -13,6 +13,7 @@ mod store;
 
 use serde::{Deserialize, Serialize};
 
+pub use gpu::is_steady;
 pub use probe::Phase;
 pub use runner::{Bench, Durations, QueueItem, RunEnd, RunView, Sensor, View};
 pub use store::{BenchStore, Outcome};

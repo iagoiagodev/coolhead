@@ -254,7 +254,8 @@ Estado do painel dentro do jogo:
 - Teste dos três: fluxo "Testar overlay", só com programas nossos (`crates/pcmon-ingame/examples`), numa máquina
   descartável com placa por software (WARP e lavapipe). Cobre aparecer e sair, redimensionar, tela cheia, recriar a
   tela, perder a placa, entrar duas vezes, queda do jogo e queda do Coolhead. Um dos trabalhos liga a camada de
-  validação do Vulkan. **Falta ver numa placa de verdade e num jogo de verdade, em DirectX 12 e em Vulkan.**
+  validação do Vulkan. **Falta ver numa placa de verdade e num jogo de verdade, em DirectX 12 e em Vulkan:**
+  [passo a passo](TESTES-REAIS.md).
 - Ligado ao aplicativo, em Ajustes: desligado por padrão, ativado por jogo, com aviso do risco de
   banimento sempre visível. A configuração fica em `overlay.json`, na pasta de dados do app.
 - FPS, média, 1% e 0,1% low são medidos pela DLL, sem administrador, desde que o jogo abriu ou desde a
@@ -324,6 +325,28 @@ O código fica em `crates/pcmon-tweaks`.
   funcionaram com o `nvidia-smi`, mas o Coolhead recusou antes de mexer: a `nvml-wrapper` 0.13 devolve só zeros quando a
   placa tem mais de 128 clocks. Corrigido, com até 2 s de espera pela placa e uma resposta para cada parte que falha.
   Falta repetir o teste.
+- Clock a mais e ventoinha da placa NVIDIA: prontos, mas desligados na opção de compilação `placa-vigia`, que também
+  liga a `placa`. Sem ela, a tela esconde e o `coolhead-ajustes` recusa. Nada foi escrito numa placa de verdade ainda:
+  o passo a passo está em [Testes numa placa de verdade](TESTES-REAIS.md). Como funciona:
+  - Só pela [NVML](https://github.com/NVIDIA/go-nvml/blob/main/gen/nvml/nvml.h), a biblioteca oficial da NVIDIA:
+    `nvmlDeviceSetClockOffsets`, `nvmlDeviceSetFanSpeed_v2` e `nvmlDeviceSetDefaultFanSpeed_v2`. Só com uma placa no PC.
+  - Limites nossos, bem menores que os do driver: clock de +15 a +90 MHz, de 15 em 15 (sugerido 45), e ventoinha de 40 a
+    100%, de 5 em 5 (sugerido 60). Os números são uma escolha cautelosa, não uma garantia da NVIDIA.
+  - O clock sobe um passo por vez. Teste de 15 s com a placa de fábrica, 30 s em cada passo e 60 s no último. O teste
+    desenha a mesma cena várias vezes e compara as imagens: um ponto diferente já reprova. Roda em outro processo, para
+    uma placa travada não levar o vigia junto. No total, até uns 4 minutos, com "Parar o teste".
+  - O `coolhead-ajustes` continua aberto como vigia e olha tudo a cada meio segundo. Volta ao de fábrica se o app fechar
+    ou cair, se a placa ficar três leituras seguidas a 3 °C do alvo dela, ou sem leitura, se o driver registrar falha no
+    Windows e se o PC dormir. Se outro programa mudar a placa, o Coolhead larga o ajuste e deixa o valor do outro.
+  - Se outro programa já mexe no clock ou na ventoinha, recusa antes de começar.
+  - A anotação fica numa chave do registro que o Windows apaga ao reiniciar. Assim o app sabe, na abertura seguinte, que
+    o PC reiniciou no meio, e conta isso no histórico. O ajuste nunca volta sozinho.
+  - Limite conhecido: se alguém encerrar o vigia à força, ninguém devolve a placa. O app continua mostrando o ajuste, com
+    Desfazer, que pede administrador. Por isso o mínimo da ventoinha é 40%, e não os 30% que a placa aceita.
+  - Falta ver numa conta comum, em que o sim vem de outra conta: o vigia pode não conseguir falar com o app. Nesse caso,
+    ele recusa antes de mexer.
+  - O teste não prova que todo jogo vai ficar estável. A tela diz isso.
+  - Memória de vídeo ficou de fora: ela pode corrigir erros em silêncio, e a imagem certa não provaria nada.
 - Inicialização: usa a mesma chave do Gerenciador de Tarefas (`Explorer\StartupApproved`), que não tem documentação da
   Microsoft. Os de todas as contas passam pelo `coolhead-ajustes`, com confirmação. O valor de antes fica guardado, mas
   não cria ponto de restauração.
@@ -427,7 +450,7 @@ Liga quando um programa marcado como jogo abre e desfaz tudo quando ele fecha.
 ## Testes e ajustes com IA: o que dá para fazer
 
 Os testes e o histórico estão no app (`crates/pcmon-bench` e a aba Testes), e a IA propõe planos com os ajustes do Windows.
-Os ajustes da placa ainda não entram em planos. Os limites da placa abaixo foram lidos numa RTX 4060 com driver 621.47. O limite
+Os ajustes da placa não entram em planos: estão desligados, e o clock e a ventoinha ainda precisam de alguém por perto. Os limites da placa abaixo foram lidos numa RTX 4060 com driver 621.47. O limite
 de energia e o teto de clock foram mudados e devolvidos com o `nvidia-smi`; pelo Coolhead, ainda não.
 
 Ordem:
@@ -437,9 +460,9 @@ Ordem:
 3. Plano de ajustes proposto pela IA e aplicado pela pessoa (feito, só com os ajustes do Windows).
 4. Aplicar e desfazer na placa: primeiro baixar o limite de energia e pôr teto de clock (código pronto e desligado; falta
    o teste numa placa de verdade).
-5. Deslocamento de clock, com teste de estabilidade em cada passo.
-6. Ventoinha, só com o processo separado que vigia o app.
-7. Curve Optimizer, por último.
+5. Clock a mais, com teste de estabilidade em cada passo (código pronto e desligado; falta o teste numa placa de verdade).
+6. Ventoinha, com o processo separado que vigia o app (igual ao 5).
+7. Curve Optimizer: avaliado, não entra. Ver [a conclusão](#curve-optimizer-avaliação).
 
 Fora: overclock agressivo, voltagem acima da fábrica, BIOS, PBO, curva de voltagem da placa e promessa de mais FPS.
 
@@ -453,16 +476,13 @@ fora da lista muda. O plano espera a resposta da pessoa por 10 minutos; depois d
 | Placa: deslocamento de clock | Sim, NVML, com administrador | Núcleo -1000 a +1000 MHz; memória -2000 a +6000 MHz | Não documentado, testar |
 | Placa: ventoinha | Sim, NVML; conferir se pede administrador | 30 a 100 %, um controle só | Não documentado, testar |
 | Placa: curva de voltagem | Fora: sem função pública encontrada na NVML nem na NVAPI | | |
-| Ryzen 5 5600: Curve Optimizer | Talvez, pelo PawnIO | Falta testar | Relato em 5800X3D: sim, e também ao suspender |
+| Ryzen 5 5600: Curve Optimizer | Não de forma segura | Sem documentação da AMD para programas | Relato em 5800X3D: sim, e também ao suspender |
 
 - A faixa que o driver aceita não é faixa segura. O Coolhead usa limites próprios, bem menores.
 - Menos voltagem na placa só de forma indireta: subir um pouco o clock, pôr um teto e baixar o limite de energia.
 - Ventoinha manual: a NVIDIA avisa que o programa passa a responder pela temperatura e que velocidade baixa demais pode
-  queimar a placa. Se o Coolhead travar, alguém precisa voltar para Automático: isso fica num processo separado, que
-  vigia o app. Sem ele pronto, ventoinha não entra.
-- Curve Optimizer: o módulo RyzenSMU do PawnIO reconhece essa família e repassa comandos ao processador. Os comandos
-  não são documentados pela AMD, e o projeto público que os usa é GPL-3.0: não copiar código. Fica por último. O módulo
-  aceita qualquer comando de 0 a 255, então a lista do que é permitido tem de ser nossa.
+  queimar a placa. Se o Coolhead travar, alguém precisa voltar para Automático: isso fica no `coolhead-ajustes`, um
+  processo separado que vigia o app.
 - O serviço dos sensores continua sem receber comando. Quem muda é o `coolhead-ajustes`, só com valores da nossa lista.
 - Gravar em disco o valor anterior antes de cada mudança, e conferir os valores ao abrir e ao voltar da suspensão.
 - Limite de temperatura: placa, o alvo que ela informa (83 °C na RTX 4060; ela reduz o clock por calor aos 95 °C e desliga aos 100 °C).
@@ -491,6 +511,32 @@ Fontes: [NVML](https://github.com/NVIDIA/go-nvml/blob/main/gen/nvml/nvml.h),
 [ZenStates-Core](https://github.com/irusanov/ZenStates-Core),
 [relato sobre o 5800X3D](https://github.com/PrimeO7/How-to-undervolt-AMD-RYZEN-5800X3D-Guide-with-PBO2-Tuner),
 [NVIDIA sobre voltagem](https://forums.developer.nvidia.com/t/documentation-on-voltage-control-in-nvml/290980).
+
+## Curve Optimizer: avaliação
+
+É o ajuste da AMD que baixa um pouco a voltagem de cada núcleo do Ryzen. **Conclusão: não dá para fazer com segurança pelo
+Coolhead hoje. Não vai entrar, e nada disso foi escrito no código.** Por quê:
+
+1. **Não há caminho oficial.** O [kit da AMD para programas](https://www.amd.com/en/developer/ryzen-master-monitoring-sdk.html)
+   é apresentado como de monitoramento, e não achamos nele uma função pública que mude isso.
+2. **O caminho que existe não é documentado.** O módulo
+   [RyzenSMU](https://github.com/namazso/PawnIO.Modules/blob/main/RyzenSMU.p) do PawnIO, assinado, repassa comandos de 0
+   a 255 ao processador sem dizer o que cada um faz. O número certo muda com a família do processador, e um errado pode
+   mexer em outra coisa.
+3. **Licença.** O projeto público que conhece os comandos, o [ZenStates-Core](https://github.com/irusanov/ZenStates-Core), é
+   GPL-3.0. O Coolhead não pode copiar dele.
+4. **Um teste curto não prova que ficou estável.** Pouca voltagem pode falhar com o PC quase parado, dias depois, e
+   corromper arquivos antes de travar. Na placa de vídeo dá para comparar a imagem e voltar; aqui, o erro
+   pode derrubar o próprio programa que deveria voltar.
+5. **Garantia.** O Curve Optimizer faz parte do PBO, que, [segundo a AnandTech](https://www.anandtech.com/show/16267),
+   tira a garantia. Não achamos o texto da própria AMD para conferir.
+
+A favor: pelo [relato num 5800X3D](https://github.com/PrimeO7/How-to-undervolt-AMD-RYZEN-5800X3D-Guide-with-PBO2-Tuner), o
+ajuste feito com o Windows aberto some ao reiniciar. Isso ajuda a sair de um valor ruim, mas não evita arquivo corrompido.
+
+Quem quiser usar tem a ferramenta da própria AMD, o Ryzen Master, que
+[faz isso em computadores de mesa com Ryzen 5000](https://www.amd.com/content/dam/amd/en/documents/products/software-tools/faq-curve-optimizer.pdf),
+ou a BIOS. O risco e a garantia são os mesmos. Reavaliar só se a AMD publicar a função ou a documentação dos comandos.
 
 ## Conectar IA (MCP)
 
@@ -561,7 +607,8 @@ muda de estado no topo quando há teste rodando ou peça quente. Tudo usa leitur
 6. Sobreposição em jogo: janela nossa e painel dentro do jogo (painel e janela ligados ao app; falta testar em partida).
 7. Benchmarks de CPU, memória, disco e GPU, com resultado salvo (feito). Sempre com aviso antes.
 8. Instalador e releases: [plano](INSTALADOR.md).
-9. Otimizações do Windows (feito; falta provar os ajustes da placa de vídeo).
+9. Otimizações do Windows (feito; os quatro ajustes da placa de vídeo estão prontos e desligados, falta
+   [prová-los](TESTES-REAIS.md)).
 10. Conectar IA: leitura, pedido de teste e plano de ajustes do Windows (feito).
 
 As telas das etapas 4 a 7 dependem de desenho aprovado. O núcleo de cada uma pode ser feito antes.

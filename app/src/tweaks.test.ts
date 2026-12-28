@@ -30,6 +30,8 @@ const info: TweaksInfo = {
     name: null,
     power: { min: 95_000, max: 110_000, step: 5000, suggested: 100_000 },
     clock: { min: 2175, max: 2790, step: 15, suggested: 2790 },
+    offset: { min: 15, max: 90, step: 15, suggested: 45 },
+    fan: { min: 40, max: 100, step: 5, suggested: 60 },
   },
   recovered: false,
 };
@@ -108,6 +110,27 @@ test("na placa só dá para escolher abaixo do valor de agora", () => {
   assert.equal(power(98_000)?.suggested, 95_000);
   assert.equal(power(95_000), null);
   assert.equal(cardRange({ ...info, card: null }, status("placa-energia", { number: 1 })), null);
+});
+
+test("clock a mais e ventoinha: só partem do de fábrica e contam por que acabaram", () => {
+  assert.equal(cardRange(info, status("placa-nucleo", "missing"))?.max, 90);
+  assert.equal(cardRange(info, status("placa-ventoinha", "missing"))?.min, 40);
+  assert.equal(valueText("placa-nucleo", "missing"), "De fábrica");
+  assert.equal(valueText("placa-nucleo", { number: 45 }), "+45 MHz");
+  assert.equal(valueText("placa-nucleo", { number: 0 }), "Menos que o de fábrica");
+  assert.equal(valueText("placa-ventoinha", { number: 60 }), "Fixa em 60%");
+  for (const id of ["placa-nucleo", "placa-ventoinha"] as const) {
+    assert.equal(already(info, status(id, "missing")), false);
+    assert.equal(already(info, status(id, { number: 50 })), true, "outro programa já mexe");
+    assert.ok(!recommended({ ...info, items: [status(id, "missing")] }).length);
+  }
+  const entry = { tweak: "placa-nucleo", before: "missing", after: { number: 45 }, at: 1, until: 2, state: "ended" } as const;
+  const today = new Date();
+  const ends = (["closed", "hot", "card", "other", "slept", "restarted"] as const).map((why) => endText({ ...entry, why }, today));
+  assert.equal(new Set(ends).size, 6);
+  assert.match(endText({ ...entry, why: "hot" }, today), /esquentou/);
+  assert.equal(endText(entry, today), "Voltou ao de fábrica");
+  assert.match(problemText({ kind: "unstable" }, false)!, /valor menor/);
 });
 
 test("cada ajuste aparece em um nível só, e some se o PC não tem", () => {

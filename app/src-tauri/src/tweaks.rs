@@ -1,18 +1,45 @@
 //! Tela Otimizações: lê, aplica e desfaz os ajustes da lista do `pcmon-tweaks`.
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use pcmon_tweaks::card::{self, Card, Nvidia, Range};
+use pcmon_tweaks::guard::{self, Signals};
+use pcmon_tweaks::watch::{self, End};
 use pcmon_tweaks::{Answer, CARD_READY, Entry, Journal, Machine, Order, Outcome, Status, Tweak};
-use pcmon_tweaks::{Value, system, user};
+use pcmon_tweaks::{Value, WATCH_READY, system, user};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
-use crate::permission;
+use crate::permission::{self, Started};
 
 pub const HELPER: &str = "coolhead-ajustes.exe";
+
+/// Combinados com o vigia da placa. Valem enquanto o app estiver aberto.
+fn signals() -> Option<&'static Signals> {
+    static SIGNALS: OnceLock<Option<Signals>> = OnceLock::new();
+    let create = || Signals::create(std::process::id()).ok();
+    SIGNALS.get_or_init(create).as_ref()
+}
+
+/// Os ajustes vigiados que estão ligando e sendo testados agora.
+static TESTING: Mutex<Vec<Tweak>> = Mutex::new(Vec::new());
+
+fn testing() -> std::sync::MutexGuard<'static, Vec<Tweak>> {
+    TESTING.lock().unwrap_or_else(|error| error.into_inner())
+}
+
+/// Desiste do teste em andamento. O vigia devolve a placa ao de fábrica e fecha.
+fn stop_testing() {
+    let testing = testing();
+    if let Some(signals) = signals().filter(|_| !testing.is_empty()) {
+        testing.iter().for_each(|tweak| signals.stop(*tweak));
+    }
+}
+
+/// Quanto o vigia pode demorar para devolver a placa.
+const RELEASE: Duration = Duration::from_secs(5);
 
 /// Este PC.
 pub struct Pc(Option<Nvidia>);
@@ -30,6 +57,21 @@ impl Pc {
     fn clock(&self) -> Option<Range> {
         card::clock_range(&self.0.as_ref()?.clocks().ok()?)
     }
+
+    /// O de agora e o que dá para escolher, no clock a mais ou na ventoinha.
+    fn watched(&self, tweak: Tweak) -> Option<(Value, Range)> {
+        if !WATCH_READY {
+            return None;
+        }
+        let (offset, fan) = guard::read_card();
+        if tweak == Tweak::FanSpeed {
+            let fan = fan?;
+            Some((fan_value(&fan), watch::fan_range(&fan)?))
+        } else {
+            let offset = offset?;
+            Some((offset_value(offset.now), watch::offset_range(&offset)?))
+        }
+    }
 }
 
 impl Machine for Pc {
@@ -40,6 +82,7 @@ impl Machine for Pc {
                 let ceiling = self.0.as_ref().and_then(Card::ceiling);
                 ceiling.map_or(Value::Missing, Value::Number)
             }),
+            Tweak::ClockOffset | Tweak::FanSpeed => self.watched(tweak).map(|(now, _)| now),
             _ if tweak.needs_admin() => return system::read(tweak).map(Some),
             _ => return user::read(tweak),
         })
@@ -50,7 +93,78 @@ impl Machine for Pc {
     }
 
     fn elevate(&mut self, order: &Order) -> Answer {
-        elevate(order)
+        match order {
+            Order::Apply {
+                watch: Some(watch), ..
+            } => {
+                let wish = watch.wish;
+                let offset = wish.offset.map(|_| Tweak::ClockOffset);
+                let list = offset.into_iter().chain(wish.fan.map(|_| Tweak::FanSpeed));
+                *testing() = list.collect();
+                let answer = elevate_watched(order);
+                testing().clear();
+                answer
+            }
+            _ => elevate(order),
+        }
+    }
+
+    fn release(&mut self, tweak: Tweak) -> bool {
+        let Some(signals) = signals() else {
+            return false;
+        };
+        signals.stop(tweak);
+        let limit = Instant::now() + RELEASE;
+        while Instant::now() < limit {
+            if matches!(self.watched(tweak), Some((Value::Missing, _))) {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        false
+    }
+
+    fn end(&self, tweak: Tweak, at: u64) -> Option<End> {
+        guard::end_of(tweak, at)
+    }
+}
+
+/// `Missing`: de fábrica.
+fn offset_value(mhz: i32) -> Value {
+    match mhz {
+        0 => Value::Missing,
+        _ => Value::Number(mhz.try_into().unwrap_or(0)),
+    }
+}
+
+/// `Missing`: automática. A placa pode mostrar 1% a mais ou a menos do que foi pedido.
+fn fan_value(fan: &watch::Fan) -> Value {
+    if fan.manual {
+        Value::Number((fan.now + 2) / 5 * 5)
+    } else {
+        Value::Missing
+    }
+}
+
+/// O vigia continua aberto depois de ligar e testar: aí ele avisa, e o app segue. Se algo não der
+/// certo, ele devolve a placa e fecha com o motivo.
+fn elevate_watched(order: &Order) -> Answer {
+    let Some(signals) = signals() else {
+        return Answer::WatchFailed;
+    };
+    signals.clear(&testing());
+    let watch = match permission::start_as_admin(HELPER, &order.to_args().join(" ")) {
+        Ok(Started::Running(watch)) => watch,
+        Ok(Started::Refused) => return Answer::Refused,
+        Err(_) => return Answer::Crashed,
+    };
+    loop {
+        match watch.wait(Duration::from_millis(100)) {
+            Ok(Some(code)) => return Answer::from_code(code),
+            Ok(None) if signals.is_ready() => return Answer::Done,
+            Ok(None) => {}
+            Err(_) => return Answer::Crashed,
+        }
     }
 }
 
@@ -68,6 +182,8 @@ struct CardInfo {
     name: Option<String>,
     power: Option<Range>,
     clock: Option<Range>,
+    offset: Option<Range>,
+    fan: Option<Range>,
 }
 
 #[derive(Serialize)]
@@ -149,8 +265,10 @@ impl Tweaks {
             .map_err(|e| format!("{e:#}"))
     }
 
-    /// Ao fechar o app: espera um ajuste em andamento terminar e ficar no registro.
+    /// Ao fechar o app: desiste do teste da placa e espera um ajuste em andamento terminar e ficar
+    /// no registro.
     pub fn finish(&self) {
+        stop_testing();
         drop(self.open.lock());
     }
 }
@@ -178,6 +296,8 @@ pub async fn tweaks_info(tweaks: State<'_, Arc<Tweaks>>) -> Result<TweaksInfo, S
                 name: gpu.name(),
                 power: pc.power().map(|(_, range)| range),
                 clock: pc.clock(),
+                offset: pc.watched(Tweak::ClockOffset).map(|(_, range)| range),
+                fan: pc.watched(Tweak::FanSpeed).map(|(_, range)| range),
             }),
             recovered,
         })
@@ -207,10 +327,50 @@ pub async fn undo_tweaks(
     run(tweaks, move |journal, pc, _| journal.undo(pc, &list, force)).await
 }
 
+/// Não espera a vez: quem segura a trava é o próprio teste.
+#[tauri::command]
+pub fn stop_card_test() {
+    stop_testing();
+}
+
 #[tauri::command]
 pub async fn open_restore() -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(permission::open_system_restore)
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn factory_values_are_not_a_choice() {
+        let fan = watch::Fan {
+            now: 33,
+            manual: false,
+            min: 30,
+            max: 100,
+        };
+        assert_eq!(fan_value(&fan), Value::Missing);
+        for (now, shown) in [(59, 60), (60, 60), (61, 60), (100, 100), (98, 100)] {
+            let manual = watch::Fan {
+                now,
+                manual: true,
+                ..fan
+            };
+            assert_eq!(fan_value(&manual), Value::Number(shown), "{now}%");
+        }
+        assert_eq!(offset_value(0), Value::Missing);
+        assert_eq!(offset_value(45), Value::Number(45));
+        // Menos clock foi outro programa: não é o de fábrica.
+        assert_eq!(offset_value(-50), Value::Number(0));
+    }
+
+    #[test]
+    fn stopping_without_a_test_asks_for_nothing() {
+        stop_testing();
+        assert!(!signals().unwrap().is_ready());
+    }
 }

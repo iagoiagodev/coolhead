@@ -18,7 +18,9 @@ export type TweakId =
   | "localizacao"
   | "anuncios"
   | "placa-energia"
-  | "placa-clock";
+  | "placa-clock"
+  | "placa-nucleo"
+  | "placa-ventoinha";
 export type TweakValue = "missing" | { number: number } | { mouse: [number, number, number] };
 
 export interface TweakStatus {
@@ -35,6 +37,8 @@ export interface Entry {
   at: number;
   state: "pending" | "on" | "undone" | "ended";
   until: number | null;
+  /** Por que um ajuste vigiado acabou sozinho. */
+  why?: "closed" | "hot" | "card" | "other" | "slept" | "restarted";
 }
 interface Range {
   min: number;
@@ -46,13 +50,15 @@ export interface TweaksInfo {
   items: TweakStatus[];
   entries: Entry[];
   restore_point: number | null;
-  card: { name: string | null; power: Range | null; clock: Range | null } | null;
+  card: Record<"power" | "clock" | "offset" | "fan", Range | null> & { name: string | null } | null;
   recovered: boolean;
 }
 export type Outcome =
   | { kind: "done"; failed: TweakId[] }
   | { kind: "refused" | "protection_off" | "no_restore" | "no_point" | "card_refused" | "failed" }
   | { kind: "power_refused" | "clock_refused" | "note_failed" }
+  | { kind: "offset_refused" | "fan_refused" | "card_busy" | "too_hot" | "unstable" | "test_failed" }
+  | { kind: "stopped" | "watch_failed" }
   | { kind: "changed"; tweaks: TweakId[] };
 
 interface Text {
@@ -69,6 +75,8 @@ interface Text {
   restart?: true;
   /** Na prévia: como é sem o ajuste e com ele, no uso. */
   effect: [string, string];
+  /** Só vale com o Coolhead aberto, e é testado ao ligar. */
+  watched?: true;
   /** É uma política do Windows: enquanto vale, a opção igual nas Configurações fica travada. */
   locks?: true;
 }
@@ -205,6 +213,24 @@ export const TEXTS: Record<TweakId, Text> = {
     warns: true,
     effect: ["A placa sobe até a velocidade que conseguir", "Não passa do teto. Em jogo pesado, pode perder FPS"],
   },
+  "placa-nucleo": {
+    name: "Clock a mais na placa",
+    about: "Sobe de 15 em 15 MHz, com um teste em cada passo",
+    short: "Clock a mais na placa",
+    expect: "O ganho costuma ser pequeno. Um jogo ainda pode travar",
+    warns: true,
+    watched: true,
+    effect: ["A placa usa a velocidade de fábrica", "Fica um pouco mais rápida, e pode esquentar mais"],
+  },
+  "placa-ventoinha": {
+    name: "Ventoinha da placa",
+    about: "Fica sempre na velocidade que você escolher",
+    short: "Ventoinha da placa",
+    expect: "Mais ar e mais barulho, até com o PC parado",
+    warns: true,
+    watched: true,
+    effect: ["A placa muda a velocidade conforme o calor", "Fica fixa. Se a placa esquentar demais, volta para a automática"],
+  },
 };
 
 export type Level = "recomendado" | "avancado";
@@ -227,7 +253,7 @@ const LISTS: Record<Level, [Group, TweakId[]][]> = {
   avancado: [
     ["desempenho", ["animacoes"]],
     ["rede", ["ipv4"]],
-    ["placa", ["placa-energia", "placa-clock"]],
+    ["placa", ["placa-energia", "placa-clock", "placa-nucleo", "placa-ventoinha"]],
   ],
 };
 
@@ -252,6 +278,12 @@ export const recommended = (info: TweaksInfo): TweakId[] =>
 /** O bit que faz o Windows tentar o IPv4 primeiro. */
 const IPV4_FIRST = 0x20;
 
+const FACTORY: Partial<Record<TweakId, string>> = {
+  "placa-clock": "Sem teto",
+  "placa-nucleo": "De fábrica",
+  "placa-ventoinha": "Automática",
+};
+
 /** O valor como a pessoa lê. */
 export function valueText(tweak: TweakId, value: TweakValue): string {
   if (tweak === "ipv4") {
@@ -259,10 +291,12 @@ export function valueText(tweak: TweakId, value: TweakValue): string {
     return first ? "IPv4 primeiro" : "Padrão do Windows";
   }
   if (value === "missing" && TEXTS[tweak].locks) return "Sua escolha no Windows";
-  if (value === "missing") return tweak === "placa-clock" ? "Sem teto" : "Padrão do Windows";
+  if (value === "missing") return FACTORY[tweak] ?? "Padrão do Windows";
   const on = "mouse" in value ? value.mouse[2] : value.number;
   if (tweak === "placa-energia") return `${Math.round(on / 1000)} W`;
   if (tweak === "placa-clock") return `${on.toLocaleString("pt-BR")} MHz`;
+  if (tweak === "placa-nucleo") return on ? `+${on} MHz` : "Menos que o de fábrica";
+  if (tweak === "placa-ventoinha") return `Fixa em ${on}%`;
   if (tweak === "entrega") return TEXTS[tweak].words![on === 0 || on === 99 ? 1 : 0];
   if (tweak === "diagnostico") return on > 1 ? "Também os opcionais" : "Só os exigidos";
   // Estas políticas dizem "desligar": o 1 desliga, e o 0 deixa com a pessoa.
@@ -287,9 +321,12 @@ export function target(tweak: TweakId, chosen?: number): TweakValue {
   return { number: chosen ?? 1 };
 }
 
-/** O que dá para escolher na placa: sempre abaixo do valor de agora. `null` se não sobra nada. */
+/** O que dá para escolher na placa. O limite e o teto ficam abaixo do valor de agora. `null` se não
+ * sobra nada. */
 export function cardRange(info: TweaksInfo, { tweak, now }: TweakStatus): Range | null {
   if (!tweak.startsWith("placa")) return null;
+  if (tweak === "placa-nucleo") return info.card?.offset ?? null;
+  if (tweak === "placa-ventoinha") return info.card?.fan ?? null;
   const range = tweak === "placa-energia" ? info.card?.power : info.card?.clock;
   if (!range) return null;
   if (now === "missing" || "mouse" in now) return range;
@@ -302,7 +339,7 @@ export function cardRange(info: TweaksInfo, { tweak, now }: TweakStatus): Range 
 export function already(info: TweaksInfo, status: TweakStatus): boolean {
   const { tweak, now, on } = status;
   if (on) return false;
-  if (tweak === "placa-clock") return now !== "missing";
+  if (tweak === "placa-clock" || TEXTS[tweak].watched) return now !== "missing";
   if (tweak === "placa-energia") return !cardRange(info, status);
   return valueText(tweak, now) === valueText(tweak, target(tweak));
 }
@@ -346,8 +383,18 @@ export function undoneText(until: number, today: Date): string {
   return at.startsWith("hoje") ? `Desfeito ${at}` : `Desfeito em ${at}`;
 }
 
-export function endText({ tweak, state, until }: Entry, today: Date): string {
+const ENDS: Record<NonNullable<Entry["why"]>, string> = {
+  closed: "Acabou ao fechar o Coolhead",
+  hot: "A placa esquentou demais, e o Coolhead voltou ao de fábrica",
+  card: "A placa falhou, e o Coolhead voltou ao de fábrica",
+  other: "Outro programa mudou a placa",
+  slept: "Acabou quando o PC dormiu",
+  restarted: "O PC desligou ou reiniciou, e a placa voltou ao de fábrica",
+};
+export function endText({ tweak, state, until, why }: Entry, today: Date): string {
   if (state === "undone" && until != null) return undoneText(until, today);
+  if (why) return ENDS[why];
+  if (TEXTS[tweak].watched) return "Voltou ao de fábrica";
   return tweak.startsWith("placa") ? "Acabou ao reiniciar o PC" : "Voltou fora do Coolhead";
 }
 
@@ -368,6 +415,14 @@ export function problemText(outcome: Outcome, undoing: boolean): string | null {
     power_refused: "A placa de vídeo não aceitou o limite de energia. Ela ficou como estava.",
     clock_refused: "A placa de vídeo não aceitou o teto de clock. Ela ficou como estava.",
     note_failed: "O Windows não deixou anotar o ajuste da placa, e sem isso não dá para desfazer. Ela ficou como estava.",
+    offset_refused: "A placa de vídeo não aceitou o clock a mais. Ela voltou ao de fábrica.",
+    fan_refused: "A placa de vídeo não aceitou a velocidade da ventoinha. Ela voltou para a automática.",
+    card_busy: "Outro programa já mexe na placa de vídeo. Volte ao de fábrica nele e tente de novo.",
+    too_hot: "A placa de vídeo esquentou demais no teste. Ela voltou ao de fábrica.",
+    unstable: "A placa de vídeo errou no teste com este valor. Ela voltou ao de fábrica. Tente um valor menor.",
+    test_failed: "O teste não passou nem com a placa de fábrica. Nada mudou nela.",
+    stopped: "Você parou o teste. A placa voltou ao de fábrica.",
+    watch_failed: "Não deu para tomar conta da placa de vídeo, e sem isso o Coolhead não mexe nela. Nada mudou.",
     failed: "O programa de ajustes não terminou. Confira a lista antes de tentar de novo.",
   }[outcome.kind];
 }

@@ -156,7 +156,7 @@ pub fn run_as_admin(name: &str, args: &str) -> Result<Option<u32>> {
 
 /// O app já pode ser administrador, e aí o Windows não pergunta de novo: o arquivo tem de ser o
 /// deste pacote.
-fn start_as_admin(name: &str, args: &str) -> Result<Started> {
+pub(crate) fn start_as_admin(name: &str, args: &str) -> Result<Started> {
     let program = std::env::current_exe()?.with_file_name(name);
     if !program.is_file() {
         return Err(Error::new(

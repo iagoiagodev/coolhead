@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useState } from "react";
-import { problemText, type Outcome, type TweakId, type TweaksInfo } from "./tweaks";
+import { problemText, TEXTS, type Outcome, type TweakId, type TweaksInfo } from "./tweaks";
 import { DEMO } from "./useBench";
 
 export type Chosen = Partial<Record<TweakId, number | null>>;
@@ -10,6 +10,8 @@ type Question = { kind: "protection"; chosen: Chosen } | { kind: "changed"; list
 export function useTweaks() {
   const [info, setInfo] = useState<TweaksInfo | null>(null);
   const [busy, setBusy] = useState(false);
+  /** Ligando e testando a placa: demora, e dá para parar. */
+  const [testing, setTesting] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [question, setQuestion] = useState<Question | null>(null);
 
@@ -18,6 +20,8 @@ export function useTweaks() {
       const state = new URLSearchParams(location.search).get("otimizar") ?? "lista";
       const { demoTweaks } = await import("./demo");
       setInfo(demoTweaks(state));
+      setTesting(state === "testando");
+      setBusy(state === "testando");
       if (state === "sem-ponto") setQuestion({ kind: "protection", chosen: { mouse: null } });
       if (state === "outro") setQuestion({ kind: "changed", list: ["mouse"], changed: ["mouse"] });
       return;
@@ -32,6 +36,13 @@ export function useTweaks() {
     window.addEventListener("focus", again);
     return () => window.removeEventListener("focus", again);
   }, [load]);
+  // Um ajuste vigiado pode acabar a qualquer hora: a placa esquentou, o PC dormiu...
+  const watching = !busy && !!info?.items.some(({ tweak, on }) => on && TEXTS[tweak].watched);
+  useEffect(() => {
+    if (!watching || DEMO) return;
+    const timer = setInterval(() => void load(), 5000);
+    return () => clearInterval(timer);
+  }, [watching, load]);
 
   /** Devolve se terminou sem problema. */
   const send = async (
@@ -63,13 +74,22 @@ export function useTweaks() {
   return {
     info,
     busy,
+    testing,
     problem,
     question,
     closeQuestion: () => setQuestion(null),
-    apply: (chosen: Chosen, turnOnProtection = false) =>
-      send("apply_tweaks", { chosen: Object.entries(chosen), turnOnProtection }, false, ({ kind }) =>
+    async apply(chosen: Chosen, turnOnProtection = false) {
+      setTesting(Object.keys(chosen).some((id) => TEXTS[id as TweakId].watched));
+      const args = { chosen: Object.entries(chosen), turnOnProtection };
+      const fine = await send("apply_tweaks", args, false, ({ kind }) =>
         kind === "protection_off" ? { kind: "protection", chosen } : null,
-      ),
+      );
+      setTesting(false);
+      return fine;
+    },
+    async stopTest() {
+      if (!DEMO) await invoke("stop_card_test").catch((error) => setProblem(String(error)));
+    },
     undo: (list: TweakId[], force = false) =>
       send("undo_tweaks", { list, force }, true, (outcome) =>
         outcome.kind === "changed" ? { kind: "changed", list, changed: outcome.tweaks } : null,

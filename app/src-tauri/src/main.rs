@@ -226,6 +226,7 @@ fn main() {
             tweaks::tweaks_info,
             tweaks::apply_tweaks,
             tweaks::undo_tweaks,
+            tweaks::stop_card_test,
             tweaks::open_restore,
             maintenance::startup_info,
             maintenance::set_startup,

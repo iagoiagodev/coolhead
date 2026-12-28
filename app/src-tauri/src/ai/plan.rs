@@ -106,6 +106,8 @@ fn about(tweak: Tweak) -> [&'static str; 3] {
         ],
         Tweak::PowerLimit => ["Limite de energia da placa", "", ""],
         Tweak::ClockCeiling => ["Teto de clock da placa", "", ""],
+        Tweak::ClockOffset => ["Clock a mais na placa", "", ""],
+        Tweak::FanSpeed => ["Ventoinha da placa", "", ""],
     }
 }
 

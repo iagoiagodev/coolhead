@@ -1,12 +1,13 @@
 //! Ajustes que o Coolhead faz no PC, sempre com registro do valor de antes e com Desfazer.
 //!
 //! A lista é fechada. Os do usuário são feitos pelo app. O ponto de restauração, o que
-//! vale para o PC inteiro e a placa de vídeo pedem administrador e ficam no programa `coolhead-ajustes`, que só entende os
-//! pedidos de [`Order`].
+//! vale para o PC inteiro e a placa de vídeo pedem administrador e ficam no programa
+//! `coolhead-ajustes`, que só entende os pedidos de [`Order`].
 
 pub mod card;
 pub mod cleanup;
 mod folders;
+pub mod guard;
 mod journal;
 pub mod off_limits;
 mod order;
@@ -14,15 +15,18 @@ pub mod restore;
 pub mod startup;
 pub mod system;
 pub mod user;
+pub mod watch;
 
 pub use journal::{Entry, Journal, Machine, Outcome, State, Status};
-pub use order::{Answer, Order};
+pub use order::{Answer, Order, Watch};
 
 use serde::{Deserialize, Serialize};
 
 /// Os ajustes da placa ainda não foram testados em uma placa de verdade. Sem a opção `placa` na
 /// compilação, o app esconde e o programa de administrador recusa.
 pub const CARD_READY: bool = cfg!(feature = "placa");
+/// O mesmo para o clock a mais e a ventoinha, com a opção `placa-vigia`.
+pub const WATCH_READY: bool = cfg!(feature = "placa-vigia");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Tweak {
@@ -59,10 +63,15 @@ pub enum Tweak {
     PowerLimit,
     #[serde(rename = "placa-clock")]
     ClockCeiling,
+    /// MHz a mais no processador da placa.
+    #[serde(rename = "placa-nucleo")]
+    ClockOffset,
+    #[serde(rename = "placa-ventoinha")]
+    FanSpeed,
 }
 
 impl Tweak {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 18] = [
         Self::GameMode,
         Self::BackgroundRecording,
         Self::MouseAcceleration,
@@ -79,11 +88,18 @@ impl Tweak {
         Self::AdvertisingId,
         Self::PowerLimit,
         Self::ClockCeiling,
+        Self::ClockOffset,
+        Self::FanSpeed,
     ];
 
     /// Mexe na placa de vídeo: precisa de administrador e some quando o PC reinicia.
     pub fn is_card(self) -> bool {
-        matches!(self, Self::PowerLimit | Self::ClockCeiling)
+        matches!(self, Self::PowerLimit | Self::ClockCeiling) || self.is_watched()
+    }
+
+    /// Só vale com o Coolhead aberto e o `coolhead-ajustes` tomando conta. Ver [`watch`].
+    pub fn is_watched(self) -> bool {
+        matches!(self, Self::ClockOffset | Self::FanSpeed)
     }
 
     /// Quem escreve é o `coolhead-ajustes`.
@@ -114,7 +130,9 @@ impl Tweak {
             | Self::HiddenExtensions
             | Self::Animations => Some(Value::Number(0)),
             Self::MouseAcceleration => Some(Value::Mouse([0, 0, 0])),
-            Self::PowerLimit | Self::ClockCeiling => chosen.map(Value::Number),
+            Self::PowerLimit | Self::ClockCeiling | Self::ClockOffset | Self::FanSpeed => {
+                chosen.map(Value::Number)
+            }
             _ => system::target(self, before),
         }
     }
@@ -130,7 +148,7 @@ const SYSTEM: [(Tweak, &str); 6] = [
     (Tweak::AdvertisingId, "anuncios"),
 ];
 
-/// Um valor como o Windows ou a placa guarda. Energia em mW e clock em MHz.
+/// Um valor como o Windows ou a placa guarda. Energia em mW, clock em MHz e ventoinha em %.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Value {

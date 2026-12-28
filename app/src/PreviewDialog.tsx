@@ -72,7 +72,7 @@ function Sides({ info, status, chosen }: { info: TweaksInfo; status: TweakStatus
   if (same) {
     return (
       <div className="sides">
-        <Side label="Já está assim" tweak={tweak} value={before} />
+        <Side label={TEXTS[tweak].watched ? "Outro programa já mudou" : "Já está assim"} tweak={tweak} value={before} />
       </div>
     );
   }

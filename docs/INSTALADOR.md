@@ -3,7 +3,7 @@
 Objetivo: releases com um setup que funciona sem internet e instala tudo.
 Montar: `installer\montar.ps1` (sai em `target\instalador\Coolhead-Setup.exe`).
 
-Testado em 28/12/2026 com a versão 0.10.0, duas vezes, em máquinas limpas do GitHub Actions. Passaram:
+Testado em 28/12/2026 com a versão 0.11.0, duas vezes, em máquinas limpas do GitHub Actions. Passaram:
 
 - **Windows Server 2025, sem WebView2:** instalar, FPS igual ao do nosso programa de teste (na tela, na gravação e no
   overlay), resposta dos discos, queda do app e do serviço, arquivo trocado, vir da 0.6.0 e da 0.9.0 com o serviço
@@ -16,6 +16,7 @@ Testado em 28/12/2026 com a versão 0.10.0, duas vezes, em máquinas limpas do G
   Também como administrador, com o Explorer comum.
 - **Windows 11 ARM, com o app de x64 emulado:** aplicar os quatorze ajustes juntos, desfazer cada política sozinha,
   Limpeza, Inicialização com a entrada de verdade no Windows e Testar FPS no jogo com um ajuste.
+  Também o plano da IA, com o clique no cartão, itens fora da lista e pedidos repetidos recusados.
 
 No Server, o teste dá à conta comum a permissão de trocar o plano de energia que o Windows 11 já dá. O jogo e os
 programas de fundo são nossos. Falta ver num PC real: placa de vídeo AMD e Intel, processador Intel, chip da placa-mãe, disco físico, jogo de verdade e anti-cheat, uma pessoa

@@ -158,6 +158,8 @@ fn names(list: &[Tweak]) -> String {
                 Tweak::AdvertisingId => "Código de anúncios",
                 Tweak::PowerLimit => "Limite de energia da placa de vídeo",
                 Tweak::ClockCeiling => "Velocidade máxima da placa de vídeo",
+                Tweak::ClockOffset => "Clock a mais na placa de vídeo",
+                Tweak::FanSpeed => "Ventoinha da placa de vídeo",
             };
             format!("• {name}")
         })

@@ -7,6 +7,8 @@ use anyhow::{Context, Result};
 use pcmon_core::{load_settings, save_settings};
 use serde::{Deserialize, Serialize};
 
+use crate::order::Watch;
+use crate::watch::{End, Wish};
 use crate::{Answer, Order, Tweak, Value};
 
 /// O PC, ou um de mentira nos testes.
@@ -15,8 +17,14 @@ pub trait Machine {
     fn read(&self, tweak: Tweak) -> Result<Option<Value>>;
     /// Só os ajustes do usuário.
     fn write(&mut self, tweak: Tweak, value: Value) -> Result<()>;
-    /// Abre o `coolhead-ajustes` como administrador e espera.
+    /// Abre o `coolhead-ajustes` como administrador e espera. Nos vigiados, só até ele ligar e
+    /// testar tudo.
     fn elevate(&mut self, order: &Order) -> Answer;
+    /// Pede ao vigia para devolver este ajuste ao de fábrica. `false`: não há vigia, ou ele não
+    /// respondeu.
+    fn release(&mut self, tweak: Tweak) -> bool;
+    /// Por que um ajuste vigiado, ligado em `at`, acabou. `None`: ainda vale, ou não dá para saber.
+    fn end(&self, tweak: Tweak, at: u64) -> Option<End>;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -41,6 +49,9 @@ pub struct Entry {
     pub state: State,
     /// Quando deixou de valer.
     pub until: Option<u64>,
+    /// Por que um ajuste vigiado acabou sozinho.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<End>,
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
@@ -77,6 +88,14 @@ pub enum Outcome {
     PowerRefused,
     ClockRefused,
     NoteFailed,
+    OffsetRefused,
+    FanRefused,
+    CardBusy,
+    TooHot,
+    Unstable,
+    TestFailed,
+    Stopped,
+    WatchFailed,
     /// O programa de administrador não respondeu direito.
     Failed,
     /// Outro programa mudou estes depois. Só volta se a pessoa confirmar.
@@ -106,7 +125,7 @@ impl Journal {
             }
         };
         let mut journal = Self { path, record };
-        let recovered = journal.recover(machine)?;
+        let recovered = journal.recover(machine, true)?;
         Ok((journal, recovered))
     }
 
@@ -133,8 +152,10 @@ impl Journal {
                 changed: false,
             };
             if let Some(entry) = self.active(tweak) {
-                if now == entry.before {
+                let why = watched_end(machine, entry);
+                if now == entry.before || why.is_some() {
                     entry.finish(State::Ended);
+                    entry.why = why;
                     ended = true;
                 } else {
                     status.on = true;
@@ -173,6 +194,7 @@ impl Journal {
                     at: now(),
                     state: State::Pending,
                     until: None,
+                    why: None,
                 });
             }
         }
@@ -187,11 +209,19 @@ impl Journal {
         };
         let system = plan.iter().map(|entry| entry.tweak);
         let system = system.filter(|tweak| tweak.is_system()).collect();
+        let wish = Wish {
+            offset: number(Tweak::ClockOffset),
+            fan: number(Tweak::FanSpeed),
+        };
         let order = Order::Apply {
             turn_on_protection,
             system,
             power_mw: number(Tweak::PowerLimit),
             clock_mhz: number(Tweak::ClockCeiling),
+            watch: (wish != Wish::default()).then_some(Watch {
+                wish,
+                app: std::process::id(),
+            }),
         };
         self.record.entries.extend(plan);
         self.save()?;
@@ -199,7 +229,7 @@ impl Journal {
         let answer = machine.elevate(&order);
         if answer != Answer::Done {
             // O programa já devolveu a placa; o que sobrou de administrador vira ajuste com Desfazer.
-            self.recover(machine)?;
+            self.recover(machine, false)?;
             return Ok(match answer {
                 Answer::Refused => Outcome::Refused,
                 Answer::ProtectionOff => Outcome::ProtectionOff,
@@ -208,6 +238,14 @@ impl Journal {
                 Answer::PowerRefused => Outcome::PowerRefused,
                 Answer::ClockRefused => Outcome::ClockRefused,
                 Answer::NoteFailed => Outcome::NoteFailed,
+                Answer::OffsetRefused => Outcome::OffsetRefused,
+                Answer::FanRefused => Outcome::FanRefused,
+                Answer::CardBusy => Outcome::CardBusy,
+                Answer::TooHot => Outcome::TooHot,
+                Answer::Unstable => Outcome::Unstable,
+                Answer::TestFailed => Outcome::TestFailed,
+                Answer::Stopped => Outcome::Stopped,
+                Answer::WatchFailed => Outcome::WatchFailed,
                 Answer::NoPoint => Outcome::NoPoint,
                 _ => Outcome::Failed,
             });
@@ -233,7 +271,7 @@ impl Journal {
         }
         // Só sobram pendentes os que falharam.
         if !failed.is_empty() {
-            self.recover(machine)?;
+            self.recover(machine, false)?;
         }
         Ok(Outcome::Done { failed })
     }
@@ -272,12 +310,17 @@ impl Journal {
             .filter(|status| status.tweak.is_system())
             .filter_map(|status| Some((status.tweak, before(self, status.tweak)?)))
             .collect();
+        // O vigia já é administrador: com ele aberto, o Windows não pergunta de novo.
+        let mut left = |tweak| chosen(tweak) && !machine.release(tweak);
+        let (offset, fan) = (left(Tweak::ClockOffset), left(Tweak::FanSpeed));
         let mut refused = false;
-        if !system.is_empty() || power_mw.is_some() || clock {
+        if !system.is_empty() || power_mw.is_some() || clock || offset || fan {
             let order = Order::Undo {
                 system,
                 power_mw,
                 clock,
+                offset,
+                fan,
             };
             refused = machine.elevate(&order) == Answer::Refused;
         }
@@ -304,8 +347,9 @@ impl Journal {
     }
 
     /// Fecha o que ficou pendente: o do usuário volta ao valor de antes; o que precisa de
-    /// administrador para voltar vira um ajuste ligado com Desfazer.
-    fn recover(&mut self, machine: &mut impl Machine) -> Result<bool> {
+    /// administrador para voltar vira um ajuste ligado com Desfazer. `opening`: o app acabou de
+    /// abrir, e ainda não contou à pessoa o que houve.
+    fn recover(&mut self, machine: &mut impl Machine, opening: bool) -> Result<bool> {
         let mut recovered = false;
         let mut kept = Vec::new();
         for mut entry in std::mem::take(&mut self.record.entries) {
@@ -314,7 +358,14 @@ impl Journal {
                 continue;
             }
             let now = machine.read(entry.tweak);
+            let why = watched_end(machine, &entry);
             if matches!(now, Ok(Some(now)) if now == entry.before) {
+                if opening && why.is_some() {
+                    recovered = true;
+                    entry.finish(State::Ended);
+                    entry.why = why;
+                    kept.push(entry);
+                }
                 continue;
             }
             recovered = true;
@@ -366,7 +417,12 @@ impl Entry {
     }
 }
 
-fn now() -> u64 {
+fn watched_end(machine: &impl Machine, entry: &Entry) -> Option<End> {
+    let watched = entry.tweak.is_watched();
+    watched.then(|| machine.end(entry.tweak, entry.at))?
+}
+
+pub(crate) fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |time| time.as_millis() as u64)
@@ -388,6 +444,11 @@ mod tests {
         /// O Windows não aceita a mudança no histórico de atividades.
         ignores_activities: bool,
         card: FakeCard,
+        offset: Value,
+        fan: Value,
+        /// O vigia está aberto.
+        watching: bool,
+        end: Option<End>,
         /// Resposta forçada do programa de administrador, antes de ele fazer qualquer coisa.
         answer: Option<Answer>,
         /// Cai depois de mudar a placa.
@@ -412,6 +473,10 @@ mod tests {
                 activities: Value::Missing,
                 ignores_activities: false,
                 card: FakeCard::default(),
+                offset: Value::Missing,
+                fan: Value::Missing,
+                watching: false,
+                end: None,
                 answer: None,
                 crashes: false,
                 ignores_mouse: false,
@@ -445,6 +510,8 @@ mod tests {
                 BackgroundRecording => Some(Value::Number(0)),
                 PreferIpv4 => Some(self.network),
                 ActivityHistory => Some(self.activities),
+                ClockOffset => Some(self.offset),
+                FanSpeed => Some(self.fan),
                 _ => None,
             })
         }
@@ -469,8 +536,16 @@ mod tests {
                     system,
                     power_mw,
                     clock_mhz,
+                    watch,
                     ..
                 } => {
+                    if let Some(watch) = watch {
+                        assert_eq!(watch.app, std::process::id());
+                        let value =
+                            |value: Option<u32>| value.map_or(Value::Missing, Value::Number);
+                        (self.offset, self.fan) = (value(watch.wish.offset), value(watch.wish.fan));
+                        self.watching = true;
+                    }
                     for &tweak in system {
                         let after = system::target(tweak, self.read(tweak).unwrap().unwrap());
                         self.set_system(tweak, after.unwrap());
@@ -481,7 +556,15 @@ mod tests {
                     system,
                     power_mw,
                     clock,
+                    offset,
+                    fan,
                 } => {
+                    if *offset {
+                        self.offset = Value::Missing;
+                    }
+                    if *fan {
+                        self.fan = Value::Missing;
+                    }
                     for &(tweak, before) in system {
                         self.set_system(tweak, before);
                     }
@@ -494,6 +577,17 @@ mod tests {
                 Ok(()) => Answer::Done,
                 Err(answer) => answer,
             }
+        }
+        fn release(&mut self, tweak: Tweak) -> bool {
+            if self.watching && tweak == ClockOffset {
+                self.offset = Value::Missing;
+            } else if self.watching {
+                self.fan = Value::Missing;
+            }
+            self.watching
+        }
+        fn end(&self, _: Tweak, _: u64) -> Option<End> {
+            self.end
         }
     }
 
@@ -631,6 +725,7 @@ mod tests {
             at: 1,
             state: State::Pending,
             until: None,
+            why: None,
         })
         .into();
         journal.save().unwrap();
@@ -697,6 +792,78 @@ mod tests {
         assert!(journal.entries().all(|entry| entry.state == State::Ended));
         // E dá para ligar de novo.
         assert_eq!(journal.apply(&mut pc, &chosen, false).unwrap(), DONE);
+    }
+
+    const WATCHED: [(Tweak, Option<u32>); 2] = [(ClockOffset, Some(45)), (FanSpeed, Some(60))];
+
+    #[test]
+    fn the_watch_undoes_without_asking_windows_again() {
+        let mut pc = Fake::new("vigia");
+        let (mut journal, _) = pc.open();
+        assert_eq!(journal.apply(&mut pc, &WATCHED, false).unwrap(), DONE);
+        let undone = journal.undo(&mut pc, &[ClockOffset], false).unwrap();
+        assert_eq!((undone, pc.orders.len()), (DONE, 1));
+        assert_eq!((pc.offset, pc.fan), (Value::Missing, Value::Number(60)));
+
+        // Sem o vigia, quem devolve é o programa de administrador.
+        pc.watching = false;
+        assert_eq!(journal.undo(&mut pc, &[FanSpeed], false).unwrap(), DONE);
+        assert_eq!((pc.fan, pc.orders.len()), (Value::Missing, 2));
+        assert!(journal.entries().all(|entry| entry.state == State::Undone));
+    }
+
+    #[test]
+    fn it_tells_why_the_watch_gave_the_card_back() {
+        for end in [End::Hot, End::Restarted, End::Other] {
+            let mut pc = Fake::new("motivo");
+            let (mut journal, _) = pc.open();
+            journal.apply(&mut pc, &WATCHED[..1], false).unwrap();
+            pc.end = Some(end);
+            if end != End::Other {
+                pc.offset = Value::Missing;
+            }
+            assert!(journal.status(&pc).unwrap().iter().all(|status| !status.on));
+            drop(journal);
+            let (journal, _) = pc.open();
+            let entry = journal.entries().next().unwrap();
+            assert_eq!((entry.state, entry.why), (State::Ended, Some(end)));
+        }
+    }
+
+    #[test]
+    fn a_restart_during_the_test_is_told_on_the_next_opening() {
+        let mut pc = Fake::new("teste-cai");
+        let (mut journal, _) = pc.open();
+        journal.apply(&mut pc, &WATCHED[..1], false).unwrap();
+        // O PC travou no meio do teste: a anotação ficou pendente e a placa voltou.
+        journal.record.entries[0].state = State::Pending;
+        journal.save().unwrap();
+        drop(journal);
+        pc.offset = Value::Missing;
+        pc.end = Some(End::Restarted);
+        let (journal, recovered) = pc.open();
+        assert!(recovered);
+        let entry = journal.entries().next().unwrap();
+        assert_eq!(entry.state, State::Ended);
+        assert_eq!(entry.why, Some(End::Restarted));
+        assert!(!pc.open().1);
+    }
+
+    #[test]
+    fn a_failed_test_leaves_no_entry() {
+        for (answer, outcome) in [
+            (Answer::Unstable, Outcome::Unstable),
+            (Answer::TooHot, Outcome::TooHot),
+            (Answer::Stopped, Outcome::Stopped),
+            (Answer::CardBusy, Outcome::CardBusy),
+        ] {
+            let mut pc = Fake::new("reprovou");
+            pc.answer = Some(answer);
+            pc.end = Some(End::Card);
+            let (mut journal, _) = pc.open();
+            assert_eq!(journal.apply(&mut pc, &WATCHED, false).unwrap(), outcome);
+            assert_eq!(journal.entries().count(), 0);
+        }
     }
 
     #[test]

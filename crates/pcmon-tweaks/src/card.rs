@@ -37,7 +37,7 @@ pub struct Range {
 }
 
 impl Range {
-    fn contains(&self, value: u32) -> bool {
+    pub(crate) fn contains(&self, value: u32) -> bool {
         (self.min..=self.max).contains(&value) && (value - self.min).is_multiple_of(self.step)
     }
 }

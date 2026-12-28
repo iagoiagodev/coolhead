@@ -5,6 +5,10 @@ import { DEMO } from "./useBench";
 const SEEN_KEY = "coolhead-novidades";
 /** O que mudou em cada versão, em até quatro linhas. */
 const NEWS: Record<string, string[]> = {
+  "0.13.0": [
+    "Clock a mais e ventoinha da placa NVIDIA ficaram prontos, mas continuam desligados até o teste numa placa de verdade.",
+    "Nada muda nas suas telas por enquanto.",
+  ],
   "0.12.0": [
     "Overlay dentro do jogo agora também em DirectX 12 e Vulkan, de 64 bits.",
     "Continua experimental e desligado. Você liga jogo por jogo, e ele recusa jogos com anti-cheat.",

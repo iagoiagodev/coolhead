@@ -425,11 +425,18 @@ function List(props: {
             <footer>
               <p role="status">
                 {tweaks.busy
-                  ? "Trabalhando. Criar o ponto de restauração leva até um minuto."
+                  ? tweaks.testing
+                    ? "Testando a placa aos poucos. Leva até 5 minutos, e você pode parar."
+                    : "Trabalhando. Criar o ponto de restauração leva até um minuto."
                   : total
                     ? `${total} ${total === 1 ? "escolhido" : "escolhidos"}${elsewhere ? `, ${elsewhere} em ${level === "avancado" ? "Recomendado" : "Avançado"}` : ""}`
                     : "Nada escolhido"}
               </p>
+              {tweaks.testing && (
+                <button type="button" className="button large" onClick={() => void tweaks.stopTest()}>
+                  Parar o teste
+                </button>
+              )}
               {total > 0 && !tweaks.busy && (
                 <button type="button" className="button large" onClick={() => props.preview("chosen")}>
                   Ver antes e depois
@@ -492,11 +499,11 @@ function Row(props: {
     : on
       ? [
           "Ligado pelo Coolhead",
-          `Agora: ${valueText(tweak, now)}${text.restart ? ". Vale depois de reiniciar" : ""}`,
+          `Agora: ${valueText(tweak, now)}${text.restart ? ". Vale depois de reiniciar" : text.watched ? ". Vale com o Coolhead aberto" : ""}`,
           false,
         ]
       : same
-        ? ["Já está assim", `Agora: ${valueText(tweak, now)}`, false]
+        ? [text.watched ? "Outro programa já mudou" : "Já está assim", `Agora: ${valueText(tweak, now)}`, false]
         : [text.warns ? "Atenção" : "O que esperar", text.expect, !!text.warns];
   return (
     <li>
@@ -582,6 +589,11 @@ const ValueRows = ({ rows }: { rows: Values[] }) => (
   </dl>
 );
 
+const WATCHED: [IconName, string][] = [
+  ["testes", "A placa é testada por até 5 minutos. Se travar, errar ou esquentar demais, ela volta ao de fábrica."],
+  ["gpu", "O clock a mais e a ventoinha só valem com o Coolhead aberto. Se ele fechar, a placa volta ao de fábrica."],
+];
+
 function Confirm(props: { info: TweaksInfo; chosen: Chosen; close: () => void; apply: () => void }) {
   const { info, chosen } = props;
   const items = info.items.filter(({ tweak }) => chosen[tweak] !== undefined);
@@ -600,6 +612,10 @@ function Confirm(props: { info: TweaksInfo; chosen: Chosen; close: () => void; a
         items={[
           ["escudo", "Primeiro, o Coolhead cria um ponto de restauração. Se falhar, nada muda."],
           ["app", "Se o Windows pedir sua permissão de administrador, aceite."],
+          ...(items.some(({ tweak }) => TEXTS[tweak].watched) ? WATCHED : []),
+          ...(info.card?.offset && chosen["placa-nucleo"] !== undefined
+            ? ([["testes", `O clock sobe de ${info.card.offset.step} em ${info.card.offset.step} MHz, com um teste em cada passo. O máximo é +${info.card.offset.max} MHz.`]] as [IconName, string][])
+            : []),
           ["jogos", "Se um jogo estiver aberto, feche e abra de novo depois."],
           ...(items.some(({ tweak }) => TEXTS[tweak].restart)
             ? ([["reiniciar", "A preferência de endereço só vale depois de reiniciar o PC."]] as [IconName, string][])
@@ -641,7 +657,7 @@ function Changes(props: {
         key: `${tweak}${at}`,
         at,
         name: TEXTS[tweak].name,
-        values: `Antes: ${valueText(tweak, before)}. Agora: ${valueText(tweak, now)}`,
+        values: `${TEXTS[tweak].watched && state !== "on" ? `Estava: ${valueText(tweak, after)}` : `Antes: ${valueText(tweak, before)}`}. Agora: ${valueText(tweak, now)}`,
         end: state === "on" ? null : endText(entry, today),
         undo: () => void tweaks.undo([tweak]),
       };

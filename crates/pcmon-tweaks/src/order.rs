@@ -1,5 +1,6 @@
 //! O que o app pode pedir ao programa com permissão de administrador, e o que ele responde.
 
+use crate::watch::Wish;
 use crate::{SYSTEM, Tweak, Value, system};
 
 /// Nada além disto é aceito: nem chave, nem arquivo, nem comando.
@@ -12,16 +13,28 @@ pub enum Order {
         system: Vec<Tweak>,
         power_mw: Option<u32>,
         clock_mhz: Option<u32>,
+        /// Os que só valem com o Coolhead aberto. O programa liga, testa e continua aberto.
+        watch: Option<Watch>,
     },
-    /// Devolve cada um ao que era. `clock` solta o teto da placa.
+    /// Devolve cada um ao que era. `clock` solta o teto da placa; `offset` e `fan`, o que ficou
+    /// sem ninguém tomando conta.
     Undo {
         system: Vec<(Tweak, Value)>,
         power_mw: Option<u32>,
         clock: bool,
+        offset: bool,
+        fan: bool,
     },
     /// Liga ou desliga um programa que abre com o Windows em todas as contas. O programa tem de
     /// estar na lista de [`crate::startup`]. `None` apaga a chave.
     Startup { id: String, value: Option<Vec<u8>> },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Watch {
+    pub wish: Wish,
+    /// O processo do Coolhead: quando ele fecha, a placa volta ao de fábrica.
+    pub app: u32,
 }
 
 const APPLY: &str = "aplicar";
@@ -32,6 +45,11 @@ const MISSING: &str = "apagar";
 const POWER: &str = "placa-energia=";
 const CLOCK: &str = "placa-clock=";
 const FREE: &str = "placa-clock=livre";
+const OFFSET: &str = "placa-nucleo=";
+const FREE_OFFSET: &str = "placa-nucleo=livre";
+const FAN: &str = "placa-ventoinha=";
+const FREE_FAN: &str = "placa-ventoinha=livre";
+const APP: &str = "vigia=";
 
 impl Order {
     /// Mexe na placa de vídeo.
@@ -41,10 +59,19 @@ impl Order {
                 power_mw,
                 clock_mhz,
                 ..
-            } => power_mw.is_some() || clock_mhz.is_some(),
+            } => power_mw.is_some() || clock_mhz.is_some() || self.is_watched(),
             Self::Undo {
                 power_mw, clock, ..
-            } => power_mw.is_some() || *clock,
+            } => power_mw.is_some() || *clock || self.is_watched(),
+            Self::Startup { .. } => false,
+        }
+    }
+
+    /// Mexe no clock a mais ou na ventoinha.
+    pub fn is_watched(&self) -> bool {
+        match self {
+            Self::Apply { watch, .. } => watch.is_some(),
+            Self::Undo { offset, fan, .. } => *offset || *fan,
             Self::Startup { .. } => false,
         }
     }
@@ -57,6 +84,7 @@ impl Order {
                 system,
                 power_mw,
                 clock_mhz,
+                watch,
             } => {
                 args.push(APPLY.into());
                 if *turn_on_protection {
@@ -65,11 +93,18 @@ impl Order {
                 args.extend(system.iter().map(|tweak| name(*tweak).into()));
                 args.extend(power_mw.map(|mw| format!("{POWER}{mw}")));
                 args.extend(clock_mhz.map(|mhz| format!("{CLOCK}{mhz}")));
+                if let Some(Watch { wish, app }) = watch {
+                    args.extend(wish.offset.map(|mhz| format!("{OFFSET}{mhz}")));
+                    args.extend(wish.fan.map(|percent| format!("{FAN}{percent}")));
+                    args.push(format!("{APP}{app}"));
+                }
             }
             Self::Undo {
                 system,
                 power_mw,
                 clock,
+                offset,
+                fan,
             } => {
                 args.push(UNDO.into());
                 args.extend(system.iter().map(|(tweak, before)| match before {
@@ -77,9 +112,9 @@ impl Order {
                     _ => format!("{}={MISSING}", name(*tweak)),
                 }));
                 args.extend(power_mw.map(|mw| format!("{POWER}{mw}")));
-                if *clock {
-                    args.push(FREE.into());
-                }
+                let free = [(clock, FREE), (offset, FREE_OFFSET), (fan, FREE_FAN)];
+                let free = free.into_iter().filter(|(wanted, _)| **wanted);
+                args.extend(free.map(|(_, arg)| arg.into()));
             }
             // Em números, um nome com espaço ou aspas não vira outro pedido.
             Self::Startup { id, value } => args.extend([
@@ -100,11 +135,14 @@ impl Order {
                 system: Vec::new(),
                 power_mw: None,
                 clock_mhz: None,
+                watch: None,
             },
             UNDO if !rest.is_empty() => Self::Undo {
                 system: Vec::new(),
                 power_mw: None,
                 clock: false,
+                offset: false,
+                fan: false,
             },
             STARTUP => {
                 let [id, value] = rest else { return None };
@@ -118,6 +156,7 @@ impl Order {
             }
             _ => return None,
         };
+        let (mut wish, mut app) = (Wish::default(), None);
         for arg in rest {
             let number = |prefix| arg.strip_prefix(prefix)?.parse::<u32>().ok();
             match &mut order {
@@ -136,7 +175,16 @@ impl Order {
                     clock_mhz: slot @ None,
                     ..
                 } if number(CLOCK).is_some() => *slot = number(CLOCK),
+                Self::Apply { .. } if wish.offset.is_none() && number(OFFSET).is_some() => {
+                    wish.offset = number(OFFSET);
+                }
+                Self::Apply { .. } if wish.fan.is_none() && number(FAN).is_some() => {
+                    wish.fan = number(FAN);
+                }
+                Self::Apply { .. } if app.is_none() && number(APP).is_some() => app = number(APP),
                 Self::Undo { clock, .. } if arg == FREE && !*clock => *clock = true,
+                Self::Undo { offset, .. } if arg == FREE_OFFSET && !*offset => *offset = true,
+                Self::Undo { fan, .. } if arg == FREE_FAN && !*fan => *fan = true,
                 Self::Apply { system, .. } => {
                     let tweak = tweak(arg)?;
                     if system.contains(&tweak) {
@@ -153,6 +201,14 @@ impl Order {
                 }
                 Self::Startup { .. } => return None,
             }
+        }
+        if let Self::Apply { watch, .. } = &mut order {
+            // Sem alguém para vigiar não há ajuste, e o contrário também não.
+            *watch = match app {
+                Some(app) if wish != Wish::default() => Some(Watch { wish, app }),
+                None if wish == Wish::default() => None,
+                _ => return None,
+            };
         }
         Some(order)
     }
@@ -213,6 +269,21 @@ pub enum Answer {
     ClockRefused = 16,
     /// Não deu para anotar o teto no Windows, e sem isso não há Desfazer. A placa voltou ao que era.
     NoteFailed = 17,
+    /// O clock a mais não entrou ou passa dos nossos limites. A placa voltou ao de fábrica.
+    OffsetRefused = 18,
+    /// O mesmo, com a ventoinha.
+    FanRefused = 19,
+    /// Outro programa já mexe na placa.
+    CardBusy = 20,
+    TooHot = 21,
+    /// A placa errou ou falhou no teste. Voltou ao de fábrica.
+    Unstable = 22,
+    /// A placa falhou no teste antes de qualquer ajuste. Nada mudou nela.
+    TestFailed = 23,
+    /// A pessoa parou o teste, ou o PC dormiu. A placa voltou ao de fábrica.
+    Stopped = 24,
+    /// Não deu para tomar conta da placa. Ela ficou no de fábrica.
+    WatchFailed = 25,
     /// O Windows não abriu o programa, a pessoa recusou, ou ele caiu no meio.
     Refused = 100,
     Crashed = 101,
@@ -231,6 +302,14 @@ impl Answer {
             Self::PowerRefused,
             Self::ClockRefused,
             Self::NoteFailed,
+            Self::OffsetRefused,
+            Self::FanRefused,
+            Self::CardBusy,
+            Self::TooHot,
+            Self::Unstable,
+            Self::TestFailed,
+            Self::Stopped,
+            Self::WatchFailed,
         ]
         .into_iter()
         .find(|answer| *answer as u32 == code)
@@ -254,17 +333,40 @@ mod tests {
                 system: Vec::new(),
                 power_mw: None,
                 clock_mhz: None,
+                watch: None,
             },
             Order::Apply {
                 turn_on_protection: true,
                 system: SYSTEM.map(|(tweak, _)| tweak).into(),
                 power_mw: Some(100_000),
                 clock_mhz: Some(2790),
+                watch: Some(Watch {
+                    wish: Wish {
+                        offset: Some(45),
+                        fan: Some(60),
+                    },
+                    app: 1234,
+                }),
+            },
+            Order::Apply {
+                turn_on_protection: false,
+                system: Vec::new(),
+                power_mw: None,
+                clock_mhz: None,
+                watch: Some(Watch {
+                    wish: Wish {
+                        offset: None,
+                        fan: Some(60),
+                    },
+                    app: 1,
+                }),
             },
             Order::Undo {
                 system: SYSTEM.map(|(tweak, _)| (tweak, Value::Missing)).into(),
                 power_mw: Some(115_000),
                 clock: true,
+                offset: true,
+                fan: true,
             },
             Order::Undo {
                 system: vec![
@@ -273,11 +375,15 @@ mod tests {
                 ],
                 power_mw: None,
                 clock: false,
+                offset: false,
+                fan: true,
             },
             Order::Undo {
                 system: Vec::new(),
                 power_mw: None,
                 clock: true,
+                offset: false,
+                fan: false,
             },
             Order::Startup {
                 id: r#"Todos\Run\Ação "x" ligar-protecao"#.into(),
@@ -306,7 +412,19 @@ mod tests {
             "aplicar placa-energia=-1",
             "aplicar placa-energia=1 placa-energia=2",
             "aplicar placa-clock=livre",
+            // Sem o vigia, ou o vigia sem nada para vigiar.
             "aplicar placa-ventoinha=100",
+            "aplicar placa-nucleo=45",
+            "aplicar vigia=1",
+            "aplicar placa-nucleo=-45 vigia=1",
+            "aplicar placa-nucleo=45 placa-nucleo=60 vigia=1",
+            "aplicar placa-nucleo=45 vigia=1 vigia=2",
+            "aplicar placa-nucleo=livre vigia=1",
+            "aplicar placa-memoria=100 vigia=1",
+            "voltar placa-nucleo=0",
+            "voltar placa-ventoinha=60",
+            "voltar vigia=1",
+            "provar 30",
             "voltar ligar-protecao",
             "voltar placa-clock=2000",
             "aplicar ipv4=0",
@@ -335,6 +453,14 @@ mod tests {
             Answer::PowerRefused,
             Answer::ClockRefused,
             Answer::NoteFailed,
+            Answer::OffsetRefused,
+            Answer::FanRefused,
+            Answer::CardBusy,
+            Answer::TooHot,
+            Answer::Unstable,
+            Answer::TestFailed,
+            Answer::Stopped,
+            Answer::WatchFailed,
         ] {
             assert_eq!(Answer::from_code(answer as u32), answer);
         }

@@ -549,6 +549,8 @@ export function demoTweaks(state: string): TweaksInfo {
     { tweak: "anuncios", now: "missing", on: false, changed: false },
     { tweak: "placa-energia", now: { number: 115_000 }, on: false, changed: false },
     { tweak: "placa-clock", now: "missing", on: false, changed: false },
+    { tweak: "placa-nucleo", now: "missing", on: false, changed: false },
+    { tweak: "placa-ventoinha", now: "missing", on: false, changed: false },
   ];
   const entries: Entry[] = [
     { tweak: "modo-jogo", before: "missing", after: { number: 1 }, at: ago(9), state: "on", until: null },
@@ -569,9 +571,19 @@ export function demoTweaks(state: string): TweaksInfo {
       name: "NVIDIA GeForce RTX 4060",
       power: { min: 95_000, max: 110_000, step: 5000, suggested: 100_000 },
       clock: { min: 2175, max: 2790, step: 15, suggested: 2790 },
+      offset: { min: 15, max: 90, step: 15, suggested: 45 },
+      fan: { min: 40, max: 100, step: 5, suggested: 60 },
     },
     recovered: state === "recuperado",
   };
+  if (state === "vigia") {
+    const now = { number: 60 };
+    entries.unshift(
+      { tweak: "placa-ventoinha", before: "missing", after: now, at: ago(3), state: "on", until: null },
+      { tweak: "placa-nucleo", before: "missing", after: { number: 45 }, at: ago(400), state: "ended", until: ago(390), why: "hot" },
+    );
+    return { ...info, items: items.map((item) => (item.tweak === "placa-ventoinha" ? { ...item, now, on: true } : item)) };
+  }
   if (state === "nada") {
     const off = items.map((item) => ({ ...item, on: false }));
     return { ...info, items: off, entries: [], restore_point: null };

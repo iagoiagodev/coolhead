@@ -38,7 +38,7 @@ const SCREEN_MS: f64 = 500.0;
 /// Devolve o resultado e o nome da placa testada.
 pub fn run(probe: &Probe, duration: Duration) -> Result<(Score, String)> {
     probe.begin(Phase::Preparing);
-    let (adapter, name) = best_adapter()?;
+    let (adapter, name) = best_adapter(None)?;
     let scene = Scene::new(&adapter)?;
     scene.play(probe, duration / 10, |_| ())?;
     probe.begin(Phase::Scene);
@@ -78,11 +78,37 @@ pub fn run(probe: &Probe, duration: Duration) -> Result<(Score, String)> {
 }
 
 pub fn name() -> Option<String> {
-    best_adapter().ok().map(|(_, name)| name)
+    best_adapter(None).ok().map(|(_, name)| name)
 }
 
-/// A placa mais forte do PC. O desenho por software do Windows não conta.
-fn best_adapter() -> Result<(IDXGIAdapter1, String)> {
+/// Momentos da cena que o teste de estabilidade desenha de novo e compara.
+const SAME_FRAMES: [f32; 3] = [4.0, 11.0, 23.0];
+/// Trabalho pesado entre uma comparação e outra.
+const WORK: Duration = Duration::from_millis(700);
+
+/// Teste de estabilidade: a placa trabalha pesado e, de tempo em tempo, desenha de novo as mesmas
+/// imagens, que têm de sair iguais em todos os pontos. `Ok(false)`: saiu diferente. `Err`: a placa
+/// parou de responder. `vendor` é o código do fabricante da placa que está sendo ajustada.
+pub fn is_steady(vendor: u32, duration: Duration) -> Result<bool> {
+    let (adapter, _) = best_adapter(Some(vendor))?;
+    let scene = Scene::new(&adapter)?;
+    let first = SAME_FRAMES.map(|seconds| scene.pixels(seconds));
+    let first = first.into_iter().collect::<Result<Vec<_>>>()?;
+    let (probe, start) = (Probe::default(), Instant::now());
+    while start.elapsed() < duration {
+        scene.play(&probe, WORK, |_| ())?;
+        for (seconds, first) in SAME_FRAMES.into_iter().zip(&first) {
+            if scene.pixels(seconds)? != *first {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
+}
+
+/// A placa mais forte do PC, ou a mais forte de um fabricante. O desenho por software do Windows
+/// não conta.
+fn best_adapter(vendor: Option<u32>) -> Result<(IDXGIAdapter1, String)> {
     // SAFETY: chamadas COM comuns, com ponteiros que a biblioteca controla.
     unsafe {
         let factory: IDXGIFactory6 = CreateDXGIFactory1()?;
@@ -94,7 +120,8 @@ fn best_adapter() -> Result<(IDXGIAdapter1, String)> {
                 break;
             };
             let about = adapter.GetDesc1()?;
-            if about.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 == 0 {
+            let wanted = vendor.is_none_or(|vendor| vendor == about.VendorId);
+            if wanted && about.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 == 0 {
                 let end = about.Description.iter().position(|c| *c == 0);
                 let name = &about.Description[..end.unwrap_or(about.Description.len())];
                 return Ok((adapter, String::from_utf16_lossy(name)));
@@ -135,7 +162,6 @@ struct Scene {
     color_view: ID3D11ShaderResourceView,
     picture: ID3D11RenderTargetView,
     clocks: Vec<Clock>,
-    #[cfg(test)]
     device: ID3D11Device,
 }
 
@@ -296,7 +322,6 @@ impl Scene {
                 picture: picture_target.context(view)?,
                 clocks,
                 context,
-                #[cfg(test)]
                 device,
             })
         }
@@ -367,6 +392,43 @@ impl Scene {
                 return Ok(value);
             }
             std::thread::sleep(Duration::from_micros(200));
+        }
+    }
+
+    /// Os pontos da imagem de um momento da cena.
+    fn pixels(&self, seconds: f32) -> Result<Vec<u8>> {
+        // SAFETY: a cópia tem as medidas da imagem, e só é lida enquanto está mapeada.
+        unsafe {
+            self.draw(seconds);
+            let about = D3D11_TEXTURE2D_DESC {
+                Width: WIDTH,
+                Height: HEIGHT,
+                MipLevels: 1,
+                ArraySize: 1,
+                Format: DXGI_FORMAT_R8G8B8A8_UNORM,
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
+                Usage: D3D11_USAGE_STAGING,
+                CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
+                ..Default::default()
+            };
+            let mut copy = None;
+            self.device.CreateTexture2D(&about, None, Some(&mut copy))?;
+            let copy = copy.context("imagem não criada")?;
+            self.context
+                .CopyResource(&copy, &self.picture.GetResource()?);
+            let mut map = D3D11_MAPPED_SUBRESOURCE::default();
+            self.context
+                .Map(&copy, 0, D3D11_MAP_READ, 0, Some(&mut map))?;
+            let mut pixels = Vec::with_capacity((WIDTH * HEIGHT * 4) as usize);
+            for row in 0..HEIGHT as usize {
+                let line = map.pData.cast::<u8>().add(row * map.RowPitch as usize);
+                pixels.extend_from_slice(std::slice::from_raw_parts(line, WIDTH as usize * 4));
+            }
+            self.context.Unmap(&copy, 0);
+            Ok(pixels)
         }
     }
 
@@ -590,7 +652,7 @@ mod tests {
 
     #[test]
     fn screen_shows_average_and_slowest_frame() {
-        if best_adapter().is_err() {
+        if best_adapter(None).is_err() {
             return;
         }
         let probe = Probe::default();
@@ -610,7 +672,7 @@ mod tests {
     /// Alguns quadros de verdade. Com `COOLHEAD_CENA`, salva a imagem (BMP) nesse caminho.
     #[test]
     fn scene_draws_a_picture() {
-        let Ok((adapter, _)) = best_adapter() else {
+        let Ok((adapter, _)) = best_adapter(None) else {
             return;
         };
         let scene = Scene::new(&adapter).unwrap();
@@ -622,7 +684,7 @@ mod tests {
             .unwrap();
         assert!(!frames.is_empty() && frames.iter().all(|ms| *ms > 0.0));
 
-        let pixels = picture(&scene);
+        let pixels = scene.pixels(4.0).unwrap();
         let (dark, bright) = pixels
             .as_chunks::<4>()
             .0
@@ -651,45 +713,17 @@ mod tests {
         }
     }
 
-    fn picture(scene: &Scene) -> Vec<u8> {
-        // SAFETY: a cópia tem as medidas da imagem, e só é lida enquanto está mapeada.
-        unsafe {
-            scene.draw(4.0);
-            let about = D3D11_TEXTURE2D_DESC {
-                Width: WIDTH,
-                Height: HEIGHT,
-                MipLevels: 1,
-                ArraySize: 1,
-                Format: DXGI_FORMAT_R8G8B8A8_UNORM,
-                SampleDesc: DXGI_SAMPLE_DESC {
-                    Count: 1,
-                    Quality: 0,
-                },
-                Usage: D3D11_USAGE_STAGING,
-                CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
-                ..Default::default()
-            };
-            let mut copy = None;
-            scene
-                .device
-                .CreateTexture2D(&about, None, Some(&mut copy))
-                .unwrap();
-            let copy = copy.unwrap();
-            scene
-                .context
-                .CopyResource(&copy, &scene.picture.GetResource().unwrap());
-            let mut map = D3D11_MAPPED_SUBRESOURCE::default();
-            scene
-                .context
-                .Map(&copy, 0, D3D11_MAP_READ, 0, Some(&mut map))
-                .unwrap();
-            let mut pixels = Vec::new();
-            for row in 0..HEIGHT as usize {
-                let line = map.pData.cast::<u8>().add(row * map.RowPitch as usize);
-                pixels.extend_from_slice(std::slice::from_raw_parts(line, WIDTH as usize * 4));
-            }
-            scene.context.Unmap(&copy, 0);
-            pixels
-        }
+    #[test]
+    fn the_same_moment_always_draws_the_same_picture() {
+        const NOBODY: u32 = 0xFFFF_FFFF;
+        assert!(is_steady(NOBODY, Duration::ZERO).is_err());
+        let Ok((adapter, _)) = best_adapter(None) else {
+            return;
+        };
+        // SAFETY: a placa vive durante a chamada.
+        let vendor = unsafe { adapter.GetDesc1() }.unwrap().VendorId;
+        assert!(is_steady(vendor, Duration::from_millis(900)).unwrap());
+        let scene = Scene::new(&adapter).unwrap();
+        assert!(scene.pixels(4.0).unwrap() != scene.pixels(11.0).unwrap());
     }
 }
