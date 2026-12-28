@@ -3,6 +3,7 @@
 //!
 //! Regra do projeto: um sensor sem leitura é `None`, nunca zero.
 
+mod ai_link;
 mod app_window;
 mod apps;
 mod cpu_driver;
@@ -18,6 +19,7 @@ mod sampler;
 mod session;
 mod store;
 
+pub use ai_link::{AiAnswer, AiCall, AiClient, AiQuestion, AiTestPart, ai_pipe, ask_app, serve_ai};
 pub use app_window::{AppWindow, Area};
 pub use apps::{AppSample, AppsReader, RunningApp};
 pub use cpu_link::serve_cpu_sensors;

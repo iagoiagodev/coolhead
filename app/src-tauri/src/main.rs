@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod ai;
 mod floating;
 mod panel;
 mod permission;
@@ -11,6 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use ai::Ai;
 use panel::Panel;
 use pcmon_bench::Bench;
 use pcmon_core::{Sampler, SystemInfo, read_system_info};
@@ -41,14 +43,16 @@ fn sample_until_closed(
     presentmon: &Path,
     panel: &Panel,
     bench: &Bench,
+    ai: &Ai,
     closing: &AtomicBool,
 ) {
     while !closing.load(Ordering::Relaxed) {
         // Se a leitura falhar, avisa e tenta abrir os sensores de novo.
-        if let Err(error) = sample_until_error(app, presentmon, panel, bench, closing) {
+        if let Err(error) = sample_until_error(app, presentmon, panel, bench, ai, closing) {
             // Sem sensores, ninguém vigia a temperatura do teste.
             bench.stop();
             panel.set_readings(None);
+            ai.add_snapshot(None);
             let _ = app.emit("sensor-error", error.to_string());
         }
         std::thread::sleep(Duration::from_secs(1));
@@ -60,6 +64,7 @@ fn sample_until_error(
     presentmon: &Path,
     panel: &Panel,
     bench: &Bench,
+    ai: &Ai,
     closing: &AtomicBool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut sampler = Sampler::new(Some(presentmon))?;
@@ -71,6 +76,7 @@ fn sample_until_error(
         let snapshot = sampler.sample()?;
         panel.set_readings(Some(&snapshot));
         bench.add_snapshot(&snapshot);
+        ai.add_snapshot(Some(&snapshot));
         if bench.is_running() {
             tests::send(app);
         }
@@ -114,6 +120,11 @@ fn main() {
             tests::start_tests,
             tests::stop_tests,
             tests::set_test_note,
+            ai::ai_info,
+            ai::set_ai_on,
+            ai::connect_ai,
+            ai::disconnect_ai,
+            ai::answer_ai_request,
             updates::download_update,
             updates::install_update
         ])
@@ -138,8 +149,10 @@ fn main() {
             app.manage(Arc::clone(&panel));
             let bench = tests::open(app.handle())?;
             app.manage(Arc::clone(&bench));
+            let ai = ai::open(app.handle(), Arc::clone(&bench))?;
+            app.manage(Arc::clone(&ai));
             let sampling = std::thread::spawn(move || {
-                sample_until_closed(&handle, &presentmon, &panel, &bench, &stop);
+                sample_until_closed(&handle, &presentmon, &panel, &bench, &ai, &stop);
             });
             running.lock().unwrap().extend([overlay, sampling]);
             Ok(())

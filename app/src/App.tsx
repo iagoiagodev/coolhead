@@ -2,12 +2,14 @@ import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useState } from "react";
 import { Advanced } from "./Advanced";
+import { AiRequestDialog } from "./ConnectAi";
 import { useSensors, useSettings, type Level } from "./hooks";
 import { SettingsPage, ThisPc } from "./Pages";
 import { Icon, Mark, Pills, type IconName } from "./parts";
 import { Simple } from "./Simple";
 import { TestsPage } from "./Tests";
 import { UpdateButton, useUpdate } from "./Update";
+import { useAi } from "./useAi";
 import { usePanel } from "./usePanel";
 
 type Page = "inicio" | "testes" | "pc" | "ajustes";
@@ -49,6 +51,8 @@ export function App() {
   const { settings, shade, change } = useSettings();
   const panel = usePanel(settings.fahrenheit);
   const update = useUpdate();
+  const ai = useAi();
+  const request = ai.info?.request;
   const [page, setPage] = useState<Page>("inicio");
   const View = settings.level === "simples" ? Simple : Advanced;
 
@@ -103,9 +107,19 @@ export function App() {
             shade={shade}
             change={change}
             panel={panel}
+            ai={ai}
           />
         )}
       </main>
+      {request && (
+        <AiRequestDialog
+          key={request.id}
+          ai={ai}
+          request={request}
+          blind={request.parts.includes("cpu") && sensors.data?.cpu.temperature_c == null}
+          allowed={() => setPage("testes")}
+        />
+      )}
     </>
   );
 }

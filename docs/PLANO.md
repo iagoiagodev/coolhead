@@ -7,6 +7,7 @@
 | Núcleo | `crates/pcmon-core` | Lê sensores e informações do PC. Não sabe nada de tela. |
 | Terminal | `crates/pcmon-cli` | Protótipo e diagnóstico: `info`, `watch`, JSON e CSV. |
 | Serviço dos sensores | `crates/pcmon-service` | `coolhead-sensores.exe`: lê a CPU para o app abrir sem administrador. |
+| Conexão com IA | `crates/pcmon-mcp` | `coolhead-mcp.exe`: a IA abre este programa, que repassa as perguntas ao app aberto. |
 | Janela | `app` | Tauri 2 (Rust) com React e TypeScript. Segue o design aprovado. |
 
 Tauri 2 estável, não a versão 3 (ainda alfa em dezembro de 2026).
@@ -278,7 +279,7 @@ foi testada.
 Ordem:
 
 1. Testes e histórico (feito).
-2. Conectar IA só para ler e para pedir um teste. O pedido também passa pela confirmação.
+2. Conectar IA só para ler e para pedir um teste, com confirmação (feito; falta a conversa real com cada IA).
 3. Aplicar e desfazer na placa: primeiro baixar o limite de energia e pôr teto de clock.
 4. Deslocamento de clock, com teste de estabilidade em cada passo.
 5. Ventoinha, só com o processo separado que vigia o app.
@@ -337,31 +338,36 @@ Fontes: [NVML](https://github.com/NVIDIA/go-nvml/blob/main/gen/nvml/nvml.h),
 
 ## Conectar IA (MCP)
 
-Fase futura. Nada implementado. MCP é o padrão que deixa uma IA usar as ferramentas de um programa. Vem desligado.
+Leitura e pedido de teste estão no app. Ações (etapa 3 de "Testes e ajustes com IA") ainda não. MCP é o padrão que deixa
+uma IA usar as ferramentas de um programa. Vem desligado.
 
-- `coolhead-mcp.exe`, em Rust, com o [kit oficial](https://github.com/modelcontextprotocol/rust-sdk) (`rmcp`, Apache-2.0,
-  com partes antigas em MIT). A IA abre o programa por stdio. Não abre porta de rede; HTTP só entra se for preciso, em
-  127.0.0.1 e com chave.
-- Ele não lê nem muda nada sozinho: repassa o pedido ao Coolhead aberto por um pipe local. Com o app fechado ou a
-  conexão desligada, responde isso.
+- `coolhead-mcp.exe` (`crates/pcmon-mcp`), em Rust, com o [kit oficial](https://github.com/modelcontextprotocol/rust-sdk)
+  (`rmcp`, Apache-2.0, com partes antigas em MIT). A IA abre o programa por stdio. Não abre porta de rede.
+- Ele não lê nem muda nada sozinho: repassa a pergunta ao Coolhead aberto por um pipe que só aceita o mesmo usuário do
+  Windows (`crates/pcmon-core/src/ai_link.rs`). Com o app fechado ou a conexão desligada, responde isso.
 
 | Tipo | Ferramentas | Confirmação |
 |---|---|---|
-| Leitura | Sensores, programas abertos, sessões gravadas, lista de otimizações e o que já foi mudado | Só ligar a conexão |
-| Ação | Aplicar ou desfazer ajuste, iniciar teste | Toda vez, dentro do Coolhead |
+| Leitura | `ver_sensores`, `ver_pecas`, `ver_programas`, `ver_testes`, `andamento_do_teste` | Só ligar a conexão |
+| Pedido | `pedir_teste` | Toda vez, dentro do Coolhead |
+| Depois | Sessões gravadas, aplicar ou desfazer ajuste | Ações: toda vez, dentro do Coolhead |
 
-- O texto do pedido é do Coolhead. O motivo dado pela IA aparece entre aspas, como texto dela.
-- Conectar no estilo do Hando: acha as IAs instaladas, a pessoa clica em Conectar e vê o passo que falta. Antes de
-  mudar a configuração de uma IA, guarda uma cópia e mexe só na parte do Coolhead.
+- O texto do pedido é do Coolhead. O motivo dado pela IA aparece entre aspas, como texto dela, curto e sem links.
+- Sem "permitir sempre". Sem resposta em 2 minutos, recusa. Um pedido por vez e, depois de um não, 30 segundos de
+  descanso. O registro `ia-pedidos.jsonl` guarda quem pediu. Com jogo em tela cheia, só pisca na barra de tarefas.
+- Conectar: acha as IAs instaladas, a pessoa clica em Conectar e vê o passo que falta. Antes de mudar a configuração de
+  uma IA, guarda uma cópia (as 5 últimas) e mexe só na parte do Coolhead. O Claude Code é configurado pelo comando dele.
 - IAs da lista: Claude (aplicativo), Claude Code, ChatGPT e Codex (uma linha, dividem a mesma configuração), OpenBot e
   "Outra IA". O ChatGPT do navegador só aceita servidor remoto, então fica de fora.
-- Testar a conexão real com cada uma. Falta saber se o aplicativo do ChatGPT usa a conexão na conversa comum ou só no Codex.
-- Só dizer "Conectado" depois que a IA falar com o Coolhead.
-- Sem "permitir sempre". Sem resposta em 2 minutos, recusa. O registro guarda quem pediu.
-- Avisar ao ligar: o que a IA lê, inclusive nomes de programas abertos, pode ir para a empresa dela.
-- Nunca expor número de série, caminho de arquivo ou nome do usuário.
+- Só diz "Conectado" depois que a IA usa uma ferramenta, não quando ela só abre o programa.
+- O nome da IA é o que ela mesma informa: serve para mostrar, não como segurança. Quem protege é o usuário do Windows, a
+  chave de ligar e a confirmação. Com a chave ligada, um programa deste usuário que não foi desconectado pode ler.
+- As respostas são montadas com uma lista fechada de campos. Nunca expor número de série, caminho de arquivo ou nome do
+  usuário.
+- Avisa ao ligar: o que a IA lê, inclusive nomes de programas abertos, pode ir para a empresa dela.
 
-Ordem: só leitura, testada com cada IA; as ações entram depois que Otimizações e os testes estiverem prontos.
+Falta: conversa real com cada IA; saber se o aplicativo do ChatGPT usa a conexão na conversa comum ou só no Codex; ver se
+atualizar o Coolhead com uma IA aberta pede conversa nova; tirar a conexão das IAs ao desinstalar.
 
 ## Etapas
 
@@ -374,6 +380,6 @@ Ordem: só leitura, testada com cada IA; as ações entram depois que Otimizaç�
 7. Benchmarks de CPU, memória, disco e GPU, com resultado salvo (feito). Sempre com aviso antes.
 8. Instalador e releases: [plano](INSTALADOR.md).
 9. Otimizações do Windows, depois das etapas 4 a 7.
-10. Conectar IA: leitura depois da etapa 5; ações depois da 9.
+10. Conectar IA: leitura e pedido de teste (feito); ações depois da 9.
 
 As telas das etapas 4 a 7 dependem de desenho aprovado. O núcleo de cada uma pode ser feito antes.

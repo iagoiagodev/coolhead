@@ -7,6 +7,8 @@ use pcmon_core::{PcSetup, read_system_info};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
+use crate::ai::Ai;
+
 type Answer<T> = Result<T, String>;
 
 pub fn open(app: &AppHandle) -> anyhow::Result<Arc<Bench>> {
@@ -25,7 +27,11 @@ pub fn open(app: &AppHandle) -> anyhow::Result<Arc<Bench>> {
 /// Manda o andamento para a janela.
 pub fn send(app: &AppHandle) {
     if let Some(bench) = app.try_state::<Arc<Bench>>() {
-        let _ = app.emit("bench", bench.view());
+        let view = bench.view();
+        if let Some(ai) = app.try_state::<Arc<Ai>>() {
+            ai.test_changed(&view);
+        }
+        let _ = app.emit("bench", view);
     }
 }
 

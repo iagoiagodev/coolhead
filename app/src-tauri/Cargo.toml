@@ -14,11 +14,14 @@ pcmon-bench = { path = "../../crates/pcmon-bench" }
 pcmon-core = { path = "../../crates/pcmon-core" }
 pcmon-overlay = { path = "../../crates/pcmon-overlay" }
 serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
 tauri = { version = "2", features = [] }
+toml_edit = "0.25.22"
 # Mesma versão do programa `vpk` que monta o pacote.
 velopack = "=1.2.161"
 windows = { version = "0.62.2", features = [
     "Win32_Foundation",
+    "Win32_System_Diagnostics_Debug",
     "Win32_System_Registry",
     "Win32_System_Threading",
     "Win32_UI_HiDpi",

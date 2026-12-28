@@ -10,6 +10,7 @@ import type {
   Situation,
 } from "./panel";
 import type { Outcome, PcSetup, Range, Run, Score } from "./bench";
+import type { AiApp, AiInfo } from "./ai";
 import type { Snapshot } from "./types";
 import type { BenchInfo, BenchPc } from "./useBench";
 
@@ -278,5 +279,45 @@ export function demoBench(state: string): { info: BenchInfo; pc: BenchPc } {
       },
     },
     pc: { pc: demoPc, disk: "Disco de exemplo" },
+  };
+}
+
+/** `?ia=desligado|lista|passos|falhou|pedido` */
+export function demoAi(state: string): AiInfo {
+  const at = Date.now();
+  const waiting = state === "passos" || state === "falhou";
+  const make = (kind: AiApp["kind"], name: string, now: AiApp["state"]): AiApp => ({
+    kind,
+    name,
+    two: kind === "codex",
+    state: waiting ? "waiting" : now,
+    configured:
+      ["claude", "claude_code", "codex"].includes(kind) &&
+      state !== "falhou" &&
+      (waiting || now !== "free"),
+    seen: now === "connected" && !waiting ? { at, what: "sensors", name: "claude-ai" } : null,
+  });
+  return {
+    on: state !== "desligado",
+    problem: null,
+    command: "C:\\Coolhead\\coolhead-mcp.exe",
+    apps: [
+      make("claude", "Claude (aplicativo)", "connected"),
+      make("claude_code", "Claude Code", "waiting"),
+      make("codex", "ChatGPT e Codex", "free"),
+      make("openbot", "OpenBot", "free"),
+      make("other", "Outra IA", "free"),
+    ],
+    request:
+      state === "pedido"
+        ? {
+            id: at,
+            kind: "claude",
+            name: "claude-ai",
+            parts: ["cpu", "gpu"],
+            seconds: 127.5,
+            reason: "Você disse que o jogo trava quando a placa esquenta.",
+          }
+        : null,
   };
 }

@@ -1,0 +1,21 @@
+[package]
+name = "pcmon-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "coolhead-mcp"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1.0.105"
+pcmon-core = { path = "../pcmon-core" }
+rmcp = { version = "3.17.0", default-features = false, features = ["macros", "server", "transport-io"] }
+serde = { version = "1.0.230", features = ["derive"] }
+tokio = { version = "1.55.1", features = ["rt", "time"] }
+windows = { version = "0.62.2", features = [
+    "Win32_Foundation",
+    "Win32_System_Diagnostics_ToolHelp",
+] }

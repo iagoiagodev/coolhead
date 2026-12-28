@@ -189,15 +189,9 @@ const Measured = (props: { label: string; text: string; unit?: string }) => (
   </div>
 );
 
-function Warning(props: { blind: boolean; close: () => void; start: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => dialog.current?.showModal(), []);
-  return (
-    <dialog ref={dialog} className="heavy" aria-labelledby="aviso" onClose={props.close}>
-      <div>
-        <h2 id="aviso">O teste usa o PC no máximo</h2>
-        <p>As ventoinhas aceleram e os outros programas ficam lentos até o teste terminar.</p>
-      </div>
+/** O que fazer antes de um teste pesado. O pedido da IA mostra o mesmo. */
+export const HeavyNotes = ({ blind }: { blind: boolean }) => (
+  <>
       <ul>
         {["Salve o que estiver aberto", "Feche jogos e programas pesados", "No notebook, ligue na tomada"].map(
           (text) => (
@@ -208,13 +202,26 @@ function Warning(props: { blind: boolean; close: () => void; start: () => void }
           ),
         )}
       </ul>
-      {props.blind && (
+      {blind && (
         <p className="blind">
           <Icon name="atencao" />
           Sem a temperatura do processador, o Coolhead não para o teste se ele esquentar. A proteção é
           a do próprio processador.
         </p>
       )}
+  </>
+);
+
+function Warning(props: { blind: boolean; close: () => void; start: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => dialog.current?.showModal(), []);
+  return (
+    <dialog ref={dialog} className="heavy" aria-labelledby="aviso" onClose={props.close}>
+      <div>
+        <h2 id="aviso">O teste usa o PC no máximo</h2>
+        <p>As ventoinhas aceleram e os outros programas ficam lentos até o teste terminar.</p>
+      </div>
+      <HeavyNotes blind={props.blind} />
       <small>Dá para parar quando quiser. O resultado só é salvo se o teste terminar.</small>
       <footer>
         <button type="button" className="button large" onClick={props.close}>

@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { THEMES, useSystemInfo, type Mode, type Sensors, type Settings } from "./hooks";
 import { degrees, partStatus, trace } from "./logic";
+import { ConnectAi } from "./ConnectAi";
 import { HotkeySettings } from "./HotkeySettings";
 import { PanelSettings } from "./PanelSettings";
 import { Curve, Icon, Logo, Pills, STATE_ICONS, Switch, type IconName } from "./parts";
+import type { AiLink } from "./useAi";
 import type { Panel } from "./usePanel";
 
 const GB = 1024 ** 3;
@@ -15,14 +17,16 @@ interface AppearanceProps {
   change: (part: Partial<Settings>) => void;
 }
 
-type Section = "aparencia" | "teclado" | "painel";
+type Section = "aparencia" | "teclado" | "painel" | "conectar";
 const SECTIONS: [Section & IconName, string][] = [
   ["aparencia", "Aparência"],
   ["teclado", "Atalhos"],
   ["painel", "Overlay"],
+  ["conectar", "Conectar IA"],
 ];
 
-export function SettingsPage({ panel, ...appearance }: AppearanceProps & { panel: Panel }) {
+export function SettingsPage(props: AppearanceProps & { panel: Panel; ai: AiLink }) {
+  const { panel, ai, ...appearance } = props;
   const [section, setSection] = useState<Section>("aparencia");
   return (
     <div className="page settings">
@@ -43,6 +47,7 @@ export function SettingsPage({ panel, ...appearance }: AppearanceProps & { panel
         {section === "aparencia" && <Appearance {...appearance} />}
         {section === "teclado" && <HotkeySettings panel={panel} />}
         {section === "painel" && <PanelSettings panel={panel} />}
+        {section === "conectar" && <ConnectAi ai={ai} />}
       </div>
     </div>
   );
