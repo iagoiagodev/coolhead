@@ -16,7 +16,7 @@ import type { Chosen } from "./useTweaks";
 
 export const LOCKED: [IconName, string] = [
   "ajustes",
-  "Ajustes de privacidade, atualizações e Widgets travam a opção igual nas Configurações, com o aviso de que ela é gerenciada pela organização. Desfazer destrava.",
+  "Ajustes de privacidade e de atualizações travam a opção igual nas Configurações, com o aviso de que ela é gerenciada pela organização. Desfazer destrava.",
 ];
 
 export function PreviewDialog(props: {
@@ -118,33 +118,6 @@ const Bar = () => (
   </>
 );
 
-const Widgets: Drawing = ({ done }) => (
-  <>
-    <Bar />
-    {!done && (
-      <>
-        <rect className="window" x="12" y="14" width="124" height="118" rx="10" />
-        <rect className="thing" x="22" y="24" width="104" height="42" rx="7" />
-        <circle className="hot" cx="42" cy="45" r="9" />
-        <text x="60" y="50">
-          23° Sol
-        </text>
-        {[76, 104].map((y) => (
-          <g key={y}>
-            <rect className="thing" x="22" y={y} width="26" height="20" rx="5" />
-            <path className="line" d={`M56 ${y + 6}h68M56 ${y + 15}h44`} />
-          </g>
-        ))}
-        <rect className="mark" x="8" y="146" width="56" height="20" rx="6" />
-        <circle className="hot" cx="20" cy="156" r="5" />
-        <text className="small" x="30" y="160">
-          23°
-        </text>
-      </>
-    )}
-  </>
-);
-
 const StartMenu: Drawing = ({ done }) => (
   <>
     <Bar />
@@ -239,7 +212,6 @@ const Motion: Drawing = ({ done }) => (
 );
 
 const DRAWINGS: Partial<Record<TweakId, Drawing>> = {
-  widgets: Widgets,
   recomendacoes: StartMenu,
   extensoes: FileNames,
   "finalizar-tarefa": EndTask,

@@ -40,7 +40,7 @@ impl Machine for Pc {
                 let ceiling = self.0.as_ref().and_then(Card::ceiling);
                 ceiling.map_or(Value::Missing, Value::Number)
             }),
-            _ if tweak.needs_admin() => return system::read(tweak),
+            _ if tweak.needs_admin() => return system::read(tweak).map(Some),
             _ => return user::read(tweak),
         })
     }

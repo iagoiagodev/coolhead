@@ -53,7 +53,6 @@ test("política que ninguém definiu não diz que está ligada", () => {
     ["atividades", 0],
     ["localizacao", 1],
     ["anuncios", 1],
-    ["widgets", 0],
   ] as const) {
     assert.equal(valueText(tweak, "missing"), "Sua escolha no Windows");
     assert.equal(already(info, status(tweak, "missing")), false, tweak);
@@ -69,7 +68,7 @@ test("política que ninguém definiu não diz que está ligada", () => {
 test("marcar recomendados deixa de fora o que piora algo, o Avançado e o que já está assim", () => {
   const items = Object.keys(TEXTS).map((tweak) => status(tweak as TweakStatus["tweak"], "missing"));
   const list = recommended({ ...info, items });
-  for (const id of ["gravacao", "localizacao", "widgets", "animacoes", "ipv4", "placa-energia"] as const) {
+  for (const id of ["gravacao", "localizacao", "animacoes", "ipv4", "placa-energia"] as const) {
     assert.ok(!list.includes(id), id);
   }
   assert.ok(list.includes("entrega") && list.includes("modo-jogo") && list.includes("anuncios"));
@@ -81,10 +80,10 @@ test("a prévia parte do valor real do PC", () => {
   const mouse = preview(info, status("mouse", { mouse: [6, 10, 1] }));
   assert.deepEqual(mouse, { same: false, on: false, before: { mouse: [6, 10, 1] }, after: { mouse: [0, 0, 0] } });
   assert.equal(preview(info, status("extensoes", { number: 0 })).same, true);
-  const entry = { tweak: "widgets", before: "missing", after: { number: 0 }, at: 1, state: "on", until: null } as const;
-  const on = preview({ ...info, entries: [entry] }, status("widgets", { number: 0 }, true));
+  const entry = { tweak: "atividades", before: "missing", after: { number: 0 }, at: 1, state: "on", until: null } as const;
+  const on = preview({ ...info, entries: [entry] }, status("atividades", { number: 0 }, true));
   assert.deepEqual(on, { same: false, on: true, before: "missing", after: { number: 0 } });
-  assert.notEqual(effectText("widgets", on.before), effectText("widgets", on.after));
+  assert.notEqual(effectText("atividades", on.before), effectText("atividades", on.after));
   assert.deepEqual(preview(info, status("placa-energia", { number: 115_000 }), 95_000).after, { number: 95_000 });
 });
 

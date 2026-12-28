@@ -9,12 +9,11 @@
 //! - <https://learn.microsoft.com/windows/client-management/mdm/policy-csp-privacy#publishuseractivities>
 //! - <https://learn.microsoft.com/windows/client-management/mdm/policy-csp-system#allowlocation>
 //! - <https://learn.microsoft.com/windows/client-management/mdm/policy-csp-privacy#disableadvertisingid>
-//! - <https://learn.microsoft.com/windows/client-management/mdm/policy-csp-newsandinterests>
 
 use anyhow::{Context, Result, ensure};
 use windows_registry::LOCAL_MACHINE;
 
-use crate::user::{FIRST_WINDOWS_11, existing, windows_build};
+use crate::user::existing;
 use crate::{Tweak, Value};
 
 /// Vale depois de reiniciar. O IPv6 continua ligado.
@@ -47,7 +46,6 @@ fn place(tweak: Tweak) -> Option<(&'static str, &'static str)> {
             r"SOFTWARE\Policies\Microsoft\Windows\AdvertisingInfo",
             "DisabledByGroupPolicy",
         ),
-        Tweak::Widgets => (r"SOFTWARE\Policies\Microsoft\Dsh", "AllowNewsAndInterests"),
         _ => return None,
     })
 }
@@ -65,7 +63,7 @@ pub(crate) fn target(tweak: Tweak, before: Value) -> Option<Value> {
         (Tweak::UpdateSharing, Some(99)) => 99,
         // 1: só o obrigatório. 0 existe nas edições de empresa e envia menos ainda.
         (Tweak::OptionalDiagnostics, Some(0)) => 0,
-        (Tweak::UpdateSharing | Tweak::ActivityHistory | Tweak::Widgets, _) => 0,
+        (Tweak::UpdateSharing | Tweak::ActivityHistory, _) => 0,
         (Tweak::OptionalDiagnostics | Tweak::Location | Tweak::AdvertisingId, _) => 1,
         _ => return None,
     }))
@@ -76,21 +74,17 @@ pub(crate) fn could_be_before(tweak: Tweak, value: Value) -> bool {
     !matches!(value, Value::Mouse(_)) && target(tweak, value).is_some_and(|after| after != value)
 }
 
-/// `None` quando o ajuste não existe neste Windows.
-pub fn read(tweak: Tweak) -> Result<Option<Value>> {
+pub fn read(tweak: Tweak) -> Result<Value> {
     let (path, name) = place(tweak).context("não é ajuste do PC inteiro")?;
-    if tweak == Tweak::Widgets && windows_build() < FIRST_WINDOWS_11 {
-        return Ok(None);
-    }
     let number = match existing(LOCAL_MACHINE.open(path))? {
         Some(key) => existing(key.get_u32(name))?,
         None => None,
     };
-    Ok(Some(number.map_or(Value::Missing, Value::Number)))
+    Ok(number.map_or(Value::Missing, Value::Number))
 }
 
 pub fn apply(tweak: Tweak) -> Result<()> {
-    let before = read(tweak)?.context("este ajuste não existe neste PC")?;
+    let before = read(tweak)?;
     write(tweak, target(tweak, before).context("valor fora da lista")?)
 }
 
@@ -124,7 +118,7 @@ mod tests {
         assert_eq!(after(Tweak::OptionalDiagnostics, 3), Value::Number(1));
         assert_eq!(after(Tweak::OptionalDiagnostics, 0), Value::Number(0));
         assert!(undo(Tweak::PreferIpv4, Value::Number(0x21)).is_err());
-        assert!(undo(Tweak::Widgets, Value::Number(0)).is_err());
+        assert!(undo(Tweak::ActivityHistory, Value::Number(0)).is_err());
         assert!(undo(Tweak::Location, Value::Mouse([0; 3])).is_err());
         assert!(undo(Tweak::GameMode, Value::Missing).is_err());
     }

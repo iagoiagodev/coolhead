@@ -8,7 +8,7 @@ const NEWS: Record<string, string[]> = {
   "0.7.0": [
     "Marque ajustes em vários grupos e aplique tudo de uma vez.",
     "Ver antes e depois: um botão mostra como fica, sem mudar nada.",
-    "Privacidade, atualizações e Widgets agora mudam aqui mesmo, com Desfazer.",
+    "Privacidade e entrega de atualizações agora mudam aqui mesmo, com Desfazer.",
     "Inicialização: os programas de todas as contas também ligam e desligam aqui.",
   ],
   "0.6.1": [

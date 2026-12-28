@@ -32,7 +32,6 @@ const settings = () =>
         atividades = Get-Value "$policies\\Windows\\System" 'PublishUserActivities' 'HKLM:'
         localizacao = Get-Value "$policies\\Windows\\LocationAndSensors" 'DisableLocation' 'HKLM:'
         anuncios = Get-Value "$policies\\Windows\\AdvertisingInfo" 'DisabledByGroupPolicy' 'HKLM:'
-        widgets = Get-Value "$policies\\Dsh" 'AllowNewsAndInterests' 'HKLM:'
       }`),
   );
 const same = (what, expected) => {
@@ -42,23 +41,22 @@ const same = (what, expected) => {
 const points = () =>
   Number(powershell("@(Get-ComputerRestorePoint | Where-Object Description -like 'Coolhead*').Count"));
 
-const TOTAL = 15;
+const TOTAL = 14;
 const GROUPS = [
   ["Recomendado", "Jogos", 4],
   ["Recomendado", "Desempenho", 1],
   ["Recomendado", "Privacidade", 4],
-  ["Recomendado", "Menu e barra", 4],
+  ["Recomendado", "Menu e barra", 3],
   ["Avançado", "Desempenho", 1],
   ["Avançado", "Rede", 1],
 ];
-/** Os seis que são políticas do Windows, com o nome na tela e o valor que cada um põe. */
+/** Os cinco que são políticas do Windows, com o nome na tela e o valor que cada um põe. */
 const POLICIES = [
   ["entrega", "Não enviar atualizações para outros PCs", 0],
   ["diagnostico", "Enviar só os dados de diagnóstico exigidos", 1],
   ["atividades", "Não guardar o histórico de atividades", 0],
   ["localizacao", "Desligar a localização", 1],
   ["anuncios", "Desligar o código de anúncios", 1],
-  ["widgets", "Tirar os Widgets da barra", 0],
 ];
 /** Aperta o botão com este nome para o leitor de tela. */
 const press = (label) =>
@@ -73,10 +71,10 @@ const chosenText = () => run(`document.querySelector(".choices footer p").textCo
 /** A prévia e os botões de marcar não mudam o Windows. */
 async function previews(before) {
   await click("Menu e barra");
-  check("prévia abre sem marcar nada", await press("Ver antes e depois: Tirar os Widgets da barra"));
+  check("prévia abre sem marcar nada", await press("Ver antes e depois: Tirar recomendações do menu Iniciar"));
   await sleep(500);
   const seen = await run(`document.querySelector("dialog")?.innerText ?? ""`);
-  check("prévia mostra os dois lados", ["Agora", "Depois", "Desligados"].every((word) => seen.includes(word)), seen);
+  check("prévia mostra os dois lados", ["Agora", "Depois", "Desligadas"].every((word) => seen.includes(word)), seen);
   check("prévia tem desenho dos dois lados", (await run(`document.querySelectorAll("dialog svg[viewBox='0 0 300 170']").length`)) === 2);
   await picture("0-previa");
   await click("Fechar");
@@ -158,7 +156,6 @@ async function main() {
     Remove-ItemProperty "$policies\\Windows\\System" PublishUserActivities -ErrorAction Ignore
     Remove-ItemProperty "$policies\\Windows\\LocationAndSensors" DisableLocation -ErrorAction Ignore
     Remove-ItemProperty "$policies\\Windows\\AdvertisingInfo" DisabledByGroupPolicy -ErrorAction Ignore
-    Remove-ItemProperty "$policies\\Dsh" AllowNewsAndInterests -ErrorAction Ignore
     exit 0`);
   const before = settings();
   check("antes", true, JSON.stringify(before));
@@ -166,7 +163,7 @@ async function main() {
   await openTweaks(true);
   await previews(before);
   const chosen = await choose(true);
-  check("os quinze ajustes na lista", chosen === TOTAL, `${chosen}`);
+  check("os quatorze ajustes na lista", chosen === TOTAL, `${chosen}`);
   check("a placa de vídeo fica de fora", !(await text()).includes("Placa de vídeo"));
   await click("Aplicar");
   same("escolher não muda nada", before);
@@ -178,7 +175,7 @@ async function main() {
   check("proteção desligada: nenhum ponto", points() === 0);
 
   await click("Ligar proteção e tentar de novo");
-  check("aplica os quinze", await applied());
+  check("aplica os quatorze", await applied());
   await picture("4-aplicado");
   const mask = before.animacoes.split(" ").map(Number);
   // O bit das animações nas janelas.
@@ -195,7 +192,7 @@ async function main() {
     ipv4: (before.ipv4 ?? 0) | 0x20,
     ...Object.fromEntries(POLICIES.map(([id, , value]) => [id, value])),
   };
-  same("o Windows guardou os quinze", after);
+  same("o Windows guardou os quatorze", after);
   check("ponto de restauração na lista do Windows", points() === 1);
 
   const mode = powershell("(Get-DOConfig -ErrorAction Ignore).DownloadMode");
@@ -255,7 +252,7 @@ async function main() {
   await sleep(2000);
   check("desinstala", uninstall() === "0");
   const question = answer("Quer desfazer agora", 6);
-  check("ao desinstalar, pergunta dos ajustes", question.includes("Aceleração do mouse") && question.includes("IPv4") && question.includes("Widgets"), question);
+  check("ao desinstalar, pergunta dos ajustes", question.includes("Aceleração do mouse") && question.includes("IPv4") && question.includes("Localização"), question);
   check("conta que desfez", answer("tudo voltou ao que era antes") !== "");
   same("desinstalado, tudo como antes", before);
   const left = () =>

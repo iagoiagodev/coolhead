@@ -168,7 +168,7 @@ fn tweak(name: &str) -> Option<Tweak> {
     found.map(|(tweak, _)| *tweak)
 }
 
-/// Um ajuste e o valor que ele tinha, como `ipv4=1` ou `widgets=apagar`.
+/// Um ajuste e o valor que ele tinha, como `ipv4=1` ou `atividades=apagar`.
 fn before(arg: &str) -> Option<(Tweak, Value)> {
     let (name, value) = arg.split_once('=')?;
     let tweak = tweak(name)?;
@@ -302,13 +302,13 @@ mod tests {
             "voltar placa-clock=2000",
             "aplicar ipv4=0",
             "aplicar ipv4 ipv4",
-            "aplicar widgets widgets",
+            "aplicar atividades atividades",
             "aplicar modo-jogo",
             "voltar ipv4",
             "voltar ipv4=32",
             "voltar ipv4=0 ipv4=apagar",
             "voltar ipv4=-1",
-            "voltar widgets=0",
+            "voltar atividades=0",
             "voltar entrega=0",
             "voltar modo-jogo=apagar",
             "inicializacao",

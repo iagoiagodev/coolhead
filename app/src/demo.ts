@@ -465,7 +465,6 @@ export function demoTweaks(state: string): TweaksInfo {
     { tweak: "atividades", now: { number: 0 }, on: false, changed: false },
     { tweak: "localizacao", now: "missing", on: false, changed: false },
     { tweak: "anuncios", now: "missing", on: false, changed: false },
-    { tweak: "widgets", now: "missing", on: false, changed: false },
     { tweak: "placa-energia", now: { number: 115_000 }, on: false, changed: false },
     { tweak: "placa-clock", now: "missing", on: false, changed: false },
   ];

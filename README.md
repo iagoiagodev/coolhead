@@ -20,7 +20,7 @@ computador": clique em Mais informações e em Executar assim mesmo. Depois de i
   permissão de administrador.
 - **Conectar IA:** o Claude, o ChatGPT, o Codex, o OpenBot e outros programas com MCP leem as temperaturas, os
   programas abertos e os testes, e podem pedir um teste. O teste só começa com o seu sim. Desligado por padrão.
-- **Otimizações:** quinze ajustes do Windows para jogos, privacidade, menu, barra, animações e rede. Marque em vários
+- **Otimizações:** quatorze ajustes do Windows para jogos, privacidade, menu, barra, animações e rede. Marque em vários
   grupos e aplique tudo junto. "Ver antes e depois" mostra como fica antes de mudar. Cria um ponto de restauração, guarda
   o valor antigo e desfaz quando você quiser. As fontes de cada ajuste estão no [plano](docs/PLANO.md).
 - **Modo Jogo:** quando um jogo escolhido abre, põe prioridade alta e o plano de alto desempenho e pede para fechar os

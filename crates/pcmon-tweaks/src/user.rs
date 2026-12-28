@@ -25,7 +25,7 @@ const TASKBAR: &str =
 const DIRECTX: &str = r"Software\Microsoft\DirectX\UserGpuPreferences";
 const DIRECTX_VALUE: &str = "DirectXUserGlobalSettings";
 const WINDOWED: &str = "SwapEffectUpgradeEnable";
-pub(crate) const FIRST_WINDOWS_11: u32 = 22000;
+const FIRST_WINDOWS_11: u32 = 22000;
 const WINDOWS_11_22H2: u32 = 22621;
 const WINDOWS_11_23H2: u32 = 22631;
 
@@ -241,7 +241,7 @@ fn system_parameter(
     Ok(())
 }
 
-pub(crate) fn windows_build() -> u32 {
+fn windows_build() -> u32 {
     LOCAL_MACHINE
         .open(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion")
         .and_then(|key| key.get_string("CurrentBuildNumber"))

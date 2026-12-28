@@ -154,7 +154,6 @@ fn names(list: &[Tweak]) -> String {
                 Tweak::ActivityHistory => "Histórico de atividades",
                 Tweak::Location => "Localização",
                 Tweak::AdvertisingId => "Código de anúncios",
-                Tweak::Widgets => "Widgets",
                 Tweak::PowerLimit => "Limite de energia da placa de vídeo",
                 Tweak::ClockCeiling => "Velocidade máxima da placa de vídeo",
             };

@@ -207,7 +207,7 @@ com anti-cheat, o painel de dentro continua recusando e fica só a janela por ci
 ## Otimizações do Windows
 
 Feito na 0.3.0: a aba Otimizações com quatro ajustes do usuário, ponto de restauração, registro em disco e Desfazer. Na
-0.5.0: mais cinco ajustes, Inicialização e Limpeza. Na 0.7.0: mais seis ajustes no lugar dos botões que só abriam as
+0.5.0: mais cinco ajustes, Inicialização e Limpeza. Na 0.7.0: mais cinco ajustes no lugar dos botões que só abriam as
 Configurações, escolha em vários grupos aplicada de uma vez e prévia do antes e depois.
 O código fica em `crates/pcmon-tweaks`.
 
@@ -227,18 +227,17 @@ O código fica em `crates/pcmon-tweaks`.
 | Histórico de atividades | `HKLM\SOFTWARE\Policies\Microsoft\Windows\System`, `PublishUserActivities` 0 | [PublishUserActivities](https://learn.microsoft.com/windows/client-management/mdm/policy-csp-privacy#publishuseractivities) |
 | Localização | `HKLM\SOFTWARE\Policies\Microsoft\Windows\LocationAndSensors`, `DisableLocation` 1 | [AllowLocation](https://learn.microsoft.com/windows/client-management/mdm/policy-csp-system#allowlocation) |
 | Código de anúncios | `HKLM\SOFTWARE\Policies\Microsoft\Windows\AdvertisingInfo`, `DisabledByGroupPolicy` 1 | [DisableAdvertisingId](https://learn.microsoft.com/windows/client-management/mdm/policy-csp-privacy#disableadvertisingid) |
-| Widgets (Windows 11) | `HKLM\SOFTWARE\Policies\Microsoft\Dsh`, `AllowNewsAndInterests` 0 | [AllowNewsAndInterests](https://learn.microsoft.com/windows/client-management/mdm/policy-csp-newsandinterests) |
 
 - Quem muda os ajustes do usuário é o app. O `coolhead-ajustes` cria o ponto de restauração e muda os do PC inteiro: IPv4
-  e as seis políticas, num pedido só para o lote.
+  e as cinco políticas, num pedido só para o lote.
 - Queda no meio: na próxima abertura, o app volta sozinho o que ficou pela metade. Os do PC inteiro esperam a pessoa:
   aparecem como ligados, com Desfazer.
 - Política trava a opção igual nas Configurações, com o aviso de que ela é gerenciada pela organização. O texto do ajuste
-  diz isso, e Desfazer destrava. O valor `TaskbarDa` dos Widgets é protegido pelo Windows e não é tocado.
+  diz isso, e Desfazer destrava.
 - Windows Home: a Microsoft só lista Pro, Enterprise, Education e IoT para essas políticas. A de entrega de atualizações
   foi vista valendo num Home. O efeito das outras no Home ainda não foi provado.
 - Entrega de atualizações: o 0 só tira o compartilhamento entre PCs. As atualizações continuam vindo da Microsoft.
-- "Marcar recomendados" não marca nada do Avançado nem o que tira algo da pessoa: gravação, localização e Widgets.
+- "Marcar recomendados" não marca nada do Avançado nem o que tira algo da pessoa: gravação e localização.
 - "Ver antes e depois" usa o valor lido do PC e não muda nada. O que aparece na tela tem desenho nosso; o resto, palavras.
 - Ao desinstalar, uma janela lista os ajustes que ficaram e oferece desfazer. Só mexe no que ainda está como o Coolhead
   deixou.
@@ -264,6 +263,7 @@ Ficou de fora, e por quê:
 |---|---|
 | Serviços sob demanda, índice da busca | Sem orientação oficial da Microsoft para PC de casa |
 | Fila da placa de vídeo (HAGS) e placa dedicada | A Microsoft só documenta a tela das Configurações, não o valor no registro. A placa dedicada ainda é por programa |
+| Widgets | O Windows 11 recusa a gravação da política `AllowNewsAndInterests` até de um administrador (visto na versão 26200), e `TaskbarDa` também é protegido. Não contornar |
 | Apps promovidos, busca do Bing, apps da Loja em segundo plano, funções de IA | A regra não vale no Windows Home |
 | Extras do Edge | Regra de empresa: o Edge passa a dizer que é gerenciado |
 | Plano "Desempenho Máximo", otimização de tela cheia por jogo, pacotes pequenos (Nagle) | Sem fonte oficial que garanta |

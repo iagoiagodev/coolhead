@@ -378,9 +378,9 @@ mod tests {
         game: Value,
         mouse: Value,
         network: Value,
-        widgets: Value,
-        /// O Windows não aceita a mudança nos Widgets.
-        ignores_widgets: bool,
+        activities: Value,
+        /// O Windows não aceita a mudança no histórico de atividades.
+        ignores_activities: bool,
         card: FakeCard,
         /// Resposta forçada do programa de administrador, antes de ele fazer qualquer coisa.
         answer: Option<Answer>,
@@ -403,8 +403,8 @@ mod tests {
                 game: Value::Missing,
                 mouse: Value::Mouse([6, 10, 1]),
                 network: Value::Number(1),
-                widgets: Value::Missing,
-                ignores_widgets: false,
+                activities: Value::Missing,
+                ignores_activities: false,
                 card: FakeCard::default(),
                 answer: None,
                 crashes: false,
@@ -419,8 +419,8 @@ mod tests {
         fn set_system(&mut self, tweak: Tweak, value: Value) {
             match tweak {
                 PreferIpv4 => self.network = value,
-                Widgets if self.ignores_widgets => {}
-                Widgets => self.widgets = value,
+                ActivityHistory if self.ignores_activities => {}
+                ActivityHistory => self.activities = value,
                 _ => unreachable!(),
             }
         }
@@ -438,7 +438,7 @@ mod tests {
                 ClockCeiling => Some(self.card.ceiling().map_or(Value::Missing, Value::Number)),
                 BackgroundRecording => Some(Value::Number(0)),
                 PreferIpv4 => Some(self.network),
-                Widgets => Some(self.widgets),
+                ActivityHistory => Some(self.activities),
                 _ => None,
             })
         }
@@ -502,7 +502,7 @@ mod tests {
             (GameMode, None),
             (MouseAcceleration, None),
             (PreferIpv4, None),
-            (Widgets, None),
+            (ActivityHistory, None),
             (PowerLimit, Some(100_000)),
             (ClockCeiling, Some(2790)),
         ];
@@ -511,7 +511,7 @@ mod tests {
         assert_eq!(pc.mouse, Value::Mouse([0, 0, 0]));
         assert_eq!((pc.card.power.now, pc.card.ceiling), (100_000, Some(2790)));
         assert_eq!(
-            (pc.network, pc.widgets),
+            (pc.network, pc.activities),
             (Value::Number(0x21), Value::Number(0))
         );
         assert_eq!(pc.orders.len(), 1);
@@ -532,7 +532,10 @@ mod tests {
         assert_eq!(journal.undo(&mut pc, &Tweak::ALL, false).unwrap(), DONE);
         assert_eq!(pc.game, Value::Missing);
         assert_eq!(pc.mouse, Value::Mouse([6, 10, 1]));
-        assert_eq!((pc.network, pc.widgets), (Value::Number(1), Value::Missing));
+        assert_eq!(
+            (pc.network, pc.activities),
+            (Value::Number(1), Value::Missing)
+        );
         assert_eq!((pc.card.power.now, pc.card.ceiling), (115_000, None));
         assert!(journal.entries().all(|entry| entry.state == State::Undone));
     }
@@ -592,10 +595,11 @@ mod tests {
     fn a_setting_windows_ignores_is_reported_and_the_rest_stays() {
         let mut pc = Fake::new("ignora");
         pc.ignores_mouse = true;
-        pc.ignores_widgets = true;
+        pc.ignores_activities = true;
         let (mut journal, _) = pc.open();
-        let chosen = [MouseAcceleration, Widgets, PreferIpv4, GameMode].map(|tweak| (tweak, None));
-        let failed = vec![MouseAcceleration, Widgets];
+        let chosen =
+            [MouseAcceleration, ActivityHistory, PreferIpv4, GameMode].map(|tweak| (tweak, None));
+        let failed = vec![MouseAcceleration, ActivityHistory];
         assert_eq!(
             journal.apply(&mut pc, &chosen, false).unwrap(),
             Outcome::Done { failed }

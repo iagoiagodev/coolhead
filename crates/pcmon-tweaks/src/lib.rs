@@ -55,8 +55,6 @@ pub enum Tweak {
     Location,
     #[serde(rename = "anuncios")]
     AdvertisingId,
-    #[serde(rename = "widgets")]
-    Widgets,
     #[serde(rename = "placa-energia")]
     PowerLimit,
     #[serde(rename = "placa-clock")]
@@ -64,7 +62,7 @@ pub enum Tweak {
 }
 
 impl Tweak {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 16] = [
         Self::GameMode,
         Self::BackgroundRecording,
         Self::MouseAcceleration,
@@ -79,7 +77,6 @@ impl Tweak {
         Self::ActivityHistory,
         Self::Location,
         Self::AdvertisingId,
-        Self::Widgets,
         Self::PowerLimit,
         Self::ClockCeiling,
     ];
@@ -115,14 +112,13 @@ impl Tweak {
 }
 
 /// Os que valem para o PC inteiro, com o nome que têm na ordem para o `coolhead-ajustes`.
-const SYSTEM: [(Tweak, &str); 7] = [
+const SYSTEM: [(Tweak, &str); 6] = [
     (Tweak::PreferIpv4, "ipv4"),
     (Tweak::UpdateSharing, "entrega"),
     (Tweak::OptionalDiagnostics, "diagnostico"),
     (Tweak::ActivityHistory, "atividades"),
     (Tweak::Location, "localizacao"),
     (Tweak::AdvertisingId, "anuncios"),
-    (Tweak::Widgets, "widgets"),
 ];
 
 /// Um valor como o Windows ou a placa guarda. Energia em mW e clock em MHz.

@@ -17,7 +17,6 @@ export type TweakId =
   | "atividades"
   | "localizacao"
   | "anuncios"
-  | "widgets"
   | "placa-energia"
   | "placa-clock";
 export type TweakValue = "missing" | { number: number } | { mouse: [number, number, number] };
@@ -189,16 +188,6 @@ export const TEXTS: Record<TweakId, Text> = {
     effect: ["Os aplicativos podem usar um código seu para escolher anúncios", "Os anúncios continuam, sem esse código"],
     locks: true,
   },
-  widgets: {
-    name: "Tirar os Widgets da barra",
-    about: "O botão de clima e notícias e o painel dele somem",
-    short: "Widgets",
-    expect: "O painel não abre mais. Se o botão ficar, saia e entre no Windows",
-    warns: true,
-    words: ["Liberados", "Desligados"],
-    effect: ["Clima e notícias ficam na barra, se o botão estiver ligado", "O botão some e o painel não abre"],
-    locks: true,
-  },
   "placa-energia": {
     name: "Limite de energia da placa",
     about: "Menos calor e consumo",
@@ -232,7 +221,7 @@ const LISTS: Record<Level, [Group, TweakId[]][]> = {
     ["jogos", ["modo-jogo", "gravacao", "mouse", "janela"]],
     ["desempenho", ["entrega"]],
     ["privacidade", ["diagnostico", "atividades", "localizacao", "anuncios"]],
-    ["menu", ["recomendacoes", "extensoes", "finalizar-tarefa", "widgets"]],
+    ["menu", ["recomendacoes", "extensoes", "finalizar-tarefa"]],
   ],
   avancado: [
     ["desempenho", ["animacoes"]],
@@ -287,7 +276,6 @@ const ZEROS: TweakId[] = [
   "animacoes",
   "entrega",
   "atividades",
-  "widgets",
 ];
 
 /** O valor que o ajuste põe. Os da placa vêm da escolha da pessoa. */
