@@ -87,6 +87,15 @@ jobs:
           if (-not $setup.WaitForExit(420000)) { throw 'o instalador travou' }
           if ($setup.ExitCode) { throw "o instalador saiu com $($setup.ExitCode)" }
           Get-Process Coolhead -ErrorAction Ignore | Stop-Process -Force
+      - name: Fechar as boas-vindas do Windows
+        # A máquina ARM vem parada nas perguntas de privacidade, que ficam na frente de tudo.
+        run: |
+          reg add HKLM\SOFTWARE\Policies\Microsoft\Windows\OOBE /v DisablePrivacyExperience /t REG_DWORD /d 1 /f
+          foreach ($i in 1..5) {
+            Get-Process WWAHost, UserOOBEBroker -ErrorAction Ignore | ForEach-Object { $_.Name; $_ | Stop-Process -Force }
+            Start-Sleep 2
+          }
+          exit 0
       - name: Desligar, religar e limpar
         run: node installer/testar-cuidados.mjs "$env:LOCALAPPDATA\Coolhead\current" resultado
       - uses: actions/upload-artifact@v4
@@ -164,6 +173,16 @@ jobs:
           if (-not $setup.WaitForExit(420000)) { throw 'o instalador travou' }
           if ($setup.ExitCode) { throw "o instalador saiu com $($setup.ExitCode)" }
           Get-Process Coolhead -ErrorAction Ignore | Stop-Process -Force
+      - name: Fechar as boas-vindas do Windows
+        # A máquina ARM vem parada nas perguntas de privacidade, que ficam na frente de tudo.
+        if: matrix.parte == 'ajuste'
+        run: |
+          reg add HKLM\SOFTWARE\Policies\Microsoft\Windows\OOBE /v DisablePrivacyExperience /t REG_DWORD /d 1 /f
+          foreach ($i in 1..5) {
+            Get-Process WWAHost, UserOOBEBroker -ErrorAction Ignore | ForEach-Object { $_.Name; $_ | Stop-Process -Force }
+            Start-Sleep 2
+          }
+          exit 0
       - name: Ligar, desfazer e comparar
         run: node installer/testar-jogo.mjs "$env:LOCALAPPDATA\Coolhead\current" resultado target/x86_64-pc-windows-msvc/debug/examples/alvo.exe ${{ matrix.parte }}
       - uses: actions/upload-artifact@v4
