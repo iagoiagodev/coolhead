@@ -47,7 +47,7 @@ export function Welcome({ sensors, close }: { sensors: Sensors; close: () => voi
           cpu.state === "carregando" ? null : cpu.canTurnOn ? (
             <span className="missing">Falta permissão. Dá para ligar no Início.</span>
           ) : (
-            clean(name("cpu", info.cpu.name), info.cpu.cores && `${info.cpu.cores} núcleos`)
+            clean(name("cpu", info.cpu.name), info.cpu.cores && `${info.cpu.cores} ${info.cpu.cores === 1 ? "núcleo" : "núcleos"}`)
           ),
         ],
         ["Placa de vídeo", clean(name("gpu", gpu?.name), size(gpu?.vram_bytes))],

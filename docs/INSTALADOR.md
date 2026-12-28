@@ -1,11 +1,11 @@
 # Instalador e releases
 
 Objetivo: releases com um setup que funciona sem internet e instala tudo.
-Montar: `installer\montar.ps1` (sai em `target\instalador\Coolhead-Setup.exe`). Nada foi publicado.
+Montar: `installer\montar.ps1` (sai em `target\instalador\Coolhead-Setup.exe`).
 
-Testado em 27/12/2026 num Windows 11 Home, sem administrador e com a leitura do processador desmarcada: instalar, abrir,
-atualizar pelo `Update.exe` de 0.1.0 para 0.1.1 e desinstalar sem sobras. Falta testar: serviço, PawnIO,
-WebView2 em PC que não tem.
+Testado em 27/12/2026 com a versão 0.2.0 numa máquina limpa do GitHub Actions (Windows Server 2025, sem WebView2):
+instalar, ligar o serviço dos sensores com o PawnIO (em AMD), abrir, responder à IA, atualizar para 0.2.1 e desinstalar sem sobras. Repita com o fluxo
+"Testar instalador" (`installer/testar.ps1`), que aceita um release em rascunho.
 
 A busca de atualização também passou, com um servidor local imitando o GitHub: achar, baixar, trocar de versão e reabrir.
 
@@ -75,6 +75,5 @@ A Sandbox [não existe no Windows Home](https://learn.microsoft.com/en-us/window
 
 ## Falta
 
-1. Testar o serviço dos sensores instalado.
-2. Fazer os testes acima.
-3. Abrir o repositório e publicar o primeiro release.
+1. Testar num Windows 11 comum e num PC que já tem o PawnIO.
+2. Abrir o repositório, para o app achar atualizações sozinho.
