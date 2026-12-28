@@ -5,6 +5,7 @@ mod floating;
 mod icon;
 mod panel;
 mod permission;
+mod single;
 mod tests;
 mod updates;
 
@@ -98,6 +99,10 @@ fn main() {
     velopack::VelopackApp::build()
         .on_before_uninstall_fast_callback(|_| permission::remove_service())
         .run();
+    let context = tauri::generate_context!();
+    let Some(single) = single::enter(&context.config().identifier) else {
+        return;
+    };
     let closing = Arc::new(AtomicBool::new(false));
     let threads = Arc::new(Mutex::new(Vec::new()));
     let (stop, running) = (Arc::clone(&closing), Arc::clone(&threads));
@@ -121,6 +126,7 @@ fn main() {
             panel::capture_hotkeys,
             panel::set_hotkey,
             panel::reset_hotkeys,
+            panel::key_names,
             tests::bench_info,
             tests::bench_pc,
             tests::start_tests,
@@ -147,6 +153,7 @@ fn main() {
         })
         .setup(move |app| {
             let handle = app.handle().clone();
+            single.listen(handle.clone());
             if let Some(window) = app.get_webview_window("main") {
                 icon::fit(&window)?;
             }
@@ -171,7 +178,7 @@ fn main() {
             running.lock().unwrap().extend([overlay, sampling]);
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("não foi possível abrir o app")
         .run(move |app, event| {
             // Espera as threads: o PresentMon encerra direito e o overlay sai do jogo.

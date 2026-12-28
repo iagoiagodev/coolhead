@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 
 use pcmon_core::{
     AppKind, AppWindow, AppsReader, BindingStates, Bindings, FpsState, Hotkey, HotkeyAction,
-    HotkeyState, Hotkeys, RunningApp, Snapshot, default_hotkeys, load_settings, same_program,
-    save_settings,
+    HotkeyState, Hotkeys, RunningApp, Snapshot, default_hotkeys, layout_key_names, load_settings,
+    same_program, save_settings,
 };
 use pcmon_overlay::{
     FrameStats, MemoryReadings, PanelConfig, PanelState, PanelWriter, PartReadings, Position,
@@ -169,6 +169,50 @@ struct Chosen {
     room: Size,
 }
 
+impl Shared {
+    /// O overlay vai para esta janela. Se ela já teve o overlay, as contas continuam.
+    fn put_on(&mut self, window: AppWindow, name: String, from_game: bool) {
+        let same = |chosen: &mut Chosen| chosen.window.id() == window.id();
+        if let Some(chosen) = &mut self.chosen
+            && same(chosen)
+        {
+            chosen.from_game &= from_game;
+            return;
+        }
+        let known = self.rested.take_if(same);
+        self.rest();
+        self.chosen = Some(match known {
+            Some(known) => Chosen {
+                from_game,
+                last_frame: Instant::now(),
+                ..known
+            },
+            None => {
+                self.reset_at = None;
+                Chosen {
+                    window: Arc::new(window),
+                    name,
+                    from_game,
+                    stats: FrameStats::default(),
+                    counted_ms: f64::NEG_INFINITY,
+                    last_frame: Instant::now(),
+                    fps: FpsState::Ready,
+                    size: None,
+                    room: Size::default(),
+                }
+            }
+        });
+    }
+
+    /// Tira o overlay da janela e guarda as contas dela.
+    fn rest(&mut self) {
+        if let Some(mut chosen) = self.chosen.take() {
+            chosen.stats.pause();
+            self.rested = Some(chosen);
+        }
+    }
+}
+
 /// Janela que não pode ter o overlay.
 struct Refused {
     name: String,
@@ -186,6 +230,8 @@ struct Shared {
     status: Status,
     retry: bool,
     chosen: Option<Chosen>,
+    /// A última janela que ficou sem o overlay. Se ele voltar para ela, as contas continuam.
+    rested: Option<Chosen>,
     refused: Option<Refused>,
     /// Jogo que está com o overlay por dentro.
     in_game: Option<u32>,
@@ -302,32 +348,8 @@ impl Panel {
     ) -> (Arc<Self>, JoinHandle<()>) {
         let (wake, wakes) = channel();
         let (open, opens) = channel();
-        let saved = Saved::read(&file);
-        let bindings = saved.hotkeys.clone();
-        let panel = Arc::new(Self {
-            file,
-            shared: Mutex::new(Shared {
-                saved,
-                unsaved: false,
-                readings: Readings::default(),
-                reset: 0,
-                reset_at: None,
-                hotkeys: Vec::new(),
-                status: Status {
-                    situation: Situation::Off,
-                    game: None,
-                    path: None,
-                },
-                retry: false,
-                chosen: None,
-                refused: None,
-                in_game: None,
-            }),
-            hotkeys: Mutex::default(),
-            apps: Mutex::default(),
-            wake,
-            open,
-        });
+        let panel = Arc::new(Self::new(file, wake, open));
+        let bindings = panel.lock().saved.hotkeys.clone();
         let (floating, handle) = (Arc::clone(&panel), app.clone());
         std::thread::spawn(move || floating::run(&handle, &floating, &opens));
         let pressed = Arc::clone(&panel);
@@ -342,6 +364,34 @@ impl Panel {
         (panel, thread)
     }
 
+    fn new(file: PathBuf, wake: Sender<()>, open: Sender<()>) -> Self {
+        Self {
+            shared: Mutex::new(Shared {
+                saved: Saved::read(&file),
+                unsaved: false,
+                readings: Readings::default(),
+                reset: 0,
+                reset_at: None,
+                hotkeys: Vec::new(),
+                status: Status {
+                    situation: Situation::Off,
+                    game: None,
+                    path: None,
+                },
+                retry: false,
+                chosen: None,
+                rested: None,
+                refused: None,
+                in_game: None,
+            }),
+            file,
+            hotkeys: Mutex::default(),
+            apps: Mutex::default(),
+            wake,
+            open,
+        }
+    }
+
     fn lock(&self) -> MutexGuard<'_, Shared> {
         self.shared.lock().unwrap()
     }
@@ -354,12 +404,13 @@ impl Panel {
     pub fn set_readings(&self, snapshot: Option<&Snapshot>) {
         let mut shared = self.lock();
         shared.readings = snapshot.map(readings).unwrap_or_default();
-        if snapshot.is_none()
-            && let Some(chosen) = &mut shared.chosen
-        {
-            // O medidor vai abrir de novo, com o relógio do zero.
-            chosen.counted_ms = f64::NEG_INFINITY;
-            chosen.stats.pause();
+        if snapshot.is_none() {
+            let shared = &mut *shared;
+            for chosen in shared.chosen.iter_mut().chain(&mut shared.rested) {
+                // O medidor vai abrir de novo, com o relógio do zero.
+                chosen.counted_ms = f64::NEG_INFINITY;
+                chosen.stats.pause();
+            }
         }
     }
 
@@ -444,18 +495,7 @@ impl Panel {
             });
         } else {
             shared.refused = None;
-            shared.reset_at = None;
-            shared.chosen = Some(Chosen {
-                window: Arc::new(window),
-                name,
-                from_game,
-                stats: FrameStats::default(),
-                counted_ms: f64::NEG_INFINITY,
-                last_frame: Instant::now(),
-                fps: FpsState::Ready,
-                size: None,
-                room: Size::default(),
-            });
+            shared.put_on(window, name, from_game);
             if !from_game {
                 shared.saved.on = true;
                 shared.unsaved = true;
@@ -468,27 +508,30 @@ impl Panel {
 
     fn leave_window(&self) {
         let mut shared = self.lock();
-        if let Some(chosen) = shared.chosen.take()
+        if let Some(chosen) = &shared.chosen
             && chosen.from_game
         {
             // Com o jogo ainda ligado, o overlay voltaria sozinho.
-            shared.saved.turn_off(chosen.window.path());
+            let window = Arc::clone(&chosen.window);
+            shared.saved.turn_off(window.path());
             shared.unsaved = true;
         }
+        shared.rest();
         drop(shared);
         self.wake();
     }
 
-    /// O atalho: põe o overlay na janela em foco ou, se ele já está nela, tira.
+    /// O atalho: põe o overlay na janela em foco ou, se ele já está nela, esconde e mostra. Tirar
+    /// de vez, só no app: escondido, ele continua contando.
     fn choose_focused(&self, window: AppWindow) {
         let shared = self.lock();
         let same = |chosen: &Chosen| chosen.window.id() == window.id();
         let already = shared.chosen.as_ref().is_some_and(same);
         let in_game = shared.in_game == Some(window.pid());
         drop(shared);
-        if already {
-            self.leave_window();
-        } else if !in_game {
+        if already || in_game {
+            self.change(|saved| saved.on = !saved.on);
+        } else {
             self.choose(window, false);
         }
     }
@@ -691,9 +734,13 @@ impl Worker {
         let mut shared = panel.lock();
         let saved = shared.saved.clone();
         let retry = std::mem::take(&mut shared.retry);
-        shared.chosen.take_if(|chosen| {
-            !chosen.window.is_open() || chosen.from_game && !saved.is_on(chosen.window.path())
-        });
+        let closed = |chosen: &mut Chosen| !chosen.window.is_open();
+        shared.chosen.take_if(closed);
+        shared.rested.take_if(closed);
+        let turned_off = |chosen: &Chosen| chosen.from_game && !saved.is_on(chosen.window.path());
+        if shared.chosen.as_ref().is_some_and(turned_off) {
+            shared.rest();
+        }
         shared
             .refused
             .take_if(|refused| refused.at.elapsed() >= REFUSED_NOTE);
@@ -1134,11 +1181,64 @@ pub fn reset_hotkeys(panel: Shown<'_>) -> Result<(), String> {
     panel.use_hotkeys(first_hotkeys())
 }
 
+/// Nomes das teclas que mudam com o teclado, como o Ç, pelo código no Windows.
+#[tauri::command]
+pub fn key_names() -> HashMap<u16, String> {
+    layout_key_names()
+}
+
 #[cfg(test)]
 mod tests {
     use pcmon_overlay::{Metric, PanelStyle};
 
     use super::*;
+
+    fn average(panel: &Panel) -> Option<f64> {
+        let shared = panel.lock();
+        shared
+            .chosen
+            .as_ref()
+            .and_then(|chosen| chosen.stats.average())
+    }
+
+    #[test]
+    fn hiding_keeps_counting_and_reset_keeps_the_choices() {
+        let mut windows = AppWindow::all().into_iter();
+        // Sem nenhuma janela aberta no PC, não há o que conferir.
+        let Some(window) = windows.next() else { return };
+        let id = window.id();
+        let again = || AppWindow::find(id).unwrap();
+        let (wake, _wakes) = channel();
+        let (open, _opens) = channel();
+        let panel = Panel::new(PathBuf::from(r"X:\nada\overlay.json"), wake, open);
+        let count = |ms| panel.add_frames(FpsState::Ready, |_, _| vec![(ms, ms)]);
+        panel.change(|saved| {
+            saved.config.style = PanelStyle::Full;
+            saved.config.opacity_pct = 85;
+        });
+        panel.lock().put_on(window, "Jogo".into(), false);
+        count(10.0);
+        let config = panel.lock().saved.config.clone();
+
+        // Duas vezes na mesma janela: esconde e mostra, e os quadros do meio contam.
+        panel.lock().saved.on = true;
+        panel.choose_focused(again());
+        assert!(!panel.lock().saved.on);
+        count(30.0);
+        panel.choose_focused(again());
+        assert!(panel.lock().saved.on);
+        assert_eq!(average(&panel), Some(50.0));
+
+        // Tirar e pôr de novo na mesma janela também continua de onde estava.
+        panel.leave_window();
+        assert_eq!(average(&panel), None);
+        panel.lock().put_on(again(), "Jogo".into(), false);
+        assert_eq!(average(&panel), Some(50.0));
+
+        panel.reset();
+        assert_eq!(average(&panel), None);
+        assert_eq!(panel.lock().saved.config, config);
+    }
 
     #[test]
     fn starts_off_with_only_the_working_hotkeys() {

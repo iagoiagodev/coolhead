@@ -1,7 +1,16 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Hotkey, HotkeyAction, HotkeyState, OpenWindow, PanelConfig, PanelGame, PanelInfo } from "./panel";
+import {
+  setLayout,
+  type Hotkey,
+  type HotkeyAction,
+  type HotkeyState,
+  type OpenWindow,
+  type PanelConfig,
+  type PanelGame,
+  type PanelInfo,
+} from "./panel";
 
 const DEMO = import.meta.env.DEV && !isTauri();
 
@@ -24,7 +33,11 @@ export function usePanel(fahrenheit: boolean) {
       if (pending.current === 0) setInfo(next);
     };
     const listener = listen<PanelInfo>("panel", ({ payload }) => receive(payload));
-    void invoke<PanelInfo>("panel_info").then(receive);
+    // Sem os nomes deste teclado, ficam os do brasileiro.
+    void invoke<Record<number, string>>("key_names")
+      .then(setLayout, () => {})
+      .then(() => invoke<PanelInfo>("panel_info"))
+      .then(receive);
     return () => void listener.then((stop) => stop());
   }, [DEMO && fahrenheit]);
 

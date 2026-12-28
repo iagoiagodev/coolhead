@@ -21,6 +21,7 @@ toml_edit = "0.25.22"
 velopack = "=1.2.161"
 windows = { version = "0.62.2", features = [
     "Win32_Foundation",
+    "Win32_Security_Authorization",
     "Win32_System_Diagnostics_Debug",
     "Win32_System_LibraryLoader",
     "Win32_System_Registry",

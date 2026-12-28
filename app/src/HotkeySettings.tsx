@@ -24,7 +24,7 @@ const ACTIONS: Record<HotkeyAction, { icon: IconName; name: string; use: string;
     icon: "app",
     name: "Usar o overlay na janela em foco",
     use: "usar o overlay na janela em foco",
-    help: "De novo na mesma janela, tira. Vale também fora de jogo",
+    help: "De novo na mesma janela, esconde ou mostra. Vale também fora de jogo",
   },
   reset_stats: {
     icon: "reiniciar",

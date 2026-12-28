@@ -76,7 +76,7 @@ export function PanelSettings({ panel }: { panel: Panel }) {
             </button>
           )}
           <label>
-            Mostrar no jogo
+            Mostrar o overlay
             <Switch checked={info.on} onChange={(on) => void panel.setOn(on)} />
           </label>
         </div>
@@ -253,7 +253,7 @@ function Visual({ panel, info }: Props) {
         </fieldset>
       </div>
       <button type="button" className="button" onClick={() => void panel.resetConfig()}>
-        Voltar ao padrão
+        Voltar o visual ao padrão
       </button>
     </div>
   );

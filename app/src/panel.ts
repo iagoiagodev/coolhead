@@ -127,7 +127,11 @@ export function notice({ situation, game }: PanelStatus): Notice {
   const name = game ?? "este jogo";
   switch (situation) {
     case "off":
-      return { text: "Os números que aparecem por cima do jogo" };
+      return {
+        text: game
+          ? `Escondido em ${game}. As contas continuam`
+          : "Os números que aparecem por cima do jogo",
+      };
     case "no_games":
       return { icon: "semleitura", text: "Escolha um jogo na parte Jogos" };
     case "waiting":
@@ -175,7 +179,7 @@ const NO_FPS = {
 
 /** Linha embaixo do nome da janela escolhida. */
 export function windowNotice(window: NonNullable<PanelInfo["window"]>, on: boolean): Notice {
-  if (!on) return { text: "O overlay está escondido" };
+  if (!on) return { text: "Escondido. As contas continuam" };
   return { icon: "ok", tone: "ok", text: "Até fechar a janela" };
 }
 
@@ -214,20 +218,24 @@ export function withMetric(config: PanelConfig, metric: Metric, on: boolean): Pa
   };
 }
 
+/** Pelo código da tecla no Windows. As letras e os símbolos do teclado vêm de `layout`. */
 const KEYS: Record<number, string> = {
+  3: "Pause",
   8: "Backspace",
   9: "Tab",
+  12: "Num 5",
   13: "Enter",
   19: "Pause",
+  20: "Caps Lock",
   32: "Espaço",
   33: "Page Up",
   34: "Page Down",
   35: "End",
   36: "Home",
-  37: "←",
-  38: "↑",
-  39: "→",
-  40: "↓",
+  37: "Seta para a esquerda",
+  38: "Seta para cima",
+  39: "Seta para a direita",
+  40: "Seta para baixo",
   44: "Print Screen",
   45: "Insert",
   46: "Delete",
@@ -236,13 +244,57 @@ const KEYS: Record<number, string> = {
   109: "Num -",
   110: "Num ,",
   111: "Num /",
+  95: "Suspender",
+  144: "Num Lock",
+  145: "Scroll Lock",
+  166: "Voltar página",
+  167: "Avançar página",
+  168: "Atualizar página",
+  169: "Parar página",
+  170: "Pesquisar",
+  171: "Favoritos",
+  172: "Página inicial",
+  173: "Mudo",
+  174: "Volume -",
+  175: "Volume +",
+  176: "Próxima faixa",
+  177: "Faixa anterior",
+  178: "Parar música",
+  179: "Tocar ou pausar",
+  180: "E-mail",
+  181: "Player de música",
+  182: "Meu computador",
+  183: "Calculadora",
+  // Sem Shift a tecla é "=", mas todo mundo a chama de "+".
+  187: "+",
+  189: "-",
+  194: "Num .",
 };
+
+/** Teclado brasileiro, até o app dizer qual é o do PC. */
+let layout: Record<number, string> = {
+  186: "Ç",
+  188: ",",
+  190: ".",
+  191: ";",
+  192: "'",
+  193: "/",
+  219: "´",
+  220: "]",
+  221: "[",
+  222: "~",
+  226: "\\",
+};
+
+export function setLayout(names: Record<number, string>) {
+  layout = names;
+}
 
 function keyName(key: number): string {
   if (key >= 112 && key <= 135) return `F${key - 111}`;
   if (key >= 96 && key <= 105) return `Num ${key - 96}`;
   if ((key >= 48 && key <= 57) || (key >= 65 && key <= 90)) return String.fromCharCode(key);
-  return KEYS[key] ?? `Tecla ${key}`;
+  return KEYS[key] ?? layout[key] ?? `Tecla ${key}`;
 }
 
 export function hotkeyNames(hotkey: Hotkey): string[] {

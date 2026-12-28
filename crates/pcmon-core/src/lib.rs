@@ -26,6 +26,7 @@ pub use cpu_link::serve_cpu_sensors;
 pub use fps::slowest_fps;
 pub use hotkeys::{
     BindingStates, Bindings, Hotkey, HotkeyAction, HotkeyState, Hotkeys, default_hotkeys,
+    layout_key_names,
 };
 pub use info::read_system_info;
 pub use library::{AppKind, Library, same_program};

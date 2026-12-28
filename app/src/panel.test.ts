@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { demoPanel } from "./demo.ts";
-import { gameNotice, hotkeyNames, pressedHotkey, withMetric } from "./panel.ts";
+import { gameNotice, hotkeyNames, pressedHotkey, setLayout, withMetric } from "./panel.ts";
 
 test("cada estilo guarda a sua lista", () => {
   const { config } = demoPanel("showing");
@@ -33,4 +33,17 @@ test("lê e escreve as teclas", () => {
     "Shift",
     "Num 4",
   ]);
+  const name = (key: number) => hotkeyNames({ ctrl: true, alt: false, shift: false, key })[1];
+  assert.deepEqual([187, 189, 107, 194, 38, 179, 186].map(name), [
+    "+",
+    "-",
+    "Num +",
+    "Num .",
+    "Seta para cima",
+    "Tocar ou pausar",
+    "Ç",
+  ]);
+  setLayout({ 186: ";" });
+  assert.equal(name(186), ";");
+  assert.equal(name(234), "Tecla 234");
 });

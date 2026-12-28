@@ -3,6 +3,7 @@
 //! Usa o registro de atalhos do Windows, não um gancho de teclado: o app só fica sabendo das
 //! combinações que registrou, nunca do resto que a pessoa digita.
 
+use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::JoinHandle;
 
@@ -11,8 +12,8 @@ use serde::{Deserialize, Serialize};
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, RegisterHotKey,
-    UnregisterHotKey,
+    GetKeyboardLayout, HKL, HOT_KEY_MODIFIERS, MAPVK_VK_TO_CHAR, MOD_ALT, MOD_CONTROL,
+    MOD_NOREPEAT, MOD_SHIFT, MapVirtualKeyExW, RegisterHotKey, UnregisterHotKey,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetMessageW, MSG, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, WM_APP, WM_HOTKEY,
@@ -114,6 +115,27 @@ impl Hotkey {
         }
         modifiers
     }
+}
+
+/// O que está escrito em cada tecla de letra, número ou símbolo, pelo código dela. Muda com o
+/// teclado: a mesma tecla é Ç no brasileiro e ponto e vírgula no americano.
+pub fn layout_key_names() -> HashMap<u16, String> {
+    // SAFETY: sem ponteiros; zero é o teclado desta thread.
+    names_in(unsafe { GetKeyboardLayout(0) })
+}
+
+fn names_in(layout: HKL) -> HashMap<u16, String> {
+    let name = |key: u16| {
+        // SAFETY: sem ponteiros.
+        let symbol = unsafe { MapVirtualKeyExW(key.into(), MAPVK_VK_TO_CHAR, Some(layout)) };
+        // O bit mais alto marca os acentos, que esperam a próxima letra.
+        char::from_u32(symbol & 0x7FFF_FFFF)
+            .filter(|symbol| !symbol.is_control() && !symbol.is_whitespace())
+            .map(|symbol| symbol.to_uppercase().to_string())
+    };
+    (1..=0xFE)
+        .filter_map(|key| Some((key, name(key)?)))
+        .collect()
 }
 
 pub struct Hotkeys {
@@ -282,6 +304,35 @@ mod tests {
         );
         first.set(vec![]).unwrap();
         assert_eq!(second.set(other).unwrap(), [(Mark, HotkeyState::Active)]);
+    }
+
+    #[test]
+    fn keys_have_the_name_written_on_them() {
+        let names = layout_key_names();
+        assert_eq!(names[&u16::from(b'A')], "A");
+        assert!(!names.contains_key(&F5));
+        // Vírgula e ponto, iguais em quase todo teclado.
+        assert_eq!((&*names[&0xBC], &*names[&0xBE]), (",", "."));
+    }
+
+    /// Põe o teclado ABNT2 no Windows por um instante. Fica fora dos testes comuns.
+    #[test]
+    #[ignore = "mexe na lista de teclados do PC"]
+    fn brazilian_keyboard() {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{
+            KLF_NOTELLSHELL, LoadKeyboardLayoutW, UnloadKeyboardLayout,
+        };
+        // SAFETY: o texto é fixo, e o teclado só é usado antes de sair da lista.
+        let names = unsafe {
+            let layout =
+                LoadKeyboardLayoutW(windows::core::w!("00010416"), KLF_NOTELLSHELL).unwrap();
+            let names = names_in(layout);
+            UnloadKeyboardLayout(layout).unwrap();
+            names
+        };
+        let key = |code: u16| &*names[&code];
+        let found = [0xBA, 0xBF, 0xC0, 0xC1, 0xDB, 0xDC, 0xDD, 0xDE, 0xE2].map(key);
+        assert_eq!(found, ["Ç", ";", "'", "/", "´", "]", "[", "~", "\\"]);
     }
 
     #[test]
