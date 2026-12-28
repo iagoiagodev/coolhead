@@ -14,7 +14,9 @@ import {
   endText,
   history,
   isRecord,
+  liveFrames,
   liveValue,
+  savedFrames,
   portrait,
   progress,
   remaining,
@@ -94,6 +96,24 @@ test("a cena mostra FPS e guarda ms", () => {
   assert.equal(liveValue({ phase: "speed", value: 38.44 }).text, "38,4");
 });
 
+test("tempo por quadro em ms, ou o motivo de faltar", () => {
+  const values = (frames: ReturnType<typeof liveFrames>) => frames.items.map(([, value]) => value);
+  const now = liveFrames({ phase: "scene", value: 1000 / 94, frame_ms: { average: 10.52, max: 1014.2 } });
+  assert.deepEqual(values(now), ["10,6 ms", "10,5 ms", "1.014,2 ms"]);
+  assert.equal(now.missing, null);
+  const early = liveFrames({ phase: "preparing", value: null, frame_ms: null });
+  assert.deepEqual(values(early), ["—", "—", "—"]);
+  assert.match(early.missing!, /Preparando/);
+  assert.deepEqual(values(savedFrames({ ...gpu, average_fps: 96, worst: [11, 14.2] } as typeof gpu)!), [
+    "10,4 ms",
+    "14,2 ms",
+  ]);
+  const old = savedFrames({ ...gpu, worst: [] })!;
+  assert.equal(values(old)[1], "—");
+  assert.ok(old.missing);
+  assert.equal(savedFrames(cpu), null);
+});
+
 test("escala e traço do gráfico", () => {
   assert.equal(chartTop([10.9, 14.4]), 20);
   assert.equal(chartTop([5530]), 6000);
@@ -102,8 +122,6 @@ test("escala e traço do gráfico", () => {
   assert.equal(axis(10, "gpu"), "10 ms");
   assert.equal(axis(3000, "cpu"), "3.000");
   assert.equal(chartPath([0, 10], 3, 10, 100, 50), "M0.0 50.0L50.0 0.0");
-  // Durante o teste a linha sai da boca da Cunha.
-  assert.equal(chartPath([0, 10, 5], 3, 10, 109, 50, 9), "M9.0 50.0L59.0 0.0L109.0 25.0");
 });
 
 test("diz por que o teste não acabou", () => {

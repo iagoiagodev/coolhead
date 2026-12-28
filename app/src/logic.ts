@@ -323,7 +323,8 @@ export function partStatus(
 
 /** A maior leitura guardada, dizendo de quanto tempo ela é. */
 export function peak(points: Point[], pick: (point: Point) => Reading) {
-  const value = highest(points.map(pick));
+  const now = points.at(-1)?.t ?? 0;
+  const value = highest(points.filter((point) => now - point.t <= HOUR).map(pick));
   if (value == null) return null;
   const wholeHour = points.at(-1)!.t - points[0].t >= HOUR - 60_000;
   return { value, period: wholeHour ? "na última hora" : "desde que abriu" };
@@ -333,12 +334,14 @@ export interface Line {
   /** Trechos contínuos. Onde faltou leitura, a linha quebra. */
   parts: [x: number, y: number][][];
   last: [x: number, y: number] | null;
+  /** Onde a Cunha fica: na ponta esquerda da linha, ou em `from` quando ela passa dali. */
+  mouth: [x: number, y: number] | null;
 }
 
-/** Onde a Cunha fica: na ponta esquerda, comendo a leitura mais antiga. */
-export const mouthOf = (line: Line) => line.parts[0]?.[0] ?? null;
-
-/** Transforma as leituras em pontos do desenho: a mais nova fica em `width`, a mais velha em `from`. */
+/**
+ * Transforma as leituras em pontos do desenho: a mais nova fica em `width`, e a janela começa em `from`.
+ * A linha pode passar um pouco de `from`: é o pedaço que a Cunha está comendo, e quem desenha corta ali.
+ */
 export function trace(
   points: Point[],
   pick: (point: Point) => Reading,
@@ -349,7 +352,12 @@ export function trace(
 ): Line {
   const room = Math.max(1, width - from);
   const now = points.at(-1)?.t ?? 0;
-  const step = Math.max(1000, (span / room) * 3);
+  // Junta as leituras a cada 3 px. As das duas pontas ficam como vieram: a média delas mudaria a
+  // cada leitura e a linha tremeria.
+  const step = (span / room) * 3;
+  const oldest = points.findIndex((point) => now - point.t <= span + Math.max(5000, 3 * step));
+  const first = Math.floor((points[oldest]?.t ?? 0) / step);
+  const recent = Math.floor(now / step) - 1;
   const parts: Line["parts"] = [];
   let part: [number, number][] = [];
   let bucket: { key: number; t: number; total: number; count: number } | null = null;
@@ -367,13 +375,13 @@ export function trace(
     part = [];
   };
 
-  for (const point of points) {
-    if (now - point.t > span) continue;
+  for (const point of points.slice(Math.max(0, oldest))) {
     const value = pick(point);
     if (value == null || (previous != null && point.t - previous > 5000)) cut();
     previous = point.t;
     if (value == null) continue;
-    const key = Math.floor(point.t / step);
+    const group = Math.floor(point.t / step);
+    const key = step < 3000 || group === first || group >= recent ? point.t : group;
     if (bucket && bucket.key !== key) flush();
     bucket ??= { key, t: 0, total: 0, count: 0 };
     bucket.t += point.t;
@@ -385,8 +393,12 @@ export function trace(
   const current = points.length ? pick(points.at(-1)!) : null;
   const last: Line["last"] = current == null ? null : [width, toY(current)];
   if (last) parts.at(-1)?.push(last);
-  // Com a janela cheia, a média do primeiro trecho não pode fazer a ponta tremer.
-  const first = parts[0]?.[0];
-  if (first && first[0] - from < 6) first[0] = from;
-  return { parts, last };
+  while (parts.length && parts[0].at(-1)![0] < from) parts.shift();
+  let mouth: Line["mouth"] = parts[0]?.[0] ?? null;
+  if (mouth && mouth[0] < from) {
+    const next = parts[0].findIndex(([x]) => x >= from);
+    const [[x0, y0], [x1, y1]] = parts[0].slice(next - 1, next + 1);
+    mouth = [from, y0 + ((from - x0) / (x1 - x0)) * (y1 - y0)];
+  }
+  return { parts, last, mouth };
 }

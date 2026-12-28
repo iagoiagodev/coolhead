@@ -58,6 +58,8 @@ export interface Run {
   phase: Phase;
   value: Reading;
   chart: number[];
+  /** Média e quadro mais lento desde o começo da cena, em ms. Só na placa de vídeo. */
+  frame_ms: Range | null;
   temperature_c: Sensor;
   clock_mhz: Sensor;
   power_w: Sensor;
@@ -169,6 +171,39 @@ export function liveValue({ phase, value }: Pick<Run, "phase" | "value">) {
   const [about, unit, digits] = phases[phase];
   const number = phase === "scene" && value ? 1000 / value : value;
   return { about, unit, text: number == null ? "—" : count(number, digits) };
+}
+
+const milliseconds = (value: Reading | undefined) =>
+  value == null || !Number.isFinite(value) ? "—" : `${count(value, 1)} ms`;
+
+export interface FrameTimes {
+  items: [label: string, value: string][];
+  /** Por que falta algum número. */
+  missing: string | null;
+}
+/** Tempo por quadro enquanto a placa de vídeo é testada. */
+export function liveFrames({ phase, value, frame_ms }: Pick<Run, "phase" | "value" | "frame_ms">): FrameTimes {
+  const waiting = phase === "scene" ? "Medindo os primeiros quadros" : "Preparando a cena 3D";
+  return {
+    items: [
+      ["Tempo do quadro", milliseconds(phase === "scene" ? value : null)],
+      ["Média", milliseconds(frame_ms?.average)],
+      ["Mais lento", milliseconds(frame_ms?.max)],
+    ],
+    missing: frame_ms ? null : waiting,
+  };
+}
+/** O mesmo, no resultado guardado. */
+export function savedFrames(result: Outcome): FrameTimes | null {
+  if (result.part !== "gpu") return null;
+  const slowest = result.worst.length ? Math.max(...result.worst) : null;
+  return {
+    items: [
+      ["Média", milliseconds(1000 / result.average_fps)],
+      ["Mais lento", milliseconds(slowest)],
+    ],
+    missing: slowest == null ? "não foi guardado neste teste" : null,
+  };
 }
 
 /** Resultados de uma peça, do mais novo para o mais antigo, só os que dá para comparar. */
@@ -398,17 +433,15 @@ export function chartTop(values: number[]): number {
 export const axis = (value: number, part: TestPart) =>
   value === 0 ? "0" : count(value, value % 1 ? 1 : 0) + CHART_UNITS[part];
 
-/** Caminho do desenho, de `from` até `width`. `slots` é quantos pontos cabem. */
+/** Caminho do desenho, até `width`. `slots` é quantos pontos cabem. */
 export function chartPath(
   values: number[],
   slots: number,
   top: number,
   width: number,
   height: number,
-  from = 0,
 ): string {
-  const x = (index: number) =>
-    (from + Math.min(1, index / Math.max(slots - 1, 1)) * (width - from)).toFixed(1);
+  const x = (index: number) => (Math.min(1, index / Math.max(slots - 1, 1)) * width).toFixed(1);
   const y = (value: number) => (height - (value / top) * height).toFixed(1);
   return values.map((value, i) => `${i ? "L" : "M"}${x(i)} ${y(value)}`).join("");
 }

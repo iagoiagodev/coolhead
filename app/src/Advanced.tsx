@@ -1,16 +1,15 @@
 import { Fragment, type ReactNode } from "react";
-import { useSize, type Sensors } from "./hooks";
+import { useSize, useSlide, type Sensors } from "./hooks";
 import {
   format,
   partStatus,
   readings,
-  mouthOf,
   trace,
   type Point,
   type Reading,
   type Unit,
 } from "./logic";
-import { Cunha, Curve, Digits } from "./parts";
+import { Cunha, Curve, Digits, Eaten } from "./parts";
 import { TurnOn } from "./TurnOn";
 
 const MINUTES = 5;
@@ -106,7 +105,8 @@ function Chart(props: {
   const [ref, { width, height }] = useSize<HTMLDivElement>();
   const toY = (value: number) => height - 2 - (Math.min(100, value) / 100) * (height - 4);
   const line = trace(props.points, props.pick, MINUTES * 60_000, width, toY, MOUTH);
-  const mouth = mouthOf(line);
+  const { mouth } = line;
+  const slider = useSlide(props.points, Math.max(0, width - MOUTH) / (MINUTES * 60_000));
   return (
     <figure>
       <figcaption>
@@ -117,12 +117,14 @@ function Chart(props: {
         </strong>
       </figcaption>
       <div ref={ref}>
-        <svg key={mouth ? "on" : "off"} width={width} height={height} aria-hidden="true">
-          <g className="drawn">
+        <svg ref={slider} key={mouth ? "on" : "off"} width={width} height={height} aria-hidden="true">
+          <Eaten from={MOUTH}>
             <Curve line={line} floor={height} />
-          </g>
+          </Eaten>
           {mouth ? (
-            <Cunha size={16} mouth={line.last ? "live" : "closed"} use={props.use} at={mouth} />
+            <g className={mouth[0] > MOUTH ? "slides" : undefined}>
+              <Cunha size={16} mouth={line.last ? "live" : "closed"} use={props.use} at={mouth} />
+            </g>
           ) : (
             props.missing &&
             height > 0 && (

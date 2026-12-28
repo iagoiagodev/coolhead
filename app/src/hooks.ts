@@ -34,12 +34,14 @@ function loadToday(): Today | null {
   }
 }
 
+/** O gráfico de 1 hora precisa de um pouco mais, para a linha ter o que mostrar enquanto desliza. */
+const KEPT = HOUR + 120_000;
 const add = (sensors: Sensors, data: Snapshot): Sensors => {
   const point = toPoint(data);
   const groups = readings(data);
   return {
     data,
-    points: [...sensors.points.filter((old) => point.t - old.t <= HOUR), point],
+    points: [...sensors.points.filter((old) => point.t - old.t <= KEPT), point],
     ranges: widen(sensors.ranges, groups),
     failed: false,
     today: countToday(sensors.today, answering(groups), new Date(data.timestamp_ms)),
@@ -60,9 +62,16 @@ export function useSensors(): Sensors {
 
   useEffect(() => {
     if (import.meta.env.DEV && !isTauri()) {
-      const state = new URLSearchParams(location.search).get("estado") ?? "ok";
+      const query = new URLSearchParams(location.search);
+      const state = query.get("estado") ?? "ok";
       if (state === "carregando") return;
+      let timer: number | undefined;
+      let closed = false;
       void import("./demo").then(({ demoHour }) => {
+        // `&vivo=1`: continua chegando uma leitura por segundo.
+        if (query.has("vivo") && !closed) {
+          timer = setInterval(() => setSensors((old) => add(old, demoHour(state).at(-1)!)), 1000);
+        }
         const hour = demoHour(state);
         setSensors({
           data: hour.at(-1)!,
@@ -72,7 +81,10 @@ export function useSensors(): Sensors {
           today: countToday(null, 412_880, new Date()),
         });
       });
-      return;
+      return () => {
+        closed = true;
+        clearInterval(timer);
+      };
     }
     const listeners = [
       listen<Snapshot>("snapshot", ({ payload }) => setSensors((old) => add(old, payload))),
@@ -109,6 +121,38 @@ export function useSize<T extends Element>() {
     return () => observer.disconnect();
   }, []);
   return [ref, size] as const;
+}
+
+/** Um pouco mais que o tempo entre duas leituras, para uma leitura atrasada não parar a linha. */
+const SLIDE_MS = 1200;
+/**
+ * Faz tudo que é `.slides` andar sem parar. A cada leitura o desenho já está no lugar novo, então
+ * ele parte de onde estava na tela e chega lá aos poucos. `speed` é em px por ms.
+ */
+export function useSlide(points: Point[], speed: number) {
+  const ref = useRef<SVGSVGElement>(null);
+  const slide = useRef({ reading: 0, from: 0, started: 0 });
+  const reading = points.at(-1)?.t ?? 0;
+  useLayoutEffect(() => {
+    const old = slide.current;
+    const passed = reading - old.reading;
+    if (!passed) return;
+    const now = performance.now();
+    const left = old.from * Math.max(0, 1 - (now - old.started) / SLIDE_MS);
+    const still = document.documentElement.dataset.movimento !== "sim";
+    // Depois de uma falha, ou na primeira leitura, a linha só aparece no lugar.
+    const from = still || passed < 0 || passed > 3000 ? 0 : left + passed * speed;
+    slide.current = { reading, from, started: now };
+    if (!from) return;
+    for (const element of ref.current?.querySelectorAll(".slides") ?? []) {
+      // Em passos menores que 1 px, que o olho não vê: desenhar em todo quadro gastaria processador.
+      element.animate(
+        { transform: [`translateX(${from}px)`, "translateX(0)"] },
+        { duration: SLIDE_MS, easing: "steps(15)" },
+      );
+    }
+  }, [reading, speed]);
+  return ref;
 }
 
 export const THEMES = [

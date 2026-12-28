@@ -1,5 +1,5 @@
 // Peças pequenas usadas em mais de uma tela. Ícones e medidas vêm do design.
-import { useEffect, useRef, type CSSProperties } from "react";
+import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import type { Sensors, Theme } from "./hooks";
 import { answering, readings, type Line, type State } from "./logic";
 
@@ -194,6 +194,18 @@ export function Switch(props: {
 }
 
 /** Área e linha de um gráfico já calculado, até a base `floor`. */
+/** A linha que desliza, cortada no centro da Cunha e em Agora. `until` é a sobra da direita. */
+export function Eaten(props: { from: number; until?: number; children: ReactNode }) {
+  const { from, until = 0, children } = props;
+  return (
+    <g style={{ clipPath: `inset(0 ${until}px 0 ${from}px) view-box` }}>
+      <g className="drawn">
+        <g className="slides">{children}</g>
+      </g>
+    </g>
+  );
+}
+
 export function Curve({ line, floor }: { line: Line; floor: number }) {
   return line.parts.map((part, index) => {
     const path = part.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join("L");

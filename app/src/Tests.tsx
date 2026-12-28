@@ -18,6 +18,7 @@ import {
   HEADLINES,
   history,
   isRecord,
+  liveFrames,
   liveValue,
   measures,
   PART_NAMES,
@@ -25,10 +26,12 @@ import {
   portrait,
   progress,
   remaining,
+  savedFrames,
   sensorText,
   TESTING,
   when,
   type Detail,
+  type FrameTimes,
   type Outcome,
   type Run,
   type Sensor,
@@ -312,7 +315,7 @@ function Running({ bench, info, run, fahrenheit, ended }: Shared & { run: Run; e
         <div>
           <h1>{ended ? "Teste completo" : TESTING[part]}</h1>
           <p>
-            {name && `${name}. `}
+            {name && (part === "gpu" && !ended ? `${name}, cena 3D em 1920x1080. ` : `${name}. `)}
             {ended
               ? run.queue.length > 1
                 ? `${run.queue.length} testes salvos no histórico.`
@@ -335,6 +338,7 @@ function Running({ bench, info, run, fahrenheit, ended }: Shared & { run: Run; e
           unit={live.unit}
           title="Agora"
           about={live.about}
+          frames={part === "gpu" ? liveFrames(run) : null}
           now={{ name: "Agora", values: run.chart, slots: LIVE_SLOTS }}
           old={old}
           rows={rows}
@@ -490,6 +494,7 @@ function Result(
           about={bestText(now, results)}
           seal={record && <Seal />}
           portrait={<Portrait worst={now.worst} size={136} />}
+          frames={savedFrames(now)}
           now={{ name: capital(when(now.id, today)), values: now.chart, slots: now.chart.length }}
           old={old}
           rows={details(now, old, fahrenheit)}
@@ -556,37 +561,57 @@ function Panel(props: {
   seal?: ReactNode;
   /** Só no resultado, que põe o texto do lado do número. */
   portrait?: ReactNode;
+  /** Tempo por quadro em ms. Só na placa de vídeo. */
+  frames: FrameTimes | null;
   now: { name: string; values: number[]; slots: number };
   old: Outcome | undefined;
   rows: Detail[];
 }) {
-  const { part, now, old, rows } = props;
+  const { part, now, old, rows, frames } = props;
   const [ref, { width, height }] = useSize<SVGSVGElement>();
   const past = old?.chart ?? [];
   const top = chartTop([...now.values, ...past]);
   // Um respiro para o traço não ser cortado nas pontas.
   const plot = { width, height: Math.max(0, height - 14) };
   const running = props.portrait === undefined;
-  // Durante o teste as duas linhas saem da boca da Cunha.
-  const from = running ? 9 : 0;
   const line = (values: number[], slots: number) =>
-    chartPath(values, slots, top, plot.width, plot.height, from);
+    chartPath(values, slots, top, plot.width, plot.height);
   return (
     <section className="card panel-test">
       <div className={running ? "headline" : "headline done"}>
         <p>
           <b>{props.text}</b> {props.unit}
         </p>
-        <div>
-          {props.seal}
-          <h2>{props.title}</h2>
-          <small>{props.about}</small>
-        </div>
+        {running && frames ? (
+          <div className="frames">
+            {frames.items.map(([label, value]) => (
+              <p key={label}>
+                {label} <b>{value}</b>
+              </p>
+            ))}
+            {frames.missing && <small>{frames.missing}</small>}
+          </div>
+        ) : (
+          <div>
+            {props.seal}
+            <h2>{props.title}</h2>
+            <small>{props.about}</small>
+          </div>
+        )}
         {props.portrait}
       </div>
       <figure>
         <figcaption>
           <b>{HEADLINES[part].chart}</b>
+          <span>
+            {!running &&
+              frames?.items.map(([label, value]) => (
+                <small key={label}>
+                  {label} <b>{value}</b>
+                </small>
+              ))}
+            {!running && frames?.missing && <small>{frames.missing}</small>}
+          </span>
           <small>
             <i /> {now.name}
           </small>
@@ -609,9 +634,6 @@ function Panel(props: {
               ))}
               <path className="old" d={line(past, past.length)} />
               <path className="now" d={line(now.values, now.slots)} />
-              {running && now.values.length > 0 && (
-                <Cunha size={18} at={[from, plot.height * (1 - now.values[0] / top)]} />
-              )}
             </g>
           </svg>
         </div>

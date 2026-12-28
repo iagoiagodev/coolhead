@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::{Result, bail};
+use pcmon_core::Range;
 use serde::Serialize;
 
 /// Pontos do gráfico de um teste inteiro.
@@ -44,6 +45,8 @@ pub struct Live {
     pub chart: Vec<f32>,
     /// O quadro mais demorado de cada parte do teste, em ms. Só na placa de vídeo.
     pub worst: Vec<f32>,
+    /// Tempo dos quadros desde o começo da cena, em ms. Só na placa de vídeo.
+    pub frame_ms: Option<Range>,
 }
 
 #[derive(Default)]
@@ -83,12 +86,51 @@ impl Probe {
         }
     }
 
+    /// O que a tela mostra agora, sem entrar no gráfico.
+    pub fn show_frames(&self, now_ms: f64, so_far: Range) {
+        let mut live = self.live.lock().unwrap();
+        live.value = Some(now_ms);
+        live.frame_ms = Some(so_far);
+    }
+
+    pub fn add_chart(&self, value: f64) {
+        self.live.lock().unwrap().chart.push(value as f32);
+    }
+
     pub fn set_worst(&self, worst: Vec<f32>) {
         self.live.lock().unwrap().worst = worst;
     }
 
     pub fn live(&self) -> Live {
         self.live.lock().unwrap().clone()
+    }
+}
+
+/// Junta os quadros até completar `every_ms` e devolve a média deles.
+pub struct Window {
+    every_ms: f64,
+    total_ms: f64,
+    frames: u32,
+}
+
+impl Window {
+    pub fn new(every_ms: f64) -> Self {
+        Self {
+            every_ms,
+            total_ms: 0.0,
+            frames: 0,
+        }
+    }
+
+    pub fn add(&mut self, ms: f64) -> Option<f64> {
+        self.total_ms += ms;
+        self.frames += 1;
+        if self.total_ms < self.every_ms {
+            return None;
+        }
+        let average = self.total_ms / f64::from(self.frames);
+        *self = Self::new(self.every_ms);
+        Some(average)
     }
 }
 
@@ -206,6 +248,15 @@ mod tests {
         assert!(worst.iter().all(|ms| *ms >= 10.0));
         // Um quadro só, mais longo que uma parte, preenche todas.
         assert_eq!(worst_slices(&[500.0], 4), [500.0; 4]);
+    }
+
+    #[test]
+    fn window_averages_and_starts_over() {
+        let mut window = Window::new(30.0);
+        assert_eq!(window.add(10.0), None);
+        assert_eq!(window.add(20.0), Some(15.0));
+        assert_eq!(window.add(29.0), None);
+        assert_eq!(window.add(1.0), Some(15.0));
     }
 
     #[test]

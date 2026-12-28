@@ -70,7 +70,12 @@ fn sample_until_error(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut sampler = Sampler::new(Some(presentmon))?;
     loop {
-        std::thread::sleep(Duration::from_secs(1));
+        // O teste anda na tela 2 vezes por segundo. Os sensores, 1.
+        std::thread::sleep(Duration::from_millis(500));
+        if bench.is_running() {
+            tests::send(app);
+        }
+        std::thread::sleep(Duration::from_millis(500));
         if closing.load(Ordering::Relaxed) {
             return Ok(());
         }

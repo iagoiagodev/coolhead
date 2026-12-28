@@ -5,7 +5,7 @@ use std::ffi::c_void;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
-use pcmon_core::slowest_fps;
+use pcmon_core::{Range, slowest_fps};
 use windows::Win32::Foundation::{HMODULE, S_FALSE};
 use windows::Win32::Graphics::Direct3D::Fxc::{D3DCOMPILE_OPTIMIZATION_LEVEL3, D3DCompile};
 use windows::Win32::Graphics::Direct3D::{
@@ -18,7 +18,7 @@ use windows::Win32::Graphics::Dxgi::*;
 use windows::core::{Interface, PCSTR, s};
 
 use crate::Score;
-use crate::probe::{CHART_POINTS, Phase, Probe, SLICES, worst_slices};
+use crate::probe::{CHART_POINTS, Phase, Probe, SLICES, Window, worst_slices};
 
 const WIDTH: u32 = 1920;
 const HEIGHT: u32 = 1080;
@@ -32,6 +32,8 @@ const LOW_MIN_FRAMES: usize = 100;
 /// Pontos por quadro a cada segundo. Só escolhe o tamanho do número na tela.
 const SCALE: f64 = 75.0;
 const FAR: f32 = 120.0;
+/// De quanto em quanto tempo o FPS da tela muda.
+const SCREEN_MS: f64 = 500.0;
 
 /// Devolve o resultado e o nome da placa testada.
 pub fn run(probe: &Probe, duration: Duration) -> Result<(Score, String)> {
@@ -41,21 +43,32 @@ pub fn run(probe: &Probe, duration: Duration) -> Result<(Score, String)> {
     scene.play(probe, duration / 10, |_| ())?;
     probe.begin(Phase::Scene);
     let mut frames = Vec::new();
-    let mut waiting = (0.0, 0);
-    let bucket = 1000.0 * duration.as_secs_f64() / f64::from(CHART_POINTS);
+    let (mut total, mut slowest) = (0.0, 0.0_f64);
+    let mut screen = Window::new(SCREEN_MS);
+    let mut chart = Window::new(1000.0 * duration.as_secs_f64() / f64::from(CHART_POINTS));
     scene.play(probe, duration, |ms| {
         frames.push(ms);
-        waiting = (waiting.0 + ms, waiting.1 + 1);
-        if waiting.0 >= bucket {
-            probe.add(waiting.0 / f64::from(waiting.1));
-            waiting = (0.0, 0);
+        total += ms;
+        slowest = slowest.max(ms);
+        if let Some(now) = screen.add(ms) {
+            let average = total / frames.len() as f64;
+            probe.show_frames(
+                now,
+                Range {
+                    average,
+                    max: slowest,
+                },
+            );
+        }
+        if let Some(average) = chart.add(ms) {
+            probe.add_chart(average);
         }
     })?;
     if frames.is_empty() {
         bail!("a placa de vídeo não terminou nenhum quadro");
     }
     probe.set_worst(worst_slices(&frames, SLICES));
-    let average_fps = 1000.0 * frames.len() as f64 / frames.iter().sum::<f64>();
+    let average_fps = 1000.0 * frames.len() as f64 / total;
     let score = Score::Gpu {
         points: average_fps * SCALE,
         average_fps,
@@ -573,6 +586,25 @@ mod tests {
         assert!(middle[0].abs() < 1e-3 && middle[1].abs() < 1e-3);
         assert!(middle[3] > 20.0 && middle[2] / middle[3] < 1.0);
         assert!(project([0.0, 2.0, 0.0, 1.0])[1] > 0.0);
+    }
+
+    #[test]
+    fn screen_shows_average_and_slowest_frame() {
+        if best_adapter().is_err() {
+            return;
+        }
+        let probe = Probe::default();
+        let (Score::Gpu { average_fps, .. }, _) = run(&probe, Duration::from_millis(1200)).unwrap()
+        else {
+            panic!("outra peça");
+        };
+        let live = probe.live();
+        let (now, so_far) = (live.value.unwrap(), live.frame_ms.unwrap());
+        assert!(now > 0.0 && now <= so_far.max && so_far.average <= so_far.max);
+        let final_ms = 1000.0 / average_fps;
+        assert!((so_far.average / final_ms - 1.0).abs() < 0.5);
+        let slowest = live.worst.iter().copied().fold(0.0, f32::max);
+        assert!(so_far.max as f32 <= slowest);
     }
 
     /// Alguns quadros de verdade. Com `COOLHEAD_CENA`, salva a imagem (BMP) nesse caminho.

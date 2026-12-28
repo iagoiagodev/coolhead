@@ -78,6 +78,8 @@ pub struct RunView {
     /// Na unidade da fase.
     pub value: Option<f64>,
     pub chart: Vec<f32>,
+    /// Média e quadro mais lento desde o começo da cena, em ms. Só na placa de vídeo.
+    pub frame_ms: Option<Range>,
     pub temperature_c: Sensor,
     pub clock_mhz: Sensor,
     pub power_w: Sensor,
@@ -388,6 +390,7 @@ fn view(run: &Run) -> RunView {
         phase,
         value,
         chart,
+        frame_ms,
         ..
     } = run.probe.live();
     let sensor = |pick: fn(&Reading) -> Option<f64>| Sensor {
@@ -405,6 +408,7 @@ fn view(run: &Run) -> RunView {
         phase,
         value,
         chart,
+        frame_ms,
         temperature_c: sensor(|r| r.temperature),
         clock_mhz: sensor(|r| r.clock),
         power_w: sensor(|r| r.power),

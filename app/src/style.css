@@ -198,7 +198,7 @@ fieldset {
 .hour .cunha,
 .charts .cunha {
   animation: aparecer 120ms var(--suave) 80ms backwards;
-  transition-property: color, x, y;
+  transition-property: color, y;
 }
 .hour .cunha.live path,
 .charts .cunha.live path {
@@ -2639,6 +2639,37 @@ kbd {
   text-wrap: balance;
   text-align: right;
 }
+.headline .frames {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0 32px;
+  padding-bottom: 8px;
+  color: var(--apoio);
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+.frames p {
+  font-size: 15px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+.frames b {
+  display: block;
+  margin-top: 2px;
+  color: var(--texto);
+  font-size: 28px;
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  line-height: 34px;
+}
+.frames p:first-child b {
+  font-weight: 600;
+}
+.frames small {
+  width: 100%;
+  text-align: right;
+}
 .panel-test figure {
   display: flex;
   flex: 1;
@@ -2651,8 +2682,32 @@ kbd {
   display: flex;
   gap: 20px;
 }
-.panel-test figcaption b {
+.panel-test figcaption span {
+  display: flex;
   flex: 1;
+  gap: 16px;
+  white-space: nowrap;
+}
+.panel-test figcaption span b {
+  color: var(--texto);
+}
+/* Sem espaço para tudo, os números descem para uma linha só deles. */
+@media (max-width: 1119px) {
+  .panel-test figcaption {
+    flex-wrap: wrap;
+    gap: 2px 20px;
+    white-space: nowrap;
+  }
+  .panel-test figcaption > b {
+    flex: 1;
+  }
+  .panel-test figcaption span {
+    flex-basis: 100%;
+    order: 1;
+  }
+  .panel-test figcaption span:empty {
+    display: none;
+  }
 }
 .panel-test figcaption small {
   display: flex;
@@ -2899,6 +2954,13 @@ kbd {
   }
   .headline > p b {
     font-size: 72px;
+  }
+  .headline .frames {
+    gap: 0 20px;
+  }
+  .frames b {
+    font-size: 22px;
+    line-height: 28px;
   }
   .headline > p {
     line-height: 72px;

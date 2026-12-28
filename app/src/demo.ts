@@ -273,6 +273,7 @@ export function demoBench(state: string): { info: BenchInfo; pc: BenchPc } {
     phase: "scene",
     value: 10.6,
     chart: demoChart(10.4, 1.3).slice(0, 51),
+    frame_ms: { average: 10.5, max: 14.2 },
     temperature_c: sensor(66, 62, 66),
     clock_mhz: sensor(2715, 2708, 2790),
     power_w: sensor(112, 111, 115),

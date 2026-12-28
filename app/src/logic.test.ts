@@ -7,7 +7,6 @@ import {
   diskLabel,
   format,
   HOUR,
-  mouthOf,
   partStatus,
   peak,
   readings,
@@ -109,12 +108,12 @@ test("a Cunha para na esquerda e a linha vai da boca dela até Agora", () => {
       (value) => value,
       10,
     );
-  for (const seconds of [61, 75, 90, 91, 200]) assert.deepEqual(mouthOf(trail(seconds)), [10, 50]);
+  for (const seconds of [61, 75, 90, 91, 200]) assert.deepEqual(trail(seconds).mouth, [10, 50]);
   // Com metade do tempo, ela ainda está no meio do caminho.
-  const [x] = mouthOf(trail(31))!;
+  const [x] = trail(31).mouth!;
   assert.ok(x > 55 && x < 65);
   assert.deepEqual(trail(31).last, [110, 50]);
-  assert.equal(mouthOf(trail(0)), null);
+  assert.equal(trail(0).mouth, null);
 });
 
 test("nome dos discos", () => {
@@ -136,4 +135,18 @@ test("o contador soma só o que teve leitura e zera no outro dia", () => {
   const today = countToday(null, 10, new Date(2026, 11, 27, 23, 59));
   assert.equal(countToday(today, 12, new Date(2026, 11, 27, 23, 59)).readings, 22);
   assert.equal(countToday(today, 12, new Date(2026, 11, 28)).readings, 12);
+});
+
+test("a linha passa da Cunha e não muda de forma quando chega outra leitura", () => {
+  const wave = Array.from({ length: 4000 }, (_, i) => point(i * 1000, 50 + 10 * Math.sin(i / 60)));
+  const draw = (seconds: number) =>
+    trace(wave.slice(0, seconds), (p) => p.gpuTemp, HOUR, 910, (value) => value, 10);
+  const [before, after] = [draw(3800), draw(3801)];
+  assert.ok(before.parts[0][0][0] < 10);
+  assert.equal(before.mouth![0], 10);
+  assert.ok(Math.abs(before.mouth![1] - after.mouth![1]) < 0.2);
+  // Uma leitura vale 0,25 px. O resto da linha só anda isso.
+  const end = (line: typeof before, back: number) => line.parts[0].at(-back)!;
+  assert.ok(Math.abs(end(before, 3)[0] - 0.25 - end(after, 4)[0]) < 1e-6);
+  assert.equal(end(before, 3)[1], end(after, 4)[1]);
 });

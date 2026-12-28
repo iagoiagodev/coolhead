@@ -1,5 +1,5 @@
 import { useId, type CSSProperties } from "react";
-import { useSize, type Sensors } from "./hooks";
+import { useSize, useSlide, type Sensors } from "./hooks";
 import {
   busiestDisk,
   degrees,
@@ -9,7 +9,6 @@ import {
   HOUR,
   mainGpu,
   mb,
-  mouthOf,
   partStatus,
   peak,
   sum,
@@ -19,7 +18,7 @@ import {
   type Reading,
   type State,
 } from "./logic";
-import { Counter, Cunha, Curve, Digits, Icon, STATE_ICONS, type IconName } from "./parts";
+import { Counter, Cunha, Curve, Digits, Eaten, Icon, STATE_ICONS, type IconName } from "./parts";
 import { TurnOn } from "./TurnOn";
 
 /** Onde fica o "Agora" na largura da tela. */
@@ -188,8 +187,9 @@ function LastHour({ points, gpuState }: { points: Point[]; gpuState: State }) {
   };
   const lines = (["cpu", "gpu"] as const).map((part) => {
     const line = trace(points, PICK[part], HOUR, now, toY, column);
-    return { part, line, mouth: mouthOf(line) };
+    return { part, line, mouth: line.mouth };
   });
+  const slider = useSlide(points, Math.max(0, now - column) / HOUR);
   const [cpu, gpu] = lines.map(({ mouth }) => mouth);
   // Muito perto uma da outra, só a da placa come as duas linhas.
   const together = cpu && gpu && Math.hypot(cpu[0] - gpu[0], cpu[1] - gpu[1]) < 20;
@@ -208,6 +208,7 @@ function LastHour({ points, gpuState }: { points: Point[]; gpuState: State }) {
       aria-label="Temperatura do processador e da placa de vídeo na última hora"
     >
       <svg
+        ref={slider}
         key={started ? "on" : "off"}
         width={width}
         height={height}
@@ -245,18 +246,18 @@ function LastHour({ points, gpuState }: { points: Point[]; gpuState: State }) {
             <Cunha size={SIZE.gpu} mouth="closed" at={[column, height * 0.48]} />
           </>
         )}
-        <g className="drawn">
+        <Eaten from={column} until={width - now}>
           {lines.map(({ part, line }) => (
             <g key={part} className={part}>
               <Curve line={line} floor={height} />
             </g>
           ))}
-        </g>
+        </Eaten>
         {lines.map(
           ({ part, line, mouth }) =>
             mouth &&
             !(together && part === "cpu") && (
-              <g key={part} className={part}>
+              <g key={part} className={mouth[0] > column ? `${part} slides` : part}>
                 <Cunha
                   size={SIZE[part]}
                   mouth={line.last ? "live" : "closed"}
