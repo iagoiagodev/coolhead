@@ -50,7 +50,7 @@ const points = () =>
   Number(powershell("@(Get-ComputerRestorePoint | Where-Object Description -like 'Coolhead*').Count"));
 
 let page;
-async function open() {
+async function open(first) {
   spawn(`${app}\\Coolhead.exe`, { detached: true, stdio: "ignore" }).unref();
   const target = await until(async () => {
     try {
@@ -78,6 +78,7 @@ async function open() {
       waiting.set(++last, resolve);
       socket.send(JSON.stringify({ id: last, method, params }));
     });
+  if (first) await click("Abrir o Coolhead");
   await click("Otimizações");
   if (!(await until(() => run(`!!document.querySelector(".choices li")`), 60))) throw Error("a lista não apareceu");
 }
@@ -122,7 +123,7 @@ async function main() {
   const before = settings();
   check("antes", true, JSON.stringify(before));
 
-  await open();
+  await open(true);
   const chosen = await choose();
   await sleep(300);
   await picture("1-lista");
