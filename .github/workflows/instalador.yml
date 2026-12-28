@@ -191,6 +191,37 @@ jobs:
           name: jogo-${{ matrix.parte }}
           path: resultado
           retention-days: 7
+  # Minimizar para perto do relógio, voltar por todos os caminhos e o Explorer reiniciando.
+  bandeja:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Baixar o instalador
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release }}
+        run: gh release download "$env:TAG" --repo "$env:GITHUB_REPOSITORY" --pattern Coolhead-Setup.exe --dir baixado
+      - name: Instalar
+        run: |
+          $setup = Start-Process baixado/Coolhead-Setup.exe '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
+          $null = $setup.Handle
+          if (-not $setup.WaitForExit(420000)) { throw 'o instalador travou' }
+          if ($setup.ExitCode) { throw "o instalador saiu com $($setup.ExitCode)" }
+          Get-Process Coolhead -ErrorAction Ignore | Stop-Process -Force
+      - name: Minimizar, voltar e sair
+        run: node installer/testar-bandeja.mjs "$env:LOCALAPPDATA\Coolhead\current" resultado
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bandeja
+          path: resultado
+          retention-days: 7
   # O pedido de administrador ao abrir, com contas criadas na hora.
   permissao:
     runs-on: windows-2025

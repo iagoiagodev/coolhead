@@ -104,9 +104,11 @@ A Sandbox [não existe no Windows Home](https://learn.microsoft.com/en-us/window
 5. `installer/testar-permissao.mjs`: numa conta administradora comum e numa conta comum, criadas na hora, abre com o
    pedido aceito e recusado, clica duas vezes, troca o app aberto pelo de administrador, pergunta pela conexão de IA,
    desinstala e reinstala. O sim é dado pelo Windows, sem ninguém clicar.
-6. Windows 11 limpo, em máquina virtual ou outro PC, com a internet desligada.
-7. PC que já tem o PawnIO.
-8. Só publicar depois de aprovado.
+6. `installer/testar-bandeja.mjs`: minimiza por todos os caminhos, volta pelo ícone, pelo atalho e por um pedido da IA,
+   reinicia e tira o Explorer, usa o menu, sai e desinstala. O de permissão repete o básico como administrador.
+7. Windows 11 limpo, em máquina virtual ou outro PC, com a internet desligada.
+8. PC que já tem o PawnIO.
+9. Só publicar depois de aprovado.
 
 ## Falta
 

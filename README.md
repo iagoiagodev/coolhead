@@ -30,6 +30,8 @@ computador": clique em Mais informações e em Executar assim mesmo. Depois de i
   Se os números se misturam, diz "Sem diferença".
 - **Inicialização e Limpeza:** desliga e religa o que abre junto com o Windows, sem desinstalar, e apaga arquivos
   temporários sem uso há mais de 7 dias, depois de mostrar a lista. A limpeza não dá para desfazer.
+- **Perto do relógio:** minimizar guarda o Coolhead ao lado do relógio, ainda lendo tudo. Clique no ícone para abrir; o
+  botão direito mostra o overlay e Sair. O X fecha de verdade.
 - **Meu PC:** processador, placa-mãe, BIOS, memória, placa de vídeo e discos.
 - **Sem invenção:** sensor sem leitura aparece sem leitura e diz o motivo, nunca com zero ou estimativa.
 - **Overlay no jogo (experimental):** FPS, média, 1% e 0,1% low e temperaturas, em cinco estilos, com

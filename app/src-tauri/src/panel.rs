@@ -611,6 +611,14 @@ impl Panel {
         }
     }
 
+    pub fn is_on(&self) -> bool {
+        self.lock().saved.on
+    }
+
+    pub fn toggle(&self) {
+        self.change(|saved| saved.on = !saved.on);
+    }
+
     fn change(&self, change: impl FnOnce(&mut Saved)) {
         let mut shared = self.lock();
         change(&mut shared.saved);
@@ -699,7 +707,7 @@ impl Panel {
 /// Roda na thread dos atalhos, então volta rápido.
 fn press(panel: &Arc<Panel>, action: HotkeyAction) {
     match action {
-        HotkeyAction::TogglePanel => panel.change(|saved| saved.on = !saved.on),
+        HotkeyAction::TogglePanel => panel.toggle(),
         HotkeyAction::PanelStyle => {
             panel.change(|saved| saved.config.style = saved.config.style.next());
         }

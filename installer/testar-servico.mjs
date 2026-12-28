@@ -1,7 +1,7 @@
 // Quem vem da 0.3.0 com o serviço antigo: o convite, a recusa e a atualização. SÓ para máquina descartável.
 // node testar-servico.mjs <pasta do app já atualizado> <pasta do resultado>
 import { existsSync } from "node:fs";
-import { check, click, entered, finish, kill, open, picture, powershell, prepare, shows, sleep, text, until } from "./tela.mjs";
+import { check, click, entered, finish, kill, open, picture, powershell, prepare, run, shows, sleep, text, until } from "./tela.mjs";
 
 const [, , app, out] = process.argv;
 const CARD = "Atualizar a leitura do PC";
@@ -23,6 +23,10 @@ await finish(async () => {
   // As novidades da versão vêm antes do convite.
   if (await shows("Novo no", 5)) await click("Fechar");
   check("convite aparece", await shows(CARD, 30));
+  await click("Avançado");
+  const buttons = () => run('[...document.querySelectorAll("button")].filter((item) => /(Ligar|Atualizar) leitura/.test(item.textContent)).length');
+  await sleep(8000);
+  check("um botão só para a leitura", (await buttons()) === 1, `${await buttons()}`);
   await picture("1-convite");
   await click("Agora não");
   check("recusar fecha o convite", !(await text()).includes(CARD));
@@ -31,7 +35,7 @@ await finish(async () => {
   check("não pergunta de novo", !(await text()).includes(CARD));
   check("recusado, o serviço antigo continua", isOld(), service());
   await click("Avançado");
-  check("a pessoa ainda pode ligar depois", await shows("Ligar leitura", 20));
+  check("a pessoa ainda pode ligar depois", (await shows("Atualizar leitura", 20)) && !(await text()).includes("Ligar leitura"));
   await picture("2-recusado");
 
   // Mesmo recusado antes: com o app aberto como administrador, não há o que perguntar.

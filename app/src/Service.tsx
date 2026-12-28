@@ -75,7 +75,7 @@ export function ServiceCard({ close }: { close: (refused: boolean) => void }) {
           disabled={step !== "parado"}
           onClick={() => void turnOn()}
         >
-          Atualizar
+          Atualizar leitura
         </button>
       </div>
     </section>

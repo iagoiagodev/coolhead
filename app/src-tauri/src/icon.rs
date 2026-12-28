@@ -11,7 +11,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::PCWSTR;
 
 /// Número que o `tauri-build` dá ao ícone dentro do programa.
-const ICON: PCWSTR = PCWSTR(32512 as *const u16);
+pub const ICON: PCWSTR = PCWSTR(32512 as *const u16);
 
 /// Chamar de novo quando a escala da tela muda.
 pub fn fit(window: &WebviewWindow) -> tauri::Result<()> {

@@ -301,7 +301,7 @@ export interface Status {
   word: string;
   /** O que aconteceu e o que fazer. Vazio quando basta a máxima. */
   note?: string;
-  /** A pessoa resolve com o botão "Ligar leitura". */
+  /** A pessoa resolve com o botão "Ligar leitura" ou "Atualizar leitura". */
   canTurnOn?: boolean;
 }
 

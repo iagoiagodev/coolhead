@@ -1,9 +1,12 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 
 export type ServiceState = "missing" | "old" | "current" | "turning_on";
 /** Aberto sem administrador, o Windows pergunta. Com ele, liga direto. */
 export const TURNING_ON = "Ligando. Se o Windows pedir sua permissão, aceite.";
+
+/** O convite para atualizar já está na tela: o botão dele basta. */
+export const Inviting = createContext(false);
 
 /** Depois do sim da pessoa, quanto esperar a primeira leitura antes de mostrar o botão de novo. */
 const FIRST_READING_MS = 10_000;
@@ -12,6 +15,7 @@ const FIRST_READING_MS = 10_000;
 export function useTurnOn() {
   const [step, setStep] = useState<"parado" | "pedindo" | "lendo">("parado");
   const [problem, setProblem] = useState("");
+  const [old, setOld] = useState(!isTauri() && new URLSearchParams(location.search).get("servico") === "antigo");
 
   useEffect(() => {
     if (step !== "lendo") return;
@@ -25,6 +29,7 @@ export function useTurnOn() {
   useEffect(() => {
     if (!isTauri()) return;
     void invoke<ServiceState>("service_state").then((state) => {
+      setOld(state === "old");
       if (state === "turning_on") void turnOn();
     });
   }, []);
@@ -41,12 +46,13 @@ export function useTurnOn() {
       setProblem(`Não ligou: ${String(error)}.`);
     }
   };
-  return { step, problem, turnOn };
+  return { step, problem, old, turnOn };
 }
 
 /** Some sozinho quando a leitura chega. */
 export function TurnOn({ note }: { note?: string }) {
-  const { step, problem, turnOn } = useTurnOn();
+  const { step, problem, old, turnOn } = useTurnOn();
+  const inviting = useContext(Inviting);
   const text = {
     parado: problem || note,
     pedindo: TURNING_ON,
@@ -55,9 +61,9 @@ export function TurnOn({ note }: { note?: string }) {
   return (
     <div className="turn-on">
       <p role="status">{text}</p>
-      {step === "parado" && (
+      {step === "parado" && !inviting && (
         <button type="button" onClick={() => void turnOn()}>
-          Ligar leitura
+          {old ? "Atualizar leitura" : "Ligar leitura"}
         </button>
       )}
     </div>

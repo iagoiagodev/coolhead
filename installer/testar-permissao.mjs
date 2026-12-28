@@ -6,6 +6,7 @@
 // PC comum: administradora, mas sem a permissão até dizer sim. O sim daqui é dado pelo Windows, sem ninguém clicar.
 import { randomUUID } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { becomes, LEFT_CLICK, look, poke, taskbar, TYPES } from "./janela.mjs";
 import { call, check, click, entered, finish, open, picture, powershell, prepare, run, shows, sleep, until } from "./tela.mjs";
 
 const [, , setup, out] = process.argv;
@@ -224,6 +225,21 @@ async function programs() {
   check("programa aberto pelo app administrador roda sem administrador", /pessoa admin=False mcp add/.test(seen ?? "") && !/admin=True/.test(seen), `${seen} ${JSON.stringify(answer)}`);
 }
 
+/** O Explorer da pessoa é um programa comum: o Windows barraria os recados dele a um administrador. */
+async function corner() {
+  check("administrador: o ícone volta com o Explorer", await until(() => look().icon.startsWith("sim"), 40), JSON.stringify(look()));
+  taskbar();
+  check("administrador: minimizar leva para perto do relógio", (await becomes("bandeja")).state === "bandeja", JSON.stringify(look()));
+  writeFileSync(`${HERE}\\clique.ps1`, `\ufeff${TYPES}\n"$(${poke(LEFT_CLICK)}) $([Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(544))" | Set-Content '${HERE}\\clique.txt'`);
+  as("pessoa", "powershell.exe", `-NoProfile -ExecutionPolicy Bypass -File ${HERE}\\clique.ps1`, 60);
+  const sent = readFileSync(`${HERE}\\clique.txt`, "utf8").trim();
+  check("administrador: o clique vindo de programa comum abre a janela", sent === "True False" && (await becomes("normal")).state === "normal", `${sent} ${JSON.stringify(look())}`);
+  taskbar();
+  await becomes("bandeja");
+  launch("pessoa");
+  check("administrador: abrir de novo pelo atalho traz a mesma", (await becomes("normal")).state === "normal" && opened().length === 1, JSON.stringify(look()));
+}
+
 async function leaving() {
   check("aberto antes de desinstalar", same(opened(), "pessoa", 1), JSON.stringify(opened()));
   as("pessoa", "C:\\Users\\pessoa\\AppData\\Local\\Coolhead\\Update.exe", "--uninstall --silent", 120);
@@ -256,6 +272,7 @@ await finish(async () => {
   await accepted();
   await connections();
   await programs();
+  await corner();
   await leaving();
   await reinstalled();
 });

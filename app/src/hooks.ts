@@ -86,11 +86,30 @@ export function useSensors(): Sensors {
         clearInterval(timer);
       };
     }
+    // Na bandeja a tela não se redesenha a cada leitura. Elas entram juntas quando a janela volta,
+    // ou de minuto em minuto, para não acumular.
+    let waiting: ((old: Sensors) => Sensors)[] = [];
+    const enter = () => {
+      const changes = waiting;
+      waiting = [];
+      setSensors((old) => changes.reduce((now, change) => change(now), old));
+    };
+    const receive = (change: (old: Sensors) => Sensors) => {
+      waiting.push(change);
+      if (!document.hidden || waiting.length >= 60) enter();
+    };
+    const back = () => {
+      if (!document.hidden && waiting.length) enter();
+    };
+    document.addEventListener("visibilitychange", back);
     const listeners = [
-      listen<Snapshot>("snapshot", ({ payload }) => setSensors((old) => add(old, payload))),
-      listen("sensor-error", () => setSensors((old) => ({ ...old, failed: true }))),
+      listen<Snapshot>("snapshot", ({ payload }) => receive((old) => add(old, payload))),
+      listen("sensor-error", () => receive((old) => ({ ...old, failed: true }))),
     ];
-    return () => listeners.forEach((listener) => void listener.then((stop) => stop()));
+    return () => {
+      document.removeEventListener("visibilitychange", back);
+      listeners.forEach((listener) => void listener.then((stop) => stop()));
+    };
   }, []);
 
   return sensors;

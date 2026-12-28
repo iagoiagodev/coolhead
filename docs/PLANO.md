@@ -67,7 +67,7 @@ SYSTEM e administradores, então quem lê é um serviço. Vale para qualquer PC 
 
 - `coolhead-sensores ligar` copia o arquivo e o PresentMon para `Arquivos de Programas\Coolhead`, cria o serviço
   `CoolheadSensores` e inicia. O app faz isso ao abrir como administrador. `desligar` remove tudo.
-- O app chama `ligar` pelo botão "Ligar leitura", só se a pessoa clicar.
+- O app chama `ligar` pelo botão "Ligar leitura" (ou "Atualizar leitura", com um serviço antigo), só se a pessoa clicar.
 - O serviço só envia números, por pipes locais: processador, discos e quadros por processo. Não recebe comando
   nenhum e recusa outro computador. Sem app conectado, não lê nada.
 - FPS: a própria conexão é o pedido. Com o primeiro app conectado o serviço abre o PresentMon, um só para todos, e
@@ -459,7 +459,10 @@ muda de estado no topo quando há teste rodando ou peça quente. Tudo usa leitur
 - Coral só no botão principal e em dado ao vivo. Azul só no estado frio.
 - Com as animações do Windows desligadas, tudo aparece parado e pronto.
 - Ícone: cada tamanho do `icon.ico` tem desenho próprio. Não usar `tauri icon`, que encolhe um só. `icon.rs` escolhe o
-  tamanho pela escala da tela. O app não tem ícone na bandeja; se ganhar, usar a mesma regra.
+  tamanho pela escala da tela. O ícone perto do relógio segue a mesma regra.
+- Minimizar, por qualquer caminho, tira a janela da barra de tarefas e deixa só o ícone perto do relógio
+  (`app/src-tauri/src/tray.rs`). Leitura, overlay, atalhos, Modo Jogo e conexão de IA continuam; a tela para de
+  desenhar. O X fecha de verdade. Se o Windows não confirmar o ícone, a janela só minimiza, para nunca sumir sem volta.
 - Sem sons.
 
 ## Etapas

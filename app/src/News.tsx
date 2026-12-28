@@ -5,6 +5,12 @@ import { DEMO } from "./useBench";
 const SEEN_KEY = "coolhead-novidades";
 /** O que mudou em cada versão, em até quatro linhas. */
 const NEWS: Record<string, string[]> = {
+  "0.8.0": [
+    "Minimizar guarda o Coolhead perto do relógio, e ele continua lendo tudo.",
+    "Clique no ícone para abrir. Com o botão direito: overlay e Sair.",
+    "O X continua fechando de verdade.",
+    "Um botão só para ligar ou atualizar a leitura do PC.",
+  ],
   "0.7.2": [
     "Testar FPS no jogo: é o novo nome de Testar antes e depois, que mede de verdade.",
     "Ver antes e depois é só a prévia: mostra como fica, sem mudar nada.",

@@ -12,6 +12,7 @@ mod permission;
 mod sessions;
 mod single;
 mod tests;
+mod tray;
 mod tweaks;
 mod uninstall;
 mod updates;
@@ -32,9 +33,10 @@ use permission::ServiceState;
 use sessions::Watcher;
 use tauri::path::BaseDirectory;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
+use tray::Tray;
 use tweaks::Tweaks;
 use windows::Win32::Foundation::HWND;
-use windows::Win32::UI::WindowsAndMessaging::IsIconic;
+use windows::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindowVisible};
 
 /// Informações fixas do PC. Roda fora da thread da interface.
 #[tauri::command]
@@ -66,8 +68,9 @@ struct MainWindow(isize);
 
 impl MainWindow {
     fn is_open(self) -> bool {
-        // SAFETY: a função aceita qualquer número, mesmo o de uma janela que já fechou.
-        self.0 != 0 && !unsafe { IsIconic(HWND(self.0 as *mut _)) }.as_bool()
+        let window = HWND(self.0 as *mut _);
+        // SAFETY: as funções aceitam qualquer número, mesmo o de uma janela que já fechou.
+        unsafe { IsWindowVisible(window).as_bool() && !IsIconic(window).as_bool() }
     }
 }
 
@@ -231,6 +234,11 @@ fn main() {
                     let _ = icon::fit(&window);
                 }
             }
+            WindowEvent::Resized(_) => {
+                if let Some(window) = window.get_webview_window("main") {
+                    tray::resized(&window);
+                }
+            }
             _ => {}
         })
         .setup(move |app| {
@@ -256,6 +264,12 @@ fn main() {
                 Arc::clone(&stop),
             );
             app.manage(Arc::clone(&panel));
+            let (tray, corner) = tray::start(
+                handle.clone(),
+                Arc::clone(&panel),
+                app.path().app_data_dir()?,
+            );
+            app.manage(tray);
             let bench = tests::open(app.handle())?;
             app.manage(Arc::clone(&bench));
             let ai = ai::open(app.handle(), Arc::clone(&bench))?;
@@ -283,7 +297,10 @@ fn main() {
                 closing: Arc::clone(&stop),
             };
             let sampling = std::thread::spawn(move || sampling.run());
-            running.lock().unwrap().extend([overlay, playing, sampling]);
+            running
+                .lock()
+                .unwrap()
+                .extend([overlay, corner, playing, sampling]);
             Ok(())
         })
         .build(context)
@@ -292,6 +309,7 @@ fn main() {
             // Espera as threads: o PresentMon encerra direito e o overlay sai do jogo.
             if let RunEvent::Exit = event {
                 closing.store(true, Ordering::Relaxed);
+                app.state::<Arc<Tray>>().close();
                 app.state::<Arc<GameMode>>().close();
                 app.state::<Arc<Panel>>().wake();
                 app.state::<Arc<Bench>>().close();

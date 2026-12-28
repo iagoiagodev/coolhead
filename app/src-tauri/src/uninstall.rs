@@ -15,7 +15,7 @@ use windows::core::{HSTRING, w};
 
 use crate::ai::apps::{AiKind, Places};
 use crate::tweaks::{HELPER, Pc};
-use crate::{game_mode, permission, single};
+use crate::{game_mode, permission, single, tray};
 
 const UNDO: &str = "--desfazer-ajustes";
 /// A cópia do app que pergunta sobre os ajustes, porque a pasta dele some.
@@ -33,6 +33,8 @@ fn data_folder() -> Option<PathBuf> {
 pub fn clean() {
     // Aberto como administrador, o Velopack não consegue fechar o app.
     single::close_admin(CLOSING);
+    // O Velopack fecha o app comum à força, e o ícone dele ficaria perto do relógio.
+    tray::remove_left();
     permission::forget_choice();
     permission::remove_service();
     let Some(data) = data_folder() else {

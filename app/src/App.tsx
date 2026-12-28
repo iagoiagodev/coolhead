@@ -13,6 +13,7 @@ import { capital, PART_NAMES, remaining, TESTING } from "./bench";
 import { format, partStatus } from "./logic";
 import { Icon, Mark, Pills, type IconName } from "./parts";
 import { ServiceCard, useOldService } from "./Service";
+import { Inviting } from "./TurnOn";
 import { Simple } from "./Simple";
 import { TestsPage } from "./Tests";
 import { TweaksPage } from "./TweaksPage";
@@ -127,6 +128,8 @@ export function App() {
   const [welcome, setWelcome] = useState(firstTime);
   const whatsNew = useNews(update.current, welcome);
   const service = useOldService(update.current);
+  const invited =
+    service.old && !whatsNew.items && !welcome && !request && news?.state !== "quente";
   const [onGames, setOnGames] = useState(false);
   const recordKey = panel.info?.hotkeys.find(({ action }) => action === "toggle_recording");
   const [treat, clickMark] = useTreat();
@@ -197,56 +200,56 @@ export function App() {
         </p>
       )}
       {!welcome && (
-        <main>
-          {page === "inicio" &&
-            (settings.level === "simples" ? (
-              <Simple sensors={sensors} fahrenheit={settings.fahrenheit} openSensors={openSensors} />
-            ) : (
-              <Advanced sensors={sensors} fahrenheit={settings.fahrenheit} />
-            ))}
-          {page === "jogos" && (
-            <GamesPage
-              sessions={sessions}
-              fahrenheit={settings.fahrenheit}
-              hotkey={recordKey?.state === "active" ? recordKey.hotkey : null}
-              addGame={() => {
-                setOnGames(true);
-                setPage("ajustes");
-              }}
-            />
-          )}
-          {page === "testes" && (
-            <TestsPage bench={bench} sensors={sensors} fahrenheit={settings.fahrenheit} />
-          )}
-          {page === "otimizar" && (
-            <TweaksPage
-              sessions={sessions}
-              hotkey={recordKey?.state === "active" ? recordKey.hotkey : null}
-            />
-          )}
-          {page === "pc" && (
-            <ThisPc sensors={sensors} fahrenheit={settings.fahrenheit} openSensors={openSensors} />
-          )}
-          {page === "ajustes" && (
-            <SettingsPage
-              sensors={sensors}
-              settings={settings}
-              shade={shade}
-              change={change}
-              panel={panel}
-              ai={ai}
-              onGames={onGames}
-            />
-          )}
-        </main>
+        <Inviting.Provider value={invited}>
+          <main>
+            {page === "inicio" &&
+              (settings.level === "simples" ? (
+                <Simple sensors={sensors} fahrenheit={settings.fahrenheit} openSensors={openSensors} />
+              ) : (
+                <Advanced sensors={sensors} fahrenheit={settings.fahrenheit} />
+              ))}
+            {page === "jogos" && (
+              <GamesPage
+                sessions={sessions}
+                fahrenheit={settings.fahrenheit}
+                hotkey={recordKey?.state === "active" ? recordKey.hotkey : null}
+                addGame={() => {
+                  setOnGames(true);
+                  setPage("ajustes");
+                }}
+              />
+            )}
+            {page === "testes" && (
+              <TestsPage bench={bench} sensors={sensors} fahrenheit={settings.fahrenheit} />
+            )}
+            {page === "otimizar" && (
+              <TweaksPage
+                sessions={sessions}
+                hotkey={recordKey?.state === "active" ? recordKey.hotkey : null}
+              />
+            )}
+            {page === "pc" && (
+              <ThisPc sensors={sensors} fahrenheit={settings.fahrenheit} openSensors={openSensors} />
+            )}
+            {page === "ajustes" && (
+              <SettingsPage
+                sensors={sensors}
+                settings={settings}
+                shade={shade}
+                change={change}
+                panel={panel}
+                ai={ai}
+                onGames={onGames}
+              />
+            )}
+          </main>
+        </Inviting.Provider>
       )}
       {welcome && <Welcome sensors={sensors} close={closeWelcome} />}
       {whatsNew.items && !welcome && !request && news?.state !== "quente" && (
         <NewsCard version={update.current} items={whatsNew.items} close={whatsNew.close} />
       )}
-      {service.old && !whatsNew.items && !welcome && !request && news?.state !== "quente" && (
-        <ServiceCard close={service.close} />
-      )}
+      {invited && <ServiceCard close={service.close} />}
       {request && (
         <AiRequestDialog
           key={request.id}

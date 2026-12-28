@@ -24,6 +24,8 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::MB_ICONASTERISK;
 
+use crate::tray;
+
 const PATIENCE: Duration = Duration::from_secs(120);
 /// Depois de um não, a mesma IA espera para pedir de novo.
 const REST_MS: u64 = 30_000;
@@ -722,14 +724,13 @@ fn show_request(app: &AppHandle) {
         ]
         .contains(&state)
     });
-    let Some(window) = app.get_webview_window("main") else {
-        return;
-    };
-    if full_screen {
+    if !full_screen {
+        return tray::show(app);
+    }
+    // Na bandeja não há o que piscar: ela volta para a barra de tarefas primeiro.
+    tray::show_in_taskbar(app);
+    if let Some(window) = app.get_webview_window("main") {
         let _ = window.request_user_attention(Some(UserAttentionType::Critical));
-    } else {
-        let _ = window.unminimize();
-        let _ = window.set_focus();
     }
 }
 

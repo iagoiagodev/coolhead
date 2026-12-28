@@ -4,7 +4,7 @@
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::time::{Duration, Instant};
 
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HLOCAL, LocalFree};
 use windows::Win32::Security::Authorization::{
     ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
@@ -17,6 +17,7 @@ use windows::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow
 use windows::core::{HSTRING, w};
 
 use crate::admin::is_admin;
+use crate::tray;
 
 /// O `identifier` de `tauri.conf.json`, antes de o Tauri abrir.
 pub const APP: &str = "local.pcmon.desktop";
@@ -146,13 +147,7 @@ impl Single {
             loop {
                 // SAFETY: os eventos vivem em `self`, que é desta thread.
                 match unsafe { WaitForMultipleObjects(&events, false, INFINITE) }.0 {
-                    0 => {
-                        if let Some(window) = app.get_webview_window("main") {
-                            let _ = window.unminimize();
-                            let _ = window.show();
-                            let _ = window.set_focus();
-                        }
-                    }
+                    0 => tray::show(&app),
                     1 => return app.exit(0),
                     _ => return,
                 }
