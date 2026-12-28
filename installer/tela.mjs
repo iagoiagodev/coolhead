@@ -57,12 +57,14 @@ export const program = (path, name) =>
  * O FPS é o do programa que a pessoa está usando, e o Windows só deixa passar na frente quem acabou de receber
  * uma tecla. Vale a pena de novo a cada vez que o Coolhead abre, porque ele abre na frente.
  */
-export const front = () =>
-  powershell(`
+export function front() {
+  const seen = powershell(`
     Add-Type -Namespace Win -Name Front -MemberDefinition @'
       [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string type, string title);
       [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
       [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
+      [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr window, System.Text.StringBuilder name, int size);
+      [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
       [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, IntPtr extra);
 '@
     foreach ($i in 1..40) {
@@ -71,8 +73,22 @@ export const front = () =>
       [Win.Front]::keybd_event(0x12, 0, 0, 0)
       [Win.Front]::keybd_event(0x12, 0, 2, 0)
       if ($window -ne 0) { [void][Win.Front]::SetForegroundWindow($window) }
+      # Um menu do Windows aberto segura a frente: Esc fecha.
+      if ($i -eq 12) { [Win.Front]::keybd_event(0x1B, 0, 0, 0); [Win.Front]::keybd_event(0x1B, 0, 2, 0) }
       Start-Sleep -Milliseconds 250
-    }`) === "na frente";
+      if ($i -eq 40) {
+        $other = [Win.Front]::GetForegroundWindow()
+        $name = [Text.StringBuilder]::new(200)
+        [void][Win.Front]::GetClassName($other, $name, 200)
+        $process = [uint32]0
+        [void][Win.Front]::GetWindowThreadProcessId($other, [ref]$process)
+        "janela do jogo: $window; na frente: $other $name $((Get-Process -Id $process -ErrorAction Ignore).Name)"
+      }
+    }`);
+  if (seen === "na frente") return true;
+  console.log(seen);
+  return false;
+}
 
 let page;
 /**

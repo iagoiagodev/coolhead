@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use pcmon_tweaks::card::{self, Card, Nvidia, Range};
 use pcmon_tweaks::{Answer, CARD_READY, Entry, Journal, Machine, Order, Outcome, Status, Tweak};
@@ -109,7 +110,15 @@ impl Tweaks {
 
     /// Se todos estão ligados ou todos desligados. `None`: misturados, ou mudando agora.
     pub fn all_on(&self, list: &[Tweak]) -> Option<bool> {
-        let mut open = self.open.try_lock().ok()?;
+        // Uma leitura da tela passa logo. Uma mudança demora mais que isto.
+        let limit = Instant::now() + Duration::from_secs(3);
+        let mut open = loop {
+            match self.open.try_lock() {
+                Ok(open) => break open,
+                Err(_) if Instant::now() < limit => std::thread::sleep(Duration::from_millis(20)),
+                Err(_) => return None,
+            }
+        };
         let (journal, _) = open.as_mut()?;
         let status = journal.status(&Pc::open()).ok()?;
         let mut states = status

@@ -10,6 +10,7 @@ const [, , app, out, target, part] = process.argv;
 const ALVO = resolve(target);
 const FOLDER = `${process.env.USERPROFILE}\\prova-jogo`;
 const HIGH = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
+const BALANCED = "381b4222-f694-41f0-9685-ff5bb260df2e";
 prepare(app, out, `${part}.txt`);
 mkdirSync(FOLDER, { recursive: true });
 
@@ -56,7 +57,14 @@ function play(asAdmin) {
     game.stderr.on("data", (data) => console.log(`${data}`));
     game.on("exit", (code) => console.log(`o jogo saiu com ${code}`));
   } else limited(ALVO, "1500 --na-frente");
-  if (!front()) check("o jogo abre na frente", false);
+  if (!front()) {
+    check("o jogo abre na frente", false);
+    powershell(`
+      Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+      $size = [Windows.Forms.SystemInformation]::VirtualScreen
+      $image = [Drawing.Bitmap]::new($size.Width, $size.Height)
+      try { [Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $image.Size); $image.Save('${resolve(out)}\\tela-inteira.png') } catch { "$_" }`);
+  }
 }
 const quit = () => powershell("Get-Process alvo -ErrorAction Ignore | Stop-Process -Force; exit 0");
 const toggle = (label) =>
@@ -87,7 +95,12 @@ async function setUp() {
   windowed("comum", "Prova comum", false);
   windowed("teimoso", "Prova teimosa", true);
   // A máquina de teste já vem no alto desempenho. Um PC comum vem no equilibrado.
-  powershell("powercfg /setactive 381b4222-f694-41f0-9685-ff5bb260df2e");
+  powershell(`powercfg /setactive ${BALANCED}`);
+  // No Windows 11 uma conta comum troca o plano (a parte "ajuste" confere). No Server, não: aqui fica igual ao 11.
+  console.log(powershell(`
+    powercfg /getsecuritydescriptor ActionSetActive
+    powercfg /setsecuritydescriptor ActionSetActive 'O:BAG:SYD:P(A;CI;KRKW;;;BU)(A;CI;KA;;;BA)(A;CI;KA;;;SY)(A;CI;KA;;;CO)'
+    powercfg /getsecuritydescriptor ActionSetActive`));
   before = plan();
   check("o plano de antes não é o de alto desempenho", before && before !== HIGH, before);
   limited(`${FOLDER}\\comum.exe`);
@@ -220,6 +233,13 @@ async function compareMode() {
 }
 
 async function compareTweak() {
+  // Sem mexer em permissão nenhuma: uma conta comum do Windows 11 troca o plano de energia.
+  const plans = [];
+  for (const wanted of [BALANCED, HIGH, BALANCED]) {
+    execFileSync("runas.exe", ["/trustlevel:0x20000", `powercfg /setactive ${wanted}`]);
+    plans.push(await until(() => plan() === wanted, 10));
+  }
+  check("no Windows 11, conta comum troca o plano", plans.every(Boolean), `${plans} ${powershell("powercfg /getsecuritydescriptor ActionSetActive")}`);
   const key = "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR";
   const value = () => powershell(`(Get-ItemProperty '${key}').HistoricalCaptureEnabled`);
   powershell(`

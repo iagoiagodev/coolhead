@@ -4163,6 +4163,9 @@ kbd {
   letter-spacing: -0.06em;
   line-height: 104px;
 }
+.versus.running .gain {
+  white-space: nowrap;
+}
 .versus.running .gain b {
   font-size: 72px;
   line-height: 76px;

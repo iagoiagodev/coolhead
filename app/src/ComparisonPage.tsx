@@ -193,6 +193,14 @@ export function Running(props: {
         </>
       );
     }
+    if (!mode && side == null && !props.busy) {
+      return (
+        <>
+          <h2>Conferindo {wanted}</h2>
+          <p>Leva alguns segundos.</p>
+        </>
+      );
+    }
     if (!mode && side !== next) {
       return (
         <>
@@ -201,7 +209,7 @@ export function Running(props: {
           <button
             type="button"
             className="button main large"
-            disabled={props.busy || side == null}
+            disabled={props.busy}
             onClick={() => props.change(!!next)}
           >
             {props.busy ? "Trabalhando..." : next ? "Aplicar" : "Desfazer"}
