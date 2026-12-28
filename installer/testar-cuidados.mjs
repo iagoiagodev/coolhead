@@ -30,13 +30,27 @@ const times = (name) => {
 /** Faz o Windows abrir de novo o que abre com ele, como ao entrar na conta. */
 function enter() {
   powershell(`
+    # O Windows 11 espera o PC ficar parado antes de abrir os programas, e aqui ele nunca fica.
+    $wait = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Serialize'
+    New-Item $wait -Force | Out-Null
+    Set-ItemProperty $wait StartupDelayInMSec 0 -Type DWord
+    Set-ItemProperty $wait WaitForIdleState 0 -Type DWord
     Get-Process ligado, desligado, pasta, todos -ErrorAction Ignore | Stop-Process -Force
     Stop-Process -Name explorer -Force -ErrorAction Ignore
     Start-Sleep 2
     Get-ChildItem HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\SessionInfo -ErrorAction Ignore |
       ForEach-Object { Remove-Item "$($_.PSPath)\\StartupHasBeenRun" -Recurse -ErrorAction Ignore }
-    if (-not (Get-Process explorer -ErrorAction Ignore)) { Start-Process explorer }`);
+    if (-not (Get-Process explorer -ErrorAction Ignore)) { Start-Process explorer }
+    exit 0`);
 }
+/** Para entender uma falha: quem é o shell e o que ele já marcou como aberto. */
+const shell = () =>
+  powershell(`
+    "sessão $((Get-Process -Id $PID).SessionId), usuário $env:USERNAME, " + (@(Get-CimInstance Win32_Process -Filter "Name='explorer.exe' or Name='winlogon.exe' or Name='sihost.exe'" |
+      ForEach-Object { "$($_.Name) na sessão $($_.SessionId) [$($_.CommandLine)]" }) -join ', ')
+    "shell: " + (Get-ItemProperty 'HKLM:\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon').Shell
+    Get-ChildItem HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\SessionInfo -Recurse -ErrorAction Ignore | ForEach-Object { $_.Name }
+    exit 0`);
 const toggle = (name) =>
   run(`(() => {
     const row = [...document.querySelectorAll(".upkeep li")].find((item) => item.querySelector("b").textContent === ${JSON.stringify(name)});
@@ -61,6 +75,7 @@ async function startup() {
   enter();
   const opened = await until(() => names.every((name) => times(name) === 1), 90);
   check("sem o Coolhead, o Windows abre os quatro", opened, names.map(times).join(" "));
+  if (!opened) console.log(shell());
 
   await open(true);
   await click("Otimizações");
@@ -91,7 +106,7 @@ async function startup() {
   enter();
   const back = await until(() => names.every((name) => times(name) >= 2) && times("ligado") === 3, 90);
   check("religados abrem de novo", back, names.map(times).join(" "));
-  powershell("Get-Process ligado, desligado, pasta, todos -ErrorAction Ignore | Stop-Process -Force");
+  powershell("Get-Process ligado, desligado, pasta, todos -ErrorAction Ignore | Stop-Process -Force; exit 0");
   await click("Voltar aos ajustes");
 }
 
