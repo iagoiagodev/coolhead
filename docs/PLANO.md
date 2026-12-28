@@ -206,7 +206,8 @@ com anti-cheat, o painel de dentro continua recusando e fica só a janela por ci
 
 ## Otimizações do Windows
 
-Feito na 0.3.0: a aba Otimizações com quatro ajustes do usuário, ponto de restauração, registro em disco e Desfazer.
+Feito na 0.3.0: a aba Otimizações com quatro ajustes do usuário, ponto de restauração, registro em disco e Desfazer. Na
+0.5.0: mais cinco ajustes, Inicialização, Limpeza e botões para as telas do Windows.
 O código fica em `crates/pcmon-tweaks`.
 
 | Ajuste | Onde fica | Fonte |
@@ -215,14 +216,36 @@ O código fica em `crates/pcmon-tweaks`.
 | Gravação em segundo plano | Função `AppCaptureManager` | [AppCaptureManager](https://learn.microsoft.com/uwp/api/windows.media.capture.appcapturemanager) |
 | Aceleração do mouse | Função `SystemParametersInfo`, `SPI_SETMOUSE` | [SystemParametersInfo](https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-systemparametersinfow) |
 | Otimizar jogos em janela | `HKCU\Software\Microsoft\DirectX\UserGpuPreferences`, `SwapEffectUpgradeEnable` | [A opção é documentada](https://support.microsoft.com/en-us/topic/3f006843-2c7e-4ed0-9a5e-f9389e535952); o lugar no registro, não |
+| Recomendações no menu Iniciar | `HKCU\...\Explorer\Advanced`, `Start_IrisRecommendations` (Windows 11 22H2) | [Configurações do Windows 11](https://learn.microsoft.com/windows/apps/develop/settings/settings-windows-11) |
+| Final do nome dos arquivos | `HKCU\...\Explorer\Advanced`, `HideFileExt` | [Configurações do Windows 11](https://learn.microsoft.com/windows/apps/develop/settings/settings-windows-11) |
+| Finalizar tarefa na barra | `HKCU\...\Explorer\Advanced\TaskbarDeveloperSettings`, `TaskbarEndTask` (Windows 11 23H2) | [WindowsDeveloperConfig](https://github.com/microsoft/WindowsDeveloperConfig) |
+| Animações do Windows | Função `SystemParametersInfo`, `SPI_SETCLIENTAREAANIMATION` | [SystemParametersInfo](https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-systemparametersinfow) |
+| Preferir IPv4 | `HKLM\SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters`, `DisabledComponents`, bit `0x20` | [Configurar o IPv6](https://learn.microsoft.com/troubleshoot/windows-server/networking/configure-ipv6-in-windows) |
 
-- Quem muda os ajustes do usuário é o app. O `coolhead-ajustes` cria o ponto de restauração.
-- Queda no meio: na próxima abertura, o app volta sozinho o que ficou pela metade.
+- Quem muda os ajustes do usuário é o app. O `coolhead-ajustes` cria o ponto de restauração e muda a preferência de IPv4.
+- Queda no meio: na próxima abertura, o app volta sozinho o que ficou pela metade. O IPv4 pede administrador, então
+  aparece como ligado, com Desfazer.
 - Ao desinstalar, uma janela lista os ajustes que ficaram e oferece desfazer. Só mexe no que ainda está como o Coolhead
   deixou.
 - Limite de energia e teto de clock da placa: prontos, mas desligados na opção de compilação `placa`, porque nunca foram
   testados numa placa de verdade. Sem ela, a tela esconde e o `coolhead-ajustes` recusa.
-- Falta: os ajustes que pedem administrador, o Modo Jogo e o "Testar antes e depois".
+- Inicialização: usa a mesma chave do Gerenciador de Tarefas (`Explorer\StartupApproved`), só nos programas da conta da
+  pessoa. Os de todas as contas aparecem sem chave. O valor de antes fica guardado, mas não cria ponto de restauração.
+- Limpeza: só `%LocalAppData%\Temp` e os relatórios de erro da conta, parados há mais de 7 dias. Um item só sai inteiro.
+  Atalho, junção, arquivo em uso ou que mudou depois da lista ficam onde estão.
+- Falta: o Modo Jogo e o "Testar antes e depois".
+
+Ficou de fora, e por quê:
+
+| Ajuste | Motivo |
+|---|---|
+| Serviços sob demanda, índice da busca | Sem orientação oficial da Microsoft para PC de casa |
+| Apps promovidos, busca do Bing, apps da Loja em segundo plano, funções de IA | A regra não vale no Windows Home |
+| Extras do Edge | Regra de empresa: o Edge passa a dizer que é gerenciado |
+| Plano "Desempenho Máximo", otimização de tela cheia por jogo, pacotes pequenos (Nagle) | Sem fonte oficial que garanta |
+| Teredo | O Windows já deixa desligado |
+| Hibernação | Não dá para provar o Desfazer nas máquinas de teste |
+| Miniaturas, cache da placa, Lixeira e `C:\Windows\Temp` | Não são só temporários parados há 7 dias, ou pedem administrador |
 
 Regras:
 
@@ -421,7 +444,7 @@ muda de estado no topo quando há teste rodando ou peça quente. Tudo usa leitur
 6. Sobreposição em jogo: janela nossa e painel dentro do jogo (painel e janela ligados ao app; falta testar em partida).
 7. Benchmarks de CPU, memória, disco e GPU, com resultado salvo (feito). Sempre com aviso antes.
 8. Instalador e releases: [plano](INSTALADOR.md).
-9. Otimizações do Windows (primeiros ajustes do usuário feitos).
+9. Otimizações do Windows (ajustes, inicialização e limpeza feitos; faltam o Modo Jogo e a medição).
 10. Conectar IA: leitura e pedido de teste (feito); ações depois da 9.
 
 As telas das etapas 4 a 7 dependem de desenho aprovado. O núcleo de cada uma pode ser feito antes.

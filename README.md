@@ -20,8 +20,11 @@ computador": clique em Mais informações e em Executar assim mesmo. Depois de i
   permissão do Windows, uma vez.
 - **Conectar IA:** o Claude, o ChatGPT, o Codex, o OpenBot e outros programas com MCP leem as temperaturas, os
   programas abertos e os testes, e podem pedir um teste. O teste só começa com o seu sim. Desligado por padrão.
-- **Otimizações:** liga o Modo de Jogo e a otimização de jogos em janela, desliga a gravação em segundo plano e a
-  aceleração do mouse. Cria um ponto de restauração antes, guarda o valor antigo e desfaz quando você quiser.
+- **Otimizações:** nove ajustes do Windows para jogos, menu, barra, animações e rede. Cria um ponto de restauração
+  antes, guarda o valor antigo e desfaz quando você quiser. O que o Windows só deixa mudar nas Configurações dele tem um
+  botão que leva até lá.
+- **Inicialização e Limpeza:** desliga e religa o que abre junto com o Windows, sem desinstalar, e apaga arquivos
+  temporários sem uso há mais de 7 dias, depois de mostrar a lista. A limpeza não dá para desfazer.
 - **Meu PC:** processador, placa-mãe, BIOS, memória, placa de vídeo e discos.
 - **Sem invenção:** sensor sem leitura aparece sem leitura e diz o motivo, nunca com zero ou estimativa.
 - **Overlay no jogo (experimental):** FPS, média, 1% e 0,1% low e temperaturas, em cinco estilos, com

@@ -8,7 +8,7 @@ on:
         required: true
       de:
         description: Etiqueta do release antigo, com o serviço de antes
-        default: v0.3.0
+        default: v0.4.0
 permissions:
   # Rascunhos só aparecem para quem pode escrever.
   contents: write
@@ -62,6 +62,37 @@ jobs:
         if: always()
         with:
           name: ajustes
+          path: resultado
+          retention-days: 7
+  # O que abre com o Windows e os arquivos temporários, com programas e arquivos nossos.
+  cuidados:
+    runs-on: windows-11-arm
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Baixar o instalador
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release }}
+        run: gh release download "$env:TAG" --repo "$env:GITHUB_REPOSITORY" --pattern Coolhead-Setup.exe --dir baixado
+      - name: Instalar
+        run: |
+          $setup = Start-Process baixado/Coolhead-Setup.exe '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
+          $null = $setup.Handle
+          if (-not $setup.WaitForExit(420000)) { throw 'o instalador travou' }
+          if ($setup.ExitCode) { throw "o instalador saiu com $($setup.ExitCode)" }
+          Get-Process Coolhead -ErrorAction Ignore | Stop-Process -Force
+      - name: Desligar, religar e limpar
+        run: node installer/testar-cuidados.mjs "$env:LOCALAPPDATA\Coolhead\current" resultado
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cuidados
           path: resultado
           retention-days: 7
   # O serviço sem administrador: FPS de um programa nosso, discos, arquivo trocado e desinstalação.

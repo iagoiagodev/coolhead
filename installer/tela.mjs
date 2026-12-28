@@ -39,6 +39,20 @@ export const powershell = (command) =>
     encoding: "utf8",
   }).trim();
 
+/** Cria um programa nosso, que anota numa linha de `<caminho>.txt` cada vez que abre e fica aberto. */
+export const program = (path, name) =>
+  powershell(`
+    Add-Type -OutputType WindowsApplication -OutputAssembly '${path}' -TypeDefinition @'
+      [assembly: System.Reflection.AssemblyTitle("${name}")]
+      static class Program {
+        static void Main() {
+          string self = System.Reflection.Assembly.GetExecutingAssembly().Location;
+          System.IO.File.AppendAllText(self + ".txt", "abriu\\n");
+          System.Threading.Thread.Sleep(System.Threading.Timeout.Infinite);
+        }
+      }
+'@`);
+
 let page;
 /**
  * Abre o app e entra na tela dele. `first` passa pela tela de boas-vindas.

@@ -5,27 +5,52 @@ use std::ffi::c_void;
 use anyhow::{Result, bail};
 use windows::Media::Capture::AppCaptureManager;
 use windows::Win32::Foundation::ERROR_FILE_NOT_FOUND;
+use windows::Win32::UI::Shell::{SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify};
 use windows::Win32::UI::WindowsAndMessaging::{
-    SPI_GETMOUSE, SPI_SETMOUSE, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SYSTEM_PARAMETERS_INFO_ACTION,
+    SPI_GETCLIENTAREAANIMATION, SPI_GETMOUSE, SPI_SETCLIENTAREAANIMATION, SPI_SETMOUSE,
+    SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SYSTEM_PARAMETERS_INFO_ACTION,
     SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
 };
 use windows_registry::{CURRENT_USER, Key, LOCAL_MACHINE};
 
 use crate::{Tweak, Value};
 
-/// <https://learn.microsoft.com/windows/apps/develop/settings/settings-windows-11>
 const GAME_BAR: &str = r"Software\Microsoft\GameBar";
-const GAME_MODE: &str = "AutoGameModeEnabled";
+const EXPLORER: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
+const TASKBAR: &str =
+    r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\TaskbarDeveloperSettings";
 /// O Windows guarda aqui as opções padrão de vídeo, como `Nome=1;Outro=0;`.
 const DIRECTX: &str = r"Software\Microsoft\DirectX\UserGpuPreferences";
 const DIRECTX_VALUE: &str = "DirectXUserGlobalSettings";
 const WINDOWED: &str = "SwapEffectUpgradeEnable";
 const FIRST_WINDOWS_11: u32 = 22000;
+const WINDOWS_11_22H2: u32 = 22621;
+const WINDOWS_11_23H2: u32 = 22631;
+
+/// Os que são um 0 ou 1 no registro: pasta, nome e o primeiro Windows que tem.
+///
+/// - <https://learn.microsoft.com/windows/apps/develop/settings/settings-windows-11>
+/// - <https://learn.microsoft.com/openspecs/windows_protocols/ms-gppref/3c837e92-016e-4148-86e5-b4f0381a757f>
+/// - <https://github.com/microsoft/WindowsDeveloperConfig>, para finalizar tarefa
+fn switch(tweak: Tweak) -> Option<(&'static str, &'static str, u32)> {
+    Some(match tweak {
+        Tweak::GameMode => (GAME_BAR, "AutoGameModeEnabled", 0),
+        Tweak::StartRecommendations => (EXPLORER, "Start_IrisRecommendations", WINDOWS_11_22H2),
+        Tweak::HiddenExtensions => (EXPLORER, "HideFileExt", 0),
+        Tweak::TaskbarEndTask => (TASKBAR, "TaskbarEndTask", WINDOWS_11_23H2),
+        _ => return None,
+    })
+}
 
 /// `None` quando o ajuste não existe neste PC.
 pub fn read(tweak: Tweak) -> Result<Option<Value>> {
+    if let Some((path, name, first_build)) = switch(tweak) {
+        if windows_build() < first_build {
+            return Ok(None);
+        }
+        return read_switch(path, name).map(Some);
+    }
     Ok(match tweak {
-        Tweak::GameMode => Some(read_game_mode()?),
         // Edição do Windows sem gravação de jogos: a chamada nem existe.
         Tweak::BackgroundRecording => AppCaptureManager::GetCurrentSettings()
             .and_then(|settings| settings.IsHistoricalCaptureEnabled())
@@ -41,20 +66,31 @@ pub fn read(tweak: Tweak) -> Result<Option<Value>> {
             Some(value) => Value::Number(value),
             None => Value::Missing,
         }),
-        Tweak::PowerLimit | Tweak::ClockCeiling => bail!("não é ajuste do usuário"),
+        Tweak::Animations => {
+            let mut on = 0;
+            let slot = (&raw mut on).cast::<c_void>();
+            system_parameter(SPI_GETCLIENTAREAANIMATION, slot, Default::default())?;
+            Some(Value::Number((on != 0).into()))
+        }
+        _ => bail!("não é ajuste do usuário"),
     })
 }
 
 pub fn write(tweak: Tweak, value: Value) -> Result<()> {
+    if let Some((path, name, _)) = switch(tweak) {
+        match value {
+            Value::Number(on @ 0..=1) => CURRENT_USER.create(path)?.set_u32(name, on)?,
+            Value::Missing if read_switch(path, name)? == Value::Missing => {}
+            Value::Missing => CURRENT_USER.create(path)?.remove_value(name)?,
+            _ => bail!("valor fora da lista"),
+        }
+        if tweak == Tweak::HiddenExtensions {
+            // SAFETY: sem ponteiros. Pede às pastas abertas para se redesenharem.
+            unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None) };
+        }
+        return Ok(());
+    }
     match (tweak, value) {
-        (Tweak::GameMode, Value::Number(on @ 0..=1)) => {
-            CURRENT_USER.create(GAME_BAR)?.set_u32(GAME_MODE, on)?;
-        }
-        (Tweak::GameMode, Value::Missing) => {
-            if read_game_mode()? != Value::Missing {
-                CURRENT_USER.create(GAME_BAR)?.remove_value(GAME_MODE)?;
-            }
-        }
         (Tweak::BackgroundRecording, Value::Number(on @ 0..=1)) => {
             let settings = AppCaptureManager::GetCurrentSettings()?;
             settings.SetIsHistoricalCaptureEnabled(on == 1)?;
@@ -67,6 +103,12 @@ pub fn write(tweak: Tweak, value: Value) -> Result<()> {
                 SPIF_UPDATEINIFILE | SPIF_SENDCHANGE,
             )?;
         }
+        // Aqui o Windows recebe o valor no lugar do ponteiro.
+        (Tweak::Animations, Value::Number(on @ 0..=1)) => system_parameter(
+            SPI_SETCLIENTAREAANIMATION,
+            std::ptr::without_provenance_mut(on as usize),
+            SPIF_UPDATEINIFILE | SPIF_SENDCHANGE,
+        )?,
         (Tweak::WindowedGames, Value::Number(on @ 0..=1)) => write_directx(Some(on))?,
         (Tweak::WindowedGames, Value::Missing) => write_directx(None)?,
         _ => bail!("valor fora da lista"),
@@ -75,7 +117,7 @@ pub fn write(tweak: Tweak, value: Value) -> Result<()> {
 }
 
 /// Não existir é um valor; qualquer outra falha é erro.
-fn existing<T>(result: windows_registry::Result<T>) -> Result<Option<T>> {
+pub(crate) fn existing<T>(result: windows_registry::Result<T>) -> Result<Option<T>> {
     match result {
         Ok(value) => Ok(Some(value)),
         Err(error) if error.code().0 == ERROR_FILE_NOT_FOUND.to_hresult().0 => Ok(None),
@@ -93,8 +135,8 @@ fn read_from<T>(
     }
 }
 
-fn read_game_mode() -> Result<Value> {
-    Ok(read_from(GAME_BAR, |key| key.get_u32(GAME_MODE))?.map_or(Value::Missing, Value::Number))
+fn read_switch(path: &str, name: &str) -> Result<Value> {
+    Ok(read_from(path, |key| key.get_u32(name))?.map_or(Value::Missing, Value::Number))
 }
 
 fn read_directx() -> Result<Option<String>> {
@@ -139,8 +181,17 @@ fn mouse_info(
     mouse: &mut [i32; 3],
     flags: SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
 ) -> Result<()> {
-    // SAFETY: as duas ações usam três inteiros, que vivem durante a chamada.
-    unsafe { SystemParametersInfoW(action, 0, Some(mouse.as_mut_ptr().cast::<c_void>()), flags)? };
+    system_parameter(action, mouse.as_mut_ptr().cast(), flags)
+}
+
+/// <https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-systemparametersinfow>
+fn system_parameter(
+    action: SYSTEM_PARAMETERS_INFO_ACTION,
+    value: *mut c_void,
+    flags: SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+) -> Result<()> {
+    // SAFETY: cada ação recebe daqui de dentro o tipo que pede, vivo durante a chamada.
+    unsafe { SystemParametersInfoW(action, 0, Some(value), flags)? };
     Ok(())
 }
 
@@ -179,6 +230,9 @@ mod tests {
             (Tweak::MouseAcceleration, Value::Number(0)),
             (Tweak::BackgroundRecording, Value::Missing),
             (Tweak::PowerLimit, Value::Number(100_000)),
+            (Tweak::PreferIpv4, Value::Number(0x20)),
+            (Tweak::Animations, Value::Missing),
+            (Tweak::HiddenExtensions, Value::Number(2)),
         ] {
             assert!(write(tweak, value).is_err());
         }
@@ -187,7 +241,7 @@ mod tests {
     /// Só lê.
     #[test]
     fn reads_this_pc() {
-        for tweak in Tweak::ALL.into_iter().filter(|tweak| !tweak.is_card()) {
+        for tweak in Tweak::ALL.into_iter().filter(|tweak| !tweak.needs_admin()) {
             println!("{tweak:?}: {:?}", read(tweak).unwrap());
         }
     }

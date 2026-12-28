@@ -21,6 +21,10 @@ serde = { version = "1.0.230", features = ["derive"] }
 windows = { version = "0.62.2", features = [
     "Media_Capture",
     "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Environment",
+    "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
 windows-registry = "0.101.0"

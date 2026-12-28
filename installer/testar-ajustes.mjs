@@ -13,13 +13,19 @@ prepare(app, out, "ajustes.txt");
 const settings = () =>
   JSON.parse(
     powershell(`
-      function Get-Value($Path, $Name) { (Get-ItemProperty "HKCU:\\$Path" -ErrorAction Ignore).$Name }
+      function Get-Value($Path, $Name, $Root = 'HKCU:') { (Get-ItemProperty "$Root\\$Path" -ErrorAction Ignore).$Name }
+      $explorer = 'Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced'
       $mouse = 'Control Panel\\Mouse'
       ConvertTo-Json @{
         jogo = Get-Value 'Software\\Microsoft\\GameBar' 'AutoGameModeEnabled'
         gravacao = Get-Value 'Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR' 'HistoricalCaptureEnabled'
         mouse = "$(Get-Value $mouse 'MouseThreshold1') $(Get-Value $mouse 'MouseThreshold2') $(Get-Value $mouse 'MouseSpeed')"
         janela = Get-Value 'Software\\Microsoft\\DirectX\\UserGpuPreferences' 'DirectXUserGlobalSettings'
+        recomendacoes = Get-Value $explorer 'Start_IrisRecommendations'
+        extensoes = Get-Value $explorer 'HideFileExt'
+        finalizar = Get-Value "$explorer\\TaskbarDeveloperSettings" 'TaskbarEndTask'
+        animacoes = "$(Get-Value 'Control Panel\\Desktop' 'UserPreferencesMask')"
+        ipv4 = Get-Value 'SYSTEM\\CurrentControlSet\\Services\\Tcpip6\\Parameters' 'DisabledComponents' 'HKLM:'
       }`),
   );
 const same = (what, expected) => {
@@ -29,9 +35,35 @@ const same = (what, expected) => {
 const points = () =>
   Number(powershell("@(Get-ComputerRestorePoint | Where-Object Description -like 'Coolhead*').Count"));
 
-const undoable = () => run(`document.querySelectorAll(".choices .undo:enabled").length`);
-const choose = () =>
-  run(`(() => { const all = document.querySelectorAll(".choices input"); all.forEach((item) => item.click()); return all.length; })()`);
+const TOTAL = 9;
+const GROUPS = [
+  ["Recomendado", "Jogos", 4],
+  ["Recomendado", "Menu e barra", 3],
+  ["Avançado", "Desempenho", 1],
+  ["Avançado", "Rede", 1],
+];
+/** Escolhe tudo o que dá para escolher, passando por cada grupo. */
+async function choose(photo) {
+  let all = 0;
+  for (const [level, group, total] of GROUPS) {
+    await click(level);
+    await click(group);
+    const found = await run(
+      `(() => { const list = document.querySelectorAll(".choices input"); list.forEach((item) => item.click()); return list.length; })()`,
+    );
+    if (found !== total) check(`ajustes em ${group}`, false, `${found}`);
+    all += found;
+    await sleep(300);
+    if (photo) await picture(`1-${group.toLowerCase().replaceAll(" ", "-")}`);
+  }
+  return all;
+}
+/** Aplica e espera a tela contar `TOTAL` ligados. */
+const applied = async () => {
+  await click("O que mudou");
+  const done = await shows(`${TOTAL} ajustes ligados`, 180);
+  return !!done;
+};
 
 async function openTweaks(first) {
   await open(first);
@@ -57,19 +89,22 @@ function answer(content, button = 0) {
 }
 
 async function main() {
-  // Num Windows novo a gravação já vem desligada: liga para ter o que mudar.
+  // Parte de um Windows com tudo ligado, para ter o que mudar.
   powershell(`
     $key = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR'
     if (-not (Test-Path $key)) { New-Item $key -Force | Out-Null }
-    Set-ItemProperty $key HistoricalCaptureEnabled 1 -Type DWord`);
+    Set-ItemProperty $key HistoricalCaptureEnabled 1 -Type DWord
+    Set-ItemProperty HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced HideFileExt 1 -Type DWord
+    Add-Type -Namespace Win -Name Look -MemberDefinition @'
+      [DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint action, uint a, IntPtr b, uint flags);
+'@
+    [void][Win.Look]::SystemParametersInfo(0x1043, 0, 1, 3)`);
   const before = settings();
   check("antes", true, JSON.stringify(before));
 
   await openTweaks(true);
-  const chosen = await choose();
-  await sleep(300);
-  await picture("1-lista");
-  check("os quatro ajustes na lista", chosen === 4, `${chosen}`);
+  const chosen = await choose(true);
+  check("os nove ajustes na lista", chosen === TOTAL, `${chosen}`);
   check("a placa de vídeo fica de fora", !(await text()).includes("Placa de vídeo"));
   await click("Aplicar");
   same("escolher não muda nada", before);
@@ -81,14 +116,26 @@ async function main() {
   check("proteção desligada: nenhum ponto", points() === 0);
 
   await click("Ligar proteção e tentar de novo");
-  check("aplica os quatro", await until(async () => (await undoable()) === 4, 180), `${await undoable()}`);
+  check("aplica os nove", await applied());
   await picture("4-aplicado");
-  const after = { jogo: 1, gravacao: 0, mouse: "0 0 0", janela: `${before.janela ?? ""}SwapEffectUpgradeEnable=1;` };
-  same("o Windows guardou os quatro", after);
+  const mask = before.animacoes.split(" ").map(Number);
+  // O bit das animações nas janelas.
+  mask[4] &= ~2;
+  const after = {
+    jogo: 1,
+    gravacao: 0,
+    mouse: "0 0 0",
+    janela: `${before.janela ?? ""}SwapEffectUpgradeEnable=1;`,
+    recomendacoes: 0,
+    extensoes: 0,
+    finalizar: 1,
+    animacoes: mask.join(" "),
+    ipv4: (before.ipv4 ?? 0) | 0x20,
+  };
+  same("o Windows guardou os nove", after);
   check("ponto de restauração na lista do Windows", points() === 1);
 
   powershell("Set-ItemProperty HKCU:\\Software\\Microsoft\\GameBar AutoGameModeEnabled 0 -Type DWord");
-  await click("O que mudou");
   await click("Desfazer tudo");
   check("outro programa mudou: pergunta", await shows("Outro programa mudou isto depois"));
   await picture("5-outro-programa");
@@ -101,10 +148,9 @@ async function main() {
   // Queda no meio: o registro diz "ia mudar", o valor já mudou e o app morreu.
   await click("Voltar aos ajustes");
   await choose();
-  await sleep(300);
   await click("Aplicar");
   await click("Criar ponto e aplicar");
-  check("aplica de novo no mesmo dia", await until(async () => (await undoable()) === 4, 180));
+  check("aplica de novo no mesmo dia", await applied());
   check("segundo ponto criado", points() === 2);
   same("valores aplicados de novo", after);
   kill();
@@ -114,19 +160,25 @@ async function main() {
   await openTweaks();
   check("avisa que resolveu a queda", await shows("ficou pela metade"));
   await picture("7-recuperado");
+  // O do PC inteiro pede administrador para voltar, então espera a pessoa.
+  same("depois da queda, só o de administrador fica", { ...before, ipv4: after.ipv4 });
+  await click("O que mudou");
+  await click("Desfazer");
+  check("desfaz o que ficou", await shows("Nenhum ajuste ligado pelo Coolhead", 60));
   same("depois da queda, tudo como antes", before);
+
+  await click("Voltar aos ajustes");
 
   // Desinstalar com ajustes ligados: pergunta, e só desfaz com o sim.
   await choose();
-  await sleep(300);
   await click("Aplicar");
   await click("Criar ponto e aplicar");
-  check("aplica antes de desinstalar", await until(async () => (await undoable()) === 4, 180));
+  check("aplica antes de desinstalar", await applied());
   kill();
   await sleep(2000);
   check("desinstala", uninstall() === "0");
   const question = answer("Quer desfazer agora", 6);
-  check("ao desinstalar, pergunta dos ajustes", question.includes("Aceleração do mouse"), question);
+  check("ao desinstalar, pergunta dos ajustes", question.includes("Aceleração do mouse") && question.includes("IPv4"), question);
   check("conta que desfez", answer("tudo voltou ao que era antes") !== "");
   same("desinstalado, tudo como antes", before);
   const left = () =>

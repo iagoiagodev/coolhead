@@ -13,6 +13,7 @@ import type { Outcome, PcSetup, Range, Run, Score } from "./bench";
 import type { AiApp, AiInfo } from "./ai";
 import type { Now, Played, SessionsInfo } from "./played";
 import type { Snapshot, SystemInfo } from "./types";
+import type { Found, StartupInfo } from "./maintenance";
 import type { Entry, TweaksInfo, TweakStatus } from "./tweaks";
 import type { BenchInfo, BenchPc } from "./useBench";
 
@@ -452,6 +453,11 @@ export function demoTweaks(state: string): TweaksInfo {
     { tweak: "gravacao", now: { number: 0 }, on: false, changed: false },
     { tweak: "mouse", now: { mouse: [6, 10, 1] }, on: false, changed: false },
     { tweak: "janela", now: "missing", on: false, changed: false },
+    { tweak: "recomendacoes", now: "missing", on: false, changed: false },
+    { tweak: "extensoes", now: { number: 0 }, on: false, changed: false },
+    { tweak: "finalizar-tarefa", now: "missing", on: false, changed: false },
+    { tweak: "animacoes", now: { number: 1 }, on: false, changed: false },
+    { tweak: "ipv4", now: "missing", on: false, changed: false },
     { tweak: "placa-energia", now: { number: 115_000 }, on: false, changed: false },
     { tweak: "placa-clock", now: "missing", on: false, changed: false },
   ];
@@ -487,6 +493,48 @@ export function demoTweaks(state: string): TweaksInfo {
     entries.unshift({ ...entries[0], tweak: "mouse", before, after: { mouse: [0, 0, 0] }, at: ago(8) });
     return { ...info, items: items.map((item) => (item.tweak === "mouse" ? mouse : item)) };
   }
-  if (state === "sem-placa") return { ...info, items: items.slice(0, 4), card: null };
+  if (state === "sem-placa") {
+    return { ...info, items: items.filter(({ tweak }) => !tweak.startsWith("placa")), card: null };
+  }
   return info;
+}
+
+export function demoStartup(): StartupInfo {
+  const GB = 1024 ** 3;
+  const program = (name: string, file: string, on: boolean, memory: number | null, shared = false) => ({
+    id: `Run\\${name}`,
+    name,
+    path: `C:\\Exemplo\\${file}.exe`,
+    on,
+    shared,
+    memory_bytes: memory && memory * GB,
+  });
+  return {
+    programs: [
+      program("Chat de voz", "chat", true, 0.6),
+      program("Loja de jogos", "loja", false, 0.3),
+      program("Música", "musica", false, null),
+      program("Nuvem de arquivos", "onedrive", true, 0.3),
+      program("Controle de áudio", "wavelink", true, null, true),
+    ],
+    changes: [
+      { id: "Run\\Loja de jogos", name: "Loja de jogos", on: false, at: Date.now() - 300_000, until: null },
+    ],
+  };
+}
+
+export function demoCleanup(): Found[] {
+  const file = (index: number): [string, number] => [
+    `C:\\Exemplo\\Temp\\pasta-${index}`,
+    (900 - index * 60) * 1024 ** 2,
+  ];
+  return [
+    { group: "temp", bytes: 3.1 * 1024 ** 3, total: 212, items: Array.from({ length: 12 }, (_, i) => file(i)) },
+    {
+      group: "reports",
+      bytes: 0.4 * 1024 ** 3,
+      total: 1,
+      items: [["C:\\Exemplo\\CrashDumps\\programa.dmp", 0.4 * 1024 ** 3]],
+    },
+  ];
 }

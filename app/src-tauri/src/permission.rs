@@ -1,5 +1,6 @@
 //! Pede permissão de administrador ao Windows: serviço dos sensores e ajustes.
 
+use std::ffi::OsStr;
 use std::fs::{File, OpenOptions};
 use std::io::{Error, ErrorKind, Result};
 use std::os::windows::fs::OpenOptionsExt;
@@ -121,7 +122,12 @@ pub fn run_as_admin(name: &str, args: &str) -> Result<Option<u32>> {
 /// A Restauração do Sistema do Windows. O pedido de administrador, se houver, é dela.
 pub fn open_system_restore() -> Result<()> {
     let windows = std::env::var_os("SystemRoot").ok_or(ErrorKind::NotFound)?;
-    let file = HSTRING::from(Path::new(&windows).join(r"System32\rstrui.exe").as_os_str());
+    open(Path::new(&windows).join(r"System32\rstrui.exe").as_os_str())
+}
+
+/// Abre um programa ou uma tela do Windows. Quem chama só passa endereços escritos no código.
+pub fn open(address: &OsStr) -> Result<()> {
+    let file = HSTRING::from(address);
     let mut request = SHELLEXECUTEINFOW {
         cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
         lpVerb: w!("open"),

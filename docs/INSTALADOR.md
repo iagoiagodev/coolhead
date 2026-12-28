@@ -76,7 +76,8 @@ A Sandbox [não existe no Windows Home](https://learn.microsoft.com/en-us/window
    para outra e desinstalação. É Windows Server e pode já ter o WebView2, então não prova tudo.
 2. Windows 11 do GitHub Actions (ARM, com o app de x64 emulado): `installer/testar-ajustes.mjs` usa a aba Otimizações
    do app instalado e confere no Windows os valores, o ponto de restauração, o Desfazer, a queda no meio e a pergunta
-   ao desinstalar.
+   ao desinstalar. `installer/testar-cuidados.mjs` faz o mesmo com a Inicialização e a Limpeza, com programas e arquivos
+   nossos.
 3. `installer/testar-leitura.mjs`: app sem administrador, FPS comparado com o de um programa nosso, gravação, overlay,
    discos, quedas, arquivos trocados e desinstalação.
 4. `installer/testar-atualizacao.ps1 -Package`: vem de uma versão publicada com o serviço antigo, recusa e aceita o

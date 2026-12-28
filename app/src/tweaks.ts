@@ -1,5 +1,6 @@
 // Textos e contas da tela Otimizações. O Rust manda só os valores.
 import { when } from "./bench.ts";
+import type { WindowsPage } from "./maintenance";
 import type { IconName } from "./parts";
 
 export type TweakId =
@@ -7,6 +8,11 @@ export type TweakId =
   | "gravacao"
   | "mouse"
   | "janela"
+  | "recomendacoes"
+  | "extensoes"
+  | "finalizar-tarefa"
+  | "animacoes"
+  | "ipv4"
   | "placa-energia"
   | "placa-clock";
 export type TweakValue = "missing" | { number: number } | { mouse: [number, number, number] };
@@ -41,7 +47,7 @@ export interface TweaksInfo {
 }
 export type Outcome =
   | { kind: "done"; failed: TweakId[] }
-  | { kind: "refused" | "protection_off" | "no_restore" | "no_point" | "card_refused" | "failed" }
+  | { kind: "refused" | "protection_off" | "no_restore" | "no_point" | "card_refused" | "network_refused" | "failed" }
   | { kind: "changed"; tweaks: TweakId[] };
 
 interface Text {
@@ -52,7 +58,10 @@ interface Text {
   short: string;
   expect: string;
   warns?: true;
-  feminine?: true;
+  /** Como se lê o 1 e o 0. Sem isto, "Ligado" e "Desligado". */
+  words?: [string, string];
+  /** Só vale depois de reiniciar o PC. */
+  restart?: true;
 }
 export const TEXTS: Record<TweakId, Text> = {
   "modo-jogo": {
@@ -67,21 +76,55 @@ export const TEXTS: Record<TweakId, Text> = {
     short: "Gravação em segundo plano",
     expect: "Não dá mais para salvar o que já passou",
     warns: true,
-    feminine: true,
+    words: ["Ligada", "Desligada"],
   },
   mouse: {
     name: "Desligar a aceleração do mouse",
     about: "O cursor anda igual com a mão rápida ou devagar",
     short: "Aceleração do mouse",
     expect: "A mira muda. Leva uns dias para acostumar",
-    feminine: true,
+    words: ["Ligada", "Desligada"],
   },
   janela: {
     name: "Otimizar jogos em janela",
     about: "Menos atraso em jogos DirectX 10 e 11",
     short: "Otimização de jogos em janela",
     expect: "Feche e abra o jogo depois",
-    feminine: true,
+    words: ["Ligada", "Desligada"],
+  },
+  recomendacoes: {
+    name: "Tirar recomendações do menu Iniciar",
+    about: "Dicas, atalhos e aplicativos sugeridos somem do menu",
+    short: "Recomendações no menu Iniciar",
+    expect: "Pode esconder também os arquivos recentes",
+    words: ["Ligadas", "Desligadas"],
+  },
+  extensoes: {
+    name: "Mostrar o final do nome dos arquivos",
+    about: "Você vê se é .pdf ou .exe antes de abrir",
+    short: "Final do nome dos arquivos",
+    expect: "Ao renomear, não apague o final",
+    words: ["Escondido", "À mostra"],
+  },
+  "finalizar-tarefa": {
+    name: "Finalizar tarefa pela barra",
+    about: "Botão direito no programa da barra para fechar o que travou",
+    short: "Finalizar tarefa na barra",
+    expect: "Fecha na hora, sem salvar nada",
+  },
+  animacoes: {
+    name: "Desligar as animações do Windows",
+    about: "Janelas e menus aparecem sem efeito",
+    short: "Animações do Windows",
+    expect: "Parece mais rápido, mas não muda o jogo",
+    words: ["Ligadas", "Desligadas"],
+  },
+  ipv4: {
+    name: "Preferir o endereço IPv4",
+    about: "O Windows tenta primeiro o tipo de endereço mais antigo",
+    short: "Preferência de endereço",
+    expect: "Só ajuda se o IPv6 da sua internet falha. Precisa reiniciar",
+    restart: true,
   },
   "placa-energia": {
     name: "Limite de energia da placa",
@@ -99,25 +142,128 @@ export const TEXTS: Record<TweakId, Text> = {
   },
 };
 
-export type Group = "jogos" | "placa";
-export const GROUPS: { id: Group; name: string; icon: IconName; tweaks: TweakId[] }[] = [
-  { id: "jogos", name: "Jogos", icon: "jogos", tweaks: ["modo-jogo", "gravacao", "mouse", "janela"] },
-  { id: "placa", name: "Placa de vídeo", icon: "gpu", tweaks: ["placa-energia", "placa-clock"] },
+/** O que o Windows Home só deixa mudar nas Configurações dele. O Coolhead leva até a tela certa. */
+export interface WindowsSetting {
+  page: WindowsPage;
+  name: string;
+  about: string;
+  expect: string;
+  warns?: true;
+}
+const DELIVERY: WindowsSetting = {
+  page: "delivery",
+  name: "Não enviar atualizações para outros PCs",
+  about: "Na tela que abre: Permitir downloads de outros dispositivos",
+  expect: "Sobra internet para o jogo quando você está online",
+};
+const PRIVACY: WindowsSetting[] = [
+  {
+    page: "diagnostics",
+    name: "Enviar só os dados de diagnóstico exigidos",
+    about: "Na tela que abre: Enviar dados de diagnóstico opcionais",
+    expect: "A Microsoft recebe menos sobre o uso do PC",
+  },
+  {
+    page: "activity",
+    name: "Não guardar o histórico de atividades",
+    about: "Na tela que abre: Armazenar meu histórico de atividades",
+    expect: "O Windows para de anotar o que você abriu",
+  },
+  {
+    page: "location",
+    name: "Desligar a localização",
+    about: "Na tela que abre: Serviços de localização",
+    expect: "Mapas e clima deixam de saber onde você está",
+    warns: true,
+  },
+  {
+    page: "advertising",
+    name: "Desligar o código de anúncios",
+    about: "Na tela que abre: identificação de anúncio",
+    expect: "Os anúncios continuam, só ficam menos pessoais",
+  },
 ];
+const WIDGETS: WindowsSetting = {
+  page: "taskbar",
+  name: "Tirar os Widgets da barra",
+  about: "Na tela que abre: Widgets",
+  expect: "Clima e notícias somem da barra",
+};
+const GRAPHICS: WindowsSetting[] = [
+  {
+    page: "graphics",
+    name: "Deixar a placa organizar a própria fila",
+    about: "Na tela que abre: agendamento de GPU por hardware",
+    expect: "Precisa reiniciar. Pode não mudar nada",
+    warns: true,
+  },
+  {
+    page: "graphics",
+    name: "Usar sempre a placa de vídeo dedicada",
+    about: "Na tela que abre: escolha o jogo e Alto desempenho",
+    expect: "Em notebook, a bateria acaba antes",
+  },
+];
+
+export type Level = "recomendado" | "avancado";
+export type Group = "jogos" | "desempenho" | "privacidade" | "menu" | "rede" | "placa";
+const NAMES: Record<Group, [string, IconName]> = {
+  jogos: ["Jogos", "jogos"],
+  desempenho: ["Desempenho", "testes"],
+  privacidade: ["Privacidade", "escudo"],
+  menu: ["Menu e barra", "app"],
+  rede: ["Rede", "rede"],
+  placa: ["Placa de vídeo", "gpu"],
+};
+type Place = [Group, TweakId[], WindowsSetting[]];
+const LISTS: Record<Level, Place[]> = {
+  recomendado: [
+    ["jogos", ["modo-jogo", "gravacao", "mouse", "janela"], []],
+    ["desempenho", [], [DELIVERY]],
+    ["privacidade", [], PRIVACY],
+    ["menu", ["recomendacoes", "extensoes", "finalizar-tarefa"], [WIDGETS]],
+  ],
+  avancado: [
+    ["jogos", [], GRAPHICS],
+    ["desempenho", ["animacoes"], []],
+    ["rede", ["ipv4"], []],
+    ["placa", ["placa-energia", "placa-clock"], []],
+  ],
+};
+
+/** Os grupos de um nível. Ajuste que não existe neste PC não aparece. */
+export const groupsOf = (level: Level, items: TweakStatus[]) =>
+  LISTS[level]
+    .map(([id, tweaks, settings]) => ({
+      id,
+      name: NAMES[id][0],
+      icon: NAMES[id][1],
+      items: tweaks.flatMap((tweak) => items.filter((item) => item.tweak === tweak)),
+      settings,
+    }))
+    .filter(({ items, settings }) => items.length + settings.length);
+
+/** O bit que faz o Windows tentar o IPv4 primeiro. */
+const IPV4_FIRST = 0x20;
 
 /** O valor como a pessoa lê. */
 export function valueText(tweak: TweakId, value: TweakValue): string {
+  if (tweak === "ipv4") {
+    const first = typeof value === "object" && "number" in value && value.number & IPV4_FIRST;
+    return first ? "IPv4 primeiro" : "Padrão do Windows";
+  }
   if (value === "missing") return tweak === "placa-clock" ? "Sem teto" : "Padrão do Windows";
   const on = "mouse" in value ? value.mouse[2] : value.number;
   if (tweak === "placa-energia") return `${Math.round(on / 1000)} W`;
   if (tweak === "placa-clock") return `${on.toLocaleString("pt-BR")} MHz`;
-  return `${on ? "Ligad" : "Desligad"}${TEXTS[tweak].feminine ? "a" : "o"}`;
+  return (TEXTS[tweak].words ?? ["Ligado", "Desligado"])[on ? 0 : 1];
 }
 
 /** O valor que o ajuste põe. Os da placa vêm da escolha da pessoa. */
 export function target(tweak: TweakId, chosen?: number): TweakValue {
   if (tweak === "mouse") return { mouse: [0, 0, 0] };
-  if (tweak === "gravacao") return { number: 0 };
+  if (tweak === "ipv4") return { number: IPV4_FIRST };
+  if (["gravacao", "recomendacoes", "extensoes", "animacoes"].includes(tweak)) return { number: 0 };
   return { number: chosen ?? 1 };
 }
 
@@ -152,11 +298,13 @@ export function moment(at: number, today: Date): string {
   return `${day}, ${time}`;
 }
 
+export function undoneText(until: number, today: Date): string {
+  const at = moment(until, today);
+  return at.startsWith("hoje") ? `Desfeito ${at}` : `Desfeito em ${at}`;
+}
+
 export function endText({ tweak, state, until }: Entry, today: Date): string {
-  if (state === "undone" && until != null) {
-    const at = moment(until, today);
-    return at.startsWith("hoje") ? `Desfeito ${at}` : `Desfeito em ${at}`;
-  }
+  if (state === "undone" && until != null) return undoneText(until, today);
   return tweak.startsWith("placa") ? "Acabou ao reiniciar o PC" : "Voltou fora do Coolhead";
 }
 
@@ -173,6 +321,7 @@ export function problemText(outcome: Outcome, undoing: boolean): string | null {
     refused: "Você não deu a permissão. Nada mudou.",
     no_restore: "Este Windows não tem ponto de restauração. Sem ele, o Coolhead não aplica ajustes.",
     no_point: "O Windows não criou o ponto de restauração. Nada mudou.",
+    network_refused: "O Windows não aceitou a preferência de endereço. Nada mudou.",
     card_refused: "A placa de vídeo não aceitou o ajuste. Nada mudou.",
     failed: "O programa de ajustes não terminou. Confira a lista antes de tentar de novo.",
   }[outcome.kind];

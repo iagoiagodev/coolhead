@@ -1,0 +1,162 @@
+// Usa a Inicialização e a Limpeza do Coolhead instalado e confere no Windows o que mudou.
+// SÓ para máquina descartável com Windows 11: muda o que abre com o Windows e apaga arquivos temporários.
+// node testar-cuidados.mjs <pasta do app> <pasta do resultado>
+import { existsSync, mkdirSync, openSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { check, click, finish, open, picture, powershell, prepare, program, run, shows, sleep, text, until } from "./tela.mjs";
+
+const [, , app, out] = process.argv;
+const LOCAL = process.env.LOCALAPPDATA;
+const TEMP = `${LOCAL}\\Temp`;
+// Fora das pastas que o Coolhead limpa.
+const OUTSIDE = `${process.env.USERPROFILE}\\prova`;
+const DOWNLOADS = `${process.env.USERPROFILE}\\Downloads`;
+prepare(app, out, "cuidados.txt");
+
+const RUN = "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+/** O começo do valor que liga e desliga cada um, lido sem passar pelo Coolhead. */
+const switches = () =>
+  powershell(`
+    $base = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved'
+    function Get-First($Key, $Name) {
+      $value = (Get-ItemProperty "$base\\$Key" -ErrorAction Ignore).$Name
+      if ($null -eq $value) { 'nada' } else { $value[0] }
+    }
+    "$(Get-First Run 'prova-ligado') $(Get-First Run 'prova-desligado') $(Get-First StartupFolder 'prova-pasta.lnk')"`);
+const names = ["ligado", "desligado", "pasta", "todos"];
+const times = (name) => {
+  const file = `${OUTSIDE}\\${name}.exe.txt`;
+  return existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").length : 0;
+};
+/** Faz o Windows abrir de novo o que abre com ele, como ao entrar na conta. */
+function enter() {
+  powershell(`
+    Get-Process ligado, desligado, pasta, todos -ErrorAction Ignore | Stop-Process -Force
+    Stop-Process -Name explorer -Force -ErrorAction Ignore
+    Start-Sleep 2
+    Get-ChildItem HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\SessionInfo -ErrorAction Ignore |
+      ForEach-Object { Remove-Item "$($_.PSPath)\\StartupHasBeenRun" -Recurse -ErrorAction Ignore }
+    if (-not (Get-Process explorer -ErrorAction Ignore)) { Start-Process explorer }`);
+}
+const toggle = (name) =>
+  run(`(() => {
+    const row = [...document.querySelectorAll(".upkeep li")].find((item) => item.querySelector("b").textContent === ${JSON.stringify(name)});
+    const button = row?.querySelector("[role=switch]");
+    button?.click();
+    return !!button;
+  })()`);
+const isSwitched = async (what, expected) =>
+  check(what, await until(() => switches() === expected, 20), switches());
+
+async function startup() {
+  mkdirSync(OUTSIDE, { recursive: true });
+  for (const name of names) program(`${OUTSIDE}\\${name}.exe`, `Prova ${name}`);
+  powershell(`
+    if (-not (Test-Path '${RUN}')) { New-Item '${RUN}' -Force | Out-Null }
+    Set-ItemProperty '${RUN}' 'prova-ligado' '"${OUTSIDE}\\ligado.exe" --oculto'
+    Set-ItemProperty '${RUN}' 'prova-desligado' '${OUTSIDE}\\desligado.exe'
+    Set-ItemProperty HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run 'prova-todos' '"${OUTSIDE}\\todos.exe"'
+    $link = (New-Object -ComObject WScript.Shell).CreateShortcut("$([Environment]::GetFolderPath('Startup'))\\prova-pasta.lnk")
+    $link.TargetPath = '${OUTSIDE}\\pasta.exe'
+    $link.Save()`);
+  enter();
+  const opened = await until(() => names.every((name) => times(name) === 1), 90);
+  check("sem o Coolhead, o Windows abre os quatro", opened, names.map(times).join(" "));
+
+  await open(true);
+  await click("Otimizações");
+  await click("Inicialização");
+  check("os nossos na lista", (await shows("Prova desligado", 60)) && (await text()).includes("prova-pasta"));
+  await picture("1-inicializacao");
+  check("o de todas as contas não tem chave", !(await toggle("Prova todos")));
+  await isSwitched("abrir a tela não muda nada", "nada nada nada");
+  await toggle("Prova desligado");
+  await isSwitched("desliga o do registro", "nada 3 nada");
+  await until(() => run(`!document.querySelector(".upkeep [role=switch]:disabled")`), 20);
+  await toggle("prova-pasta");
+  await isSwitched("desliga o da pasta", "nada 3 3");
+  await picture("2-desligados");
+  check("nada foi desinstalado", existsSync(`${OUTSIDE}\\desligado.exe`) && powershell(`(Get-ItemProperty '${RUN}').'prova-desligado'`) !== "");
+
+  enter();
+  const kept = await until(() => times("ligado") === 2 && times("todos") === 2, 90);
+  await sleep(15000);
+  check("desligados não abrem, os outros sim", kept && times("desligado") === 1 && times("pasta") === 1, names.map(times).join(" "));
+
+  await click("O que mudou");
+  check("conta os dois", await shows("2 programas mudados na inicialização"));
+  await picture("3-mudou");
+  await click("Desfazer tudo");
+  check("desfaz os dois", await shows("Nenhum ajuste ligado pelo Coolhead", 30));
+  await isSwitched("o Windows voltou ao que era", "nada nada nada");
+  enter();
+  const back = await until(() => names.every((name) => times(name) >= 2) && times("ligado") === 3, 90);
+  check("religados abrem de novo", back, names.map(times).join(" "));
+  powershell("Get-Process ligado, desligado, pasta, todos -ErrorAction Ignore | Stop-Process -Force");
+  await click("Voltar aos ajustes");
+}
+
+/** Cria um arquivo de 3 MB. */
+const file = (path) => writeFileSync(path, Buffer.alloc(3 * 1024 ** 2, 1));
+/** Põe as três datas dez dias atrás, na ordem recebida: a pasta depois do que está nela. */
+const age = (...paths) =>
+  powershell(`
+    $old = (Get-Date).AddDays(-10)
+    foreach ($path in ${paths.map((path) => `'${path}'`).join(", ")}) {
+      $item = Get-Item -LiteralPath $path -Force
+      $item.CreationTime = $old; $item.LastAccessTime = $old; $item.LastWriteTime = $old
+    }`);
+
+async function cleanup() {
+  const at = (name) => `${TEMP}\\prova-${name}`;
+  const dump = `${LOCAL}\\CrashDumps\\prova.dmp`;
+  for (const folder of [at("pasta"), at("mista"), at("juncao"), `${OUTSIDE}\\alvo`, `${LOCAL}\\CrashDumps`, DOWNLOADS]) {
+    mkdirSync(folder, { recursive: true });
+  }
+  const goes = [at("velho.tmp"), at("pasta"), dump];
+  const stays = {
+    "o arquivo novo": at("novo.tmp"),
+    "o arquivo em uso": at("usado.tmp"),
+    "o que mudou depois da lista": at("mudou.tmp"),
+    "a pasta com algo novo": `${at("mista")}\\velho.bin`,
+    "a pasta com junção": `${at("juncao")}\\velho.bin`,
+    "a junção solta": at("solta"),
+    "o alvo das junções": `${OUTSIDE}\\alvo\\meu.txt`,
+    "o alvo do atalho": `${OUTSIDE}\\meu.txt`,
+    "o arquivo em Downloads": `${DOWNLOADS}\\prova.txt`,
+  };
+  for (const path of [goes[0], `${goes[1]}\\dentro.bin`, dump, ...Object.values(stays).filter((path) => path !== at("solta"))]) file(path);
+  file(`${at("mista")}\\novo.bin`);
+  symlinkSync(`${OUTSIDE}\\alvo`, `${at("juncao")}\\fora`, "junction");
+  symlinkSync(`${OUTSIDE}\\alvo`, at("solta"), "junction");
+  symlinkSync(`${OUTSIDE}\\meu.txt`, at("atalho.tmp"), "file");
+  age(goes[0], `${goes[1]}\\dentro.bin`, goes[1], dump, at("usado.tmp"), at("mudou.tmp"), stays["a pasta com algo novo"], at("mista"));
+  age(stays["a pasta com junção"], at("juncao"), stays["o alvo das junções"], `${OUTSIDE}\\alvo`, stays["o alvo do atalho"], stays["o arquivo em Downloads"]);
+  openSync(at("usado.tmp"), "r");
+
+  await click("Limpeza");
+  check("acha o que limpar", await until(() => run(`!!document.querySelector(".upkeep .button.main:enabled")`), 60));
+  await picture("4-limpeza");
+  await click("Limpar");
+  const listed = await text();
+  check("a lista mostra os nossos", goes.every((path) => listed.includes(path)));
+  const wrong = [at("novo"), at("usado"), at("mista"), at("juncao"), at("solta"), at("atalho"), OUTSIDE, DOWNLOADS].filter(
+    (path) => listed.includes(path),
+  );
+  check("a lista não mostra o que fica", !wrong.length, wrong.join(" "));
+  await picture("5-confirma");
+  await click("Cancelar");
+  check("cancelar não apaga nada", goes.every((path) => existsSync(path)));
+
+  utimesSync(at("mudou.tmp"), new Date(), new Date());
+  await click("Limpar");
+  await click("Apagar");
+  check("conta o que limpou", await shows("Pronto:", 120), (await text()).match(/Pronto:.*/)?.[0]);
+  await picture("6-limpo");
+  check("apagou os três", goes.every((path) => !existsSync(path)), goes.filter((path) => existsSync(path)).join(" "));
+  for (const [what, path] of Object.entries(stays)) check(`fica ${what}`, existsSync(path));
+}
+
+await finish(async () => {
+  await startup();
+  await cleanup();
+});

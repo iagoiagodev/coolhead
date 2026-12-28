@@ -1184,7 +1184,8 @@ label:has(:checked) > .sample::after {
   border-radius: 999px;
   box-shadow: inset 0 0 0 1.5px var(--apoio);
 }
-.option [role="switch"] {
+.option [role="switch"],
+.opens [role="switch"] {
   --bola: 22px;
 }
 [role="switch"]::before {
@@ -1764,7 +1765,7 @@ kbd {
   text-align: left;
 }
 .items [type="checkbox"]:not([role]),
-.choices [type="checkbox"] {
+.choices [type="checkbox"]:not([role]) {
   display: block;
   width: 20px;
   height: 20px;
@@ -1774,12 +1775,12 @@ kbd {
   border-radius: 6px;
 }
 .items [type="checkbox"]:not([role]):checked,
-.choices [type="checkbox"]:checked {
+.choices [type="checkbox"]:not([role]):checked {
   border-color: var(--texto);
   background: var(--texto);
 }
 .items [type="checkbox"]:not([role]):checked::before,
-.choices [type="checkbox"]:checked::before {
+.choices [type="checkbox"]:not([role]):checked::before {
   display: block;
   width: 5px;
   height: 10px;
@@ -3698,14 +3699,14 @@ kbd {
 .choices label > .icon {
   flex: none;
 }
-.choices [type="checkbox"] {
+.choices [type="checkbox"]:not([role]) {
   flex: none;
   width: 26px;
   height: 26px;
   margin: 0;
   border-radius: 7px;
 }
-.choices [type="checkbox"]:checked::before {
+.choices [type="checkbox"]:not([role]):checked::before {
   width: 7px;
   height: 13px;
   margin: 2px auto;
@@ -3891,6 +3892,100 @@ kbd {
 .point > .icon {
   flex: none;
   color: var(--apoio);
+}
+/* Inicialização e Limpeza */
+.choices .setting {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 18px;
+  min-width: 0;
+  padding: 12px 0;
+}
+.setting > .icon {
+  flex: none;
+  color: var(--apoio);
+}
+.choices li > .button {
+  text-align: center;
+}
+.upkeep > footer {
+  position: static;
+}
+.upkeep .what {
+  flex: 1;
+  min-width: 0;
+  padding: 12px 0;
+}
+.upkeep li {
+  min-height: 88px;
+}
+.upkeep li > .amount {
+  flex: none;
+  width: 130px;
+  text-align: right;
+}
+.upkeep li > .opens {
+  flex: none;
+  justify-content: flex-end;
+  gap: 12px;
+  width: 140px;
+}
+.upkeep .everyone {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.everyone h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 24px;
+}
+.upkeep footer .final {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--texto);
+}
+.final .icon {
+  flex: none;
+  color: var(--atencao);
+}
+.sure .files {
+  overflow: auto;
+  max-height: 260px;
+  font-size: 15px;
+  line-height: 22px;
+}
+.files h3 {
+  margin: 0 0 8px;
+  font-size: 16px;
+  font-weight: 600;
+}
+.files section + section {
+  margin-top: 16px;
+}
+.files ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.heavy.sure .files li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 0;
+  padding: 4px 0;
+  color: var(--apoio);
+  font-size: 15px;
+}
+.files li > :first-child {
+  overflow-wrap: anywhere;
+}
+.files li > :last-child {
+  flex: none;
 }
 @media (max-width: 1099px) {
   .tweaks > .columns {

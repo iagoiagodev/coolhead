@@ -1,12 +1,18 @@
 //! Ajustes que o Coolhead faz no PC, sempre com registro do valor de antes e com Desfazer.
 //!
-//! A lista é fechada. Os do usuário são feitos pelo app. O ponto de restauração e a placa de vídeo
-//! pedem administrador e ficam no programa `coolhead-ajustes`, que só entende os pedidos de [`Order`].
+//! A lista é fechada. Os do usuário são feitos pelo app. O ponto de restauração, a rede e a
+//! placa de vídeo pedem administrador e ficam no programa `coolhead-ajustes`, que só entende os
+//! pedidos de [`Order`].
 
 pub mod card;
+pub mod cleanup;
+mod folders;
 mod journal;
+pub mod network;
+pub mod off_limits;
 mod order;
 pub mod restore;
+pub mod startup;
 pub mod user;
 
 pub use journal::{Entry, Journal, Machine, Outcome, State, Status};
@@ -28,6 +34,16 @@ pub enum Tweak {
     MouseAcceleration,
     #[serde(rename = "janela")]
     WindowedGames,
+    #[serde(rename = "recomendacoes")]
+    StartRecommendations,
+    #[serde(rename = "extensoes")]
+    HiddenExtensions,
+    #[serde(rename = "finalizar-tarefa")]
+    TaskbarEndTask,
+    #[serde(rename = "animacoes")]
+    Animations,
+    #[serde(rename = "ipv4")]
+    PreferIpv4,
     #[serde(rename = "placa-energia")]
     PowerLimit,
     #[serde(rename = "placa-clock")]
@@ -35,11 +51,16 @@ pub enum Tweak {
 }
 
 impl Tweak {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 11] = [
         Self::GameMode,
         Self::BackgroundRecording,
         Self::MouseAcceleration,
         Self::WindowedGames,
+        Self::StartRecommendations,
+        Self::HiddenExtensions,
+        Self::TaskbarEndTask,
+        Self::Animations,
+        Self::PreferIpv4,
         Self::PowerLimit,
         Self::ClockCeiling,
     ];
@@ -49,11 +70,20 @@ impl Tweak {
         matches!(self, Self::PowerLimit | Self::ClockCeiling)
     }
 
+    /// Quem escreve é o `coolhead-ajustes`.
+    pub fn needs_admin(self) -> bool {
+        self.is_card() || self == Self::PreferIpv4
+    }
+
     /// O valor que o ajuste liga. Os da placa são escolhidos pela pessoa.
-    fn target(self, chosen: Option<u32>) -> Option<Value> {
+    fn target(self, before: Value, chosen: Option<u32>) -> Option<Value> {
         match self {
-            Self::GameMode | Self::WindowedGames => Some(Value::Number(1)),
-            Self::BackgroundRecording => Some(Value::Number(0)),
+            Self::GameMode | Self::WindowedGames | Self::TaskbarEndTask => Some(Value::Number(1)),
+            Self::BackgroundRecording
+            | Self::StartRecommendations
+            | Self::HiddenExtensions
+            | Self::Animations => Some(Value::Number(0)),
+            Self::PreferIpv4 => Some(network::preferring(before)),
             Self::MouseAcceleration => Some(Value::Mouse([0, 0, 0])),
             Self::PowerLimit | Self::ClockCeiling => chosen.map(Value::Number),
         }

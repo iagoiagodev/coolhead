@@ -5,13 +5,13 @@ use std::sync::{Arc, Mutex};
 
 use pcmon_tweaks::card::{self, Card, Nvidia, Range};
 use pcmon_tweaks::{Answer, CARD_READY, Entry, Journal, Machine, Order, Outcome, Status, Tweak};
-use pcmon_tweaks::{Value, user};
+use pcmon_tweaks::{Value, network, user};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
 use crate::permission;
 
-const HELPER: &str = "coolhead-ajustes.exe";
+pub const HELPER: &str = "coolhead-ajustes.exe";
 
 /// Este PC.
 pub struct Pc(Option<Nvidia>);
@@ -39,6 +39,7 @@ impl Machine for Pc {
                 let ceiling = self.0.as_ref().and_then(Card::ceiling);
                 ceiling.map_or(Value::Missing, Value::Number)
             }),
+            Tweak::PreferIpv4 => Some(network::read()?),
             _ => return user::read(tweak),
         })
     }

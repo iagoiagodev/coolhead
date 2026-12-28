@@ -14,7 +14,7 @@ use windows::core::{HSTRING, w};
 
 use crate::ai::apps::{AiKind, Places};
 use crate::permission;
-use crate::tweaks::Pc;
+use crate::tweaks::{HELPER, Pc};
 
 const UNDO: &str = "--desfazer-ajustes";
 /// A cópia do app que pergunta sobre os ajustes, porque a pasta dele some.
@@ -71,7 +71,10 @@ fn offer_undo(data: &Path) -> anyhow::Result<()> {
     let folder = std::env::temp_dir().join(COPY_FOLDER);
     std::fs::create_dir_all(&folder)?;
     let copy = folder.join("Coolhead.exe");
-    std::fs::copy(std::env::current_exe()?, &copy)?;
+    let app = std::env::current_exe()?;
+    std::fs::copy(&app, &copy)?;
+    // Os do PC inteiro só voltam por ele.
+    std::fs::copy(app.with_file_name(HELPER), folder.join(HELPER))?;
     Command::new(copy)
         .arg(UNDO)
         .current_dir(std::env::temp_dir())
@@ -133,6 +136,11 @@ fn names(list: &[Tweak]) -> String {
                 Tweak::BackgroundRecording => "Gravação em segundo plano",
                 Tweak::MouseAcceleration => "Aceleração do mouse",
                 Tweak::WindowedGames => "Otimização de jogos em janela",
+                Tweak::StartRecommendations => "Recomendações no menu Iniciar",
+                Tweak::HiddenExtensions => "Final do nome dos arquivos",
+                Tweak::TaskbarEndTask => "Finalizar tarefa na barra",
+                Tweak::Animations => "Animações do Windows",
+                Tweak::PreferIpv4 => "Preferência pelo endereço IPv4",
                 Tweak::PowerLimit => "Limite de energia da placa de vídeo",
                 Tweak::ClockCeiling => "Velocidade máxima da placa de vídeo",
             };

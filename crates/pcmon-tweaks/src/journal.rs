@@ -74,6 +74,7 @@ pub enum Outcome {
     NoRestore,
     NoPoint,
     CardRefused,
+    NetworkRefused,
     /// O programa de administrador não respondeu direito.
     Failed,
     /// Outro programa mudou estes depois. Só volta se a pessoa confirmar.
@@ -159,7 +160,9 @@ impl Journal {
             let current = status.iter().find(|status| status.tweak == tweak);
             let before = current.context("este ajuste não existe neste PC")?;
             anyhow::ensure!(!before.on, "este ajuste já está ligado pelo Coolhead");
-            let after = tweak.target(value).context("falta o valor da placa")?;
+            let after = tweak
+                .target(before.now, value)
+                .context("falta o valor da placa")?;
             if before.now != after && !plan.iter().any(|entry: &Entry| entry.tweak == tweak) {
                 plan.push(Entry {
                     tweak,
@@ -182,6 +185,7 @@ impl Journal {
         };
         let order = Order::Apply {
             turn_on_protection,
+            ipv4: number(Tweak::PreferIpv4).is_some(),
             power_mw: number(Tweak::PowerLimit),
             clock_mhz: number(Tweak::ClockCeiling),
         };
@@ -190,13 +194,14 @@ impl Journal {
 
         let answer = machine.elevate(&order);
         if answer != Answer::Done {
-            // O programa já devolveu a placa; se ele caiu, o que sobrou vira ajuste com Desfazer.
+            // O programa já devolveu a placa; o que sobrou de administrador vira ajuste com Desfazer.
             self.recover(machine)?;
             return Ok(match answer {
                 Answer::Refused => Outcome::Refused,
                 Answer::ProtectionOff => Outcome::ProtectionOff,
                 Answer::NoRestore => Outcome::NoRestore,
                 Answer::CardRefused => Outcome::CardRefused,
+                Answer::NetworkRefused => Outcome::NetworkRefused,
                 Answer::NoPoint => Outcome::NoPoint,
                 _ => Outcome::Failed,
             });
@@ -210,7 +215,7 @@ impl Journal {
             if entry.state != State::Pending {
                 continue;
             }
-            if !entry.tweak.is_card() {
+            if !entry.tweak.needs_admin() {
                 let _ = machine.write(entry.tweak, entry.after);
             }
             if matches!(machine.read(entry.tweak), Ok(Some(now)) if now == entry.after) {
@@ -250,21 +255,27 @@ impl Journal {
         let before = |journal: &mut Self, tweak| journal.active(tweak).map(|entry| entry.before);
         let mut failed = Vec::new();
 
-        let card = |wanted| on.iter().any(|status| status.tweak == wanted);
+        let chosen = |wanted| on.iter().any(|status| status.tweak == wanted);
         let power_mw = match before(self, Tweak::PowerLimit) {
-            Some(Value::Number(mw)) if card(Tweak::PowerLimit) => Some(mw),
+            Some(Value::Number(mw)) if chosen(Tweak::PowerLimit) => Some(mw),
             _ => None,
         };
-        let clock = card(Tweak::ClockCeiling);
+        let clock = chosen(Tweak::ClockCeiling);
+        let ipv4 = before(self, Tweak::PreferIpv4).filter(|_| chosen(Tweak::PreferIpv4));
         let mut refused = false;
-        if power_mw.is_some() || clock {
-            refused = machine.elevate(&Order::Undo { power_mw, clock }) == Answer::Refused;
+        if ipv4.is_some() || power_mw.is_some() || clock {
+            let order = Order::Undo {
+                ipv4,
+                power_mw,
+                clock,
+            };
+            refused = machine.elevate(&order) == Answer::Refused;
         }
         for Status { tweak, .. } in &on {
             let Some(value) = before(self, *tweak) else {
                 continue;
             };
-            if !tweak.is_card() {
+            if !tweak.needs_admin() {
                 let _ = machine.write(*tweak, value);
             }
             if matches!(machine.read(*tweak), Ok(Some(now)) if now == value) {
@@ -272,7 +283,7 @@ impl Journal {
                     entry.finish(State::Undone);
                 }
                 self.save()?;
-            } else if !(refused && tweak.is_card()) {
+            } else if !(refused && tweak.needs_admin()) {
                 failed.push(*tweak);
             }
         }
@@ -282,8 +293,8 @@ impl Journal {
         Ok(Outcome::Done { failed })
     }
 
-    /// Fecha o que ficou pendente: o do usuário volta ao valor de antes; o da placa, que precisa de
-    /// administrador para voltar, vira um ajuste ligado com Desfazer.
+    /// Fecha o que ficou pendente: o do usuário volta ao valor de antes; o que precisa de
+    /// administrador para voltar vira um ajuste ligado com Desfazer.
     fn recover(&mut self, machine: &mut impl Machine) -> Result<bool> {
         let mut recovered = false;
         let mut kept = Vec::new();
@@ -297,7 +308,7 @@ impl Journal {
                 continue;
             }
             recovered = true;
-            if entry.tweak.is_card() {
+            if entry.tweak.needs_admin() {
                 entry.state = State::On;
                 kept.push(entry);
                 continue;
@@ -355,12 +366,14 @@ fn now() -> u64 {
 mod tests {
     use super::*;
     use crate::card::{self, Card, tests::FakeCard};
+    use crate::network;
     use Tweak::*;
 
     struct Fake {
         path: PathBuf,
         game: Value,
         mouse: Value,
+        network: Value,
         card: FakeCard,
         /// Resposta forçada do programa de administrador, antes de ele fazer qualquer coisa.
         answer: Option<Answer>,
@@ -382,6 +395,7 @@ mod tests {
                 path,
                 game: Value::Missing,
                 mouse: Value::Mouse([6, 10, 1]),
+                network: Value::Number(1),
                 card: FakeCard::default(),
                 answer: None,
                 crashes: false,
@@ -406,7 +420,8 @@ mod tests {
                 PowerLimit => Some(Value::Number(self.card.power.now)),
                 ClockCeiling => Some(self.card.ceiling().map_or(Value::Missing, Value::Number)),
                 BackgroundRecording => Some(Value::Number(0)),
-                WindowedGames => None,
+                PreferIpv4 => Some(self.network),
+                _ => None,
             })
         }
         fn write(&mut self, tweak: Tweak, value: Value) -> Result<()> {
@@ -427,11 +442,24 @@ mod tests {
             }
             let result = match *order {
                 Order::Apply {
+                    ipv4,
                     power_mw,
                     clock_mhz,
                     ..
-                } => card::apply(&mut self.card, power_mw, clock_mhz),
-                Order::Undo { power_mw, clock } => card::undo(&mut self.card, power_mw, clock),
+                } => {
+                    if ipv4 {
+                        self.network = network::preferring(self.network);
+                    }
+                    card::apply(&mut self.card, power_mw, clock_mhz)
+                }
+                Order::Undo {
+                    ipv4,
+                    power_mw,
+                    clock,
+                } => {
+                    self.network = ipv4.unwrap_or(self.network);
+                    card::undo(&mut self.card, power_mw, clock)
+                }
             };
             match result {
                 _ if self.crashes => Answer::Crashed,
@@ -451,6 +479,7 @@ mod tests {
         let chosen = [
             (GameMode, None),
             (MouseAcceleration, None),
+            (PreferIpv4, None),
             (PowerLimit, Some(100_000)),
             (ClockCeiling, Some(2790)),
         ];
@@ -458,10 +487,11 @@ mod tests {
         assert_eq!(pc.game, Value::Number(1));
         assert_eq!(pc.mouse, Value::Mouse([0, 0, 0]));
         assert_eq!((pc.card.power.now, pc.card.ceiling), (100_000, Some(2790)));
+        assert_eq!(pc.network, Value::Number(0x21));
         assert!(journal.restore_point().is_some());
-        // Antes da primeira mudança, os quatro valores antigos já estavam no disco.
+        // Antes da primeira mudança, os cinco valores antigos já estavam no disco.
         let first = &pc.disk[0];
-        assert_eq!(first.matches("pending").count(), 4);
+        assert_eq!(first.matches("pending").count(), 5);
         assert!(first.contains("missing") && first.contains("115000"));
 
         // Continua valendo depois de fechar e abrir.
@@ -470,11 +500,12 @@ mod tests {
         assert!(!recovered);
         assert_eq!(
             journal.status(&pc).unwrap().iter().filter(|s| s.on).count(),
-            4
+            5
         );
         assert_eq!(journal.undo(&mut pc, &Tweak::ALL, false).unwrap(), DONE);
         assert_eq!(pc.game, Value::Missing);
         assert_eq!(pc.mouse, Value::Mouse([6, 10, 1]));
+        assert_eq!(pc.network, Value::Number(1));
         assert_eq!((pc.card.power.now, pc.card.ceiling), (115_000, None));
         assert!(journal.entries().all(|entry| entry.state == State::Undone));
     }
@@ -553,6 +584,7 @@ mod tests {
             (GameMode, Value::Missing, Value::Number(1)),
             (MouseAcceleration, pc.mouse, Value::Mouse([0, 0, 0])),
             (PowerLimit, Value::Number(115_000), Value::Number(100_000)),
+            (PreferIpv4, Value::Number(1), Value::Number(0x21)),
         ]
         .map(|(tweak, before, after)| Entry {
             tweak,
@@ -568,15 +600,17 @@ mod tests {
         // Caiu depois de mudar a placa e o Modo de Jogo, antes do mouse.
         pc.game = Value::Number(1);
         pc.card.power.now = 100_000;
+        pc.network = Value::Number(0x21);
 
         let (mut journal, recovered) = pc.open();
         assert!(recovered);
         assert_eq!(pc.game, Value::Missing);
         assert_eq!(pc.mouse, Value::Mouse([6, 10, 1]));
         let left: Vec<_> = journal.entries().map(|e| (e.tweak, e.state)).collect();
-        assert_eq!(left, [(PowerLimit, State::On)]);
+        assert_eq!(left, [(PreferIpv4, State::On), (PowerLimit, State::On)]);
         assert_eq!(journal.undo(&mut pc, &Tweak::ALL, false).unwrap(), DONE);
         assert_eq!(pc.card.power.now, 115_000);
+        assert_eq!(pc.network, Value::Number(1));
         assert!(!pc.open().1);
     }
 

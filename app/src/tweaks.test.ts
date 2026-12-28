@@ -4,8 +4,10 @@ import {
   already,
   cardRange,
   endText,
+  groupsOf,
   moment,
   problemText,
+  TEXTS,
   valueText,
   type TweaksInfo,
   type TweakStatus,
@@ -33,6 +35,9 @@ test("mostra o valor em palavras", () => {
   assert.equal(valueText("modo-jogo", "missing"), "Padrão do Windows");
   assert.equal(valueText("modo-jogo", { number: 0 }), "Desligado");
   assert.equal(valueText("mouse", { mouse: [6, 10, 1] }), "Ligada");
+  assert.equal(valueText("extensoes", { number: 1 }), "Escondido");
+  assert.equal(valueText("ipv4", { number: 0x20 | 0x01 }), "IPv4 primeiro");
+  assert.equal(valueText("ipv4", { number: 0x01 }), "Padrão do Windows");
   assert.equal(valueText("placa-energia", { number: 115_000 }), "115 W");
   assert.equal(valueText("placa-clock", { number: 2790 }), "2.790 MHz");
   assert.equal(valueText("placa-clock", "missing"), "Sem teto");
@@ -42,6 +47,9 @@ test("sabe o que já estava assim", () => {
   assert.equal(already(info, status("modo-jogo", { number: 1 })), true);
   assert.equal(already(info, status("modo-jogo", { number: 1 }, true)), false);
   assert.equal(already(info, status("modo-jogo", "missing")), false);
+  assert.equal(already(info, status("animacoes", { number: 0 })), true);
+  assert.equal(already(info, status("ipv4", "missing")), false);
+  assert.equal(already(info, status("ipv4", { number: 0x21 })), true);
   // Aceleração desligada com limites diferentes de zero também é desligada.
   assert.equal(already(info, status("mouse", { mouse: [6, 10, 0] })), true);
   assert.equal(already(info, status("placa-energia", { number: 90_000 })), true);
@@ -56,6 +64,16 @@ test("na placa só dá para escolher abaixo do valor de agora", () => {
   assert.equal(power(98_000)?.suggested, 95_000);
   assert.equal(power(95_000), null);
   assert.equal(cardRange({ ...info, card: null }, status("placa-energia", { number: 1 })), null);
+});
+
+test("cada ajuste aparece em um nível só, e some se o PC não tem", () => {
+  const items = Object.keys(TEXTS).map((tweak) => status(tweak as TweakStatus["tweak"], "missing"));
+  const shown = (["recomendado", "avancado"] as const).flatMap((level) =>
+    groupsOf(level, items).flatMap((group) => group.items),
+  );
+  assert.equal(shown.length, items.length);
+  assert.deepEqual(new Set(shown), new Set(items));
+  assert.ok(!groupsOf("avancado", []).some(({ id }) => id === "rede" || id === "placa"));
 });
 
 test("datas e resultado", () => {

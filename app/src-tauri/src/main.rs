@@ -3,6 +3,7 @@
 mod ai;
 mod floating;
 mod icon;
+mod maintenance;
 mod panel;
 mod permission;
 mod sessions;
@@ -18,6 +19,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use ai::Ai;
+use maintenance::Maintenance;
 use panel::Panel;
 use pcmon_bench::Bench;
 use pcmon_core::{PRESENTMON, Sampler, SystemInfo, read_system_info};
@@ -190,6 +192,11 @@ fn main() {
             tweaks::apply_tweaks,
             tweaks::undo_tweaks,
             tweaks::open_restore,
+            maintenance::startup_info,
+            maintenance::set_startup,
+            maintenance::cleanup_info,
+            maintenance::clean_files,
+            maintenance::open_windows_settings,
             updates::download_update,
             updates::install_update
         ])
@@ -216,6 +223,7 @@ fn main() {
                 .path()
                 .resolve(format!("presentmon/{PRESENTMON}"), BaseDirectory::Resource)?;
             app.manage(tweaks::open(app.handle())?);
+            app.manage(maintenance::open(app.handle())?);
             let orders = sessions::orders();
             let (panel, overlay) = Panel::start(
                 handle.clone(),
@@ -254,6 +262,7 @@ fn main() {
                 app.state::<Arc<Panel>>().wake();
                 app.state::<Arc<Bench>>().close();
                 app.state::<Arc<Tweaks>>().finish();
+                app.state::<Arc<Maintenance>>().finish();
                 for thread in threads.lock().unwrap().drain(..) {
                     let _ = thread.join();
                 }

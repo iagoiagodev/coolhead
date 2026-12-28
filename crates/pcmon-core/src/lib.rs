@@ -34,7 +34,7 @@ pub use hotkeys::{
     layout_key_names,
 };
 pub use info::read_system_info;
-pub use library::{AppKind, Library, same_program};
+pub use library::{AppKind, Library, key, same_program};
 pub use model::*;
 pub use sampler::Sampler;
 pub use service::{PRESENTMON, SERVICE_VERSION, Serving, has_hash, installed_service};

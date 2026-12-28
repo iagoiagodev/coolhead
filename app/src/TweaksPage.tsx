@@ -1,31 +1,41 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useState } from "react";
 import { capital } from "./bench";
+import { CleanupList, StartupList } from "./MaintenancePages";
+import type { StartupChange } from "./maintenance";
 import { Cunha, Icon, Pills, type IconName } from "./parts";
 import {
   already,
   cardRange,
   count,
   endText,
-  GROUPS,
+  groupsOf,
   moment,
   target,
   TEXTS,
+  undoneText,
   valueText,
   type Group,
+  type Level,
   type TweakId,
   type TweaksInfo,
   type TweakStatus,
+  type WindowsSetting,
 } from "./tweaks";
+import { Dialog, Notes, Problem } from "./TweaksParts";
+import { openWindows, useStartup, type Startup } from "./useMaintenance";
 import { useTweaks, type Chosen, type Tweaks } from "./useTweaks";
 
 const LEVELS = [
-  ["jogos", "Recomendado"],
-  ["placa", "Avançado"],
+  ["recomendado", "Recomendado"],
+  ["avancado", "Avançado"],
 ] as const;
 
 export function TweaksPage() {
   const tweaks = useTweaks();
+  const startup = useStartup();
   const { info, question } = tweaks;
+  const [section, setSection] = useState<Section>("jogos");
+  const [level, setLevel] = useState<Level>("recomendado");
   const [changes, setChanges] = useState(false);
   const [chosen, setChosen] = useState<Chosen>({});
   const [confirming, setConfirming] = useState(false);
@@ -48,14 +58,19 @@ export function TweaksPage() {
       {info && !changes && (
         <List
           tweaks={tweaks}
+          startup={startup}
           info={info}
+          section={section}
+          setSection={setSection}
+          level={level}
+          setLevel={setLevel}
           chosen={ready}
           choose={setChosen}
           confirm={() => setConfirming(true)}
           openChanges={() => setChanges(true)}
         />
       )}
-      {info && changes && <Changes tweaks={tweaks} info={info} back={() => setChanges(false)} />}
+      {info && changes && <Changes tweaks={tweaks} startup={startup} info={info} back={() => setChanges(false)} />}
       {!info && (
         <>
           <header>
@@ -112,111 +127,163 @@ export function TweaksPage() {
   );
 }
 
-const Problem = ({ text }: { text: string }) => (
-  <p className="notice atencao" role="alert">
-    <Icon name="atencao" />
-    {text}
-  </p>
-);
+type Section = Group | "inicializacao" | "limpeza";
+const TOOLS = [
+  ["inicializacao", "Inicialização", "ligar"],
+  ["limpeza", "Limpeza", "limpar"],
+] as const;
 
 function List(props: {
   tweaks: Tweaks;
+  startup: Startup;
   info: TweaksInfo;
+  section: Section;
+  setSection: (section: Section) => void;
+  level: Level;
+  setLevel: (level: Level) => void;
   chosen: Chosen;
   choose: (chosen: Chosen) => void;
   confirm: () => void;
   openChanges: () => void;
 }) {
-  const { tweaks, info, chosen, choose } = props;
-  const [group, setGroup] = useState<Group>("jogos");
-  // Ajuste que não existe neste PC não aparece.
-  const groups = GROUPS.map((group) => ({
-    ...group,
-    items: group.tweaks.flatMap((id) => info.items.filter(({ tweak }) => tweak === id)),
-  })).filter(({ items }) => items.length);
-  const current = groups.find(({ id }) => id === group) ?? groups[0];
+  const { tweaks, info, chosen, choose, section, setSection, level } = props;
+  const groups = groupsOf(level, info.items);
+  const tool = section === "inicializacao" || section === "limpeza" ? section : null;
+  // Rede só existe no Avançado: trocar de nível leva ao primeiro grupo que tem.
+  const current = tool ? null : (groups.find(({ id }) => id === section) ?? groups[0]);
   const total = Object.keys(chosen).length;
   const toggle = (id: TweakId, value: number | null) => {
     const { [id]: old, ...others } = chosen;
     choose(old === undefined ? { ...chosen, [id]: value } : others);
   };
+  const item = (id: Section, name: string, icon: IconName) => (
+    <button
+      key={id}
+      type="button"
+      aria-current={id === (tool ?? current?.id) ? "page" : undefined}
+      onClick={() => setSection(id)}
+    >
+      <Icon name={icon} />
+      {name}
+    </button>
+  );
 
   return (
     <>
       <header>
         <div>
           <h1>Otimizações</h1>
-          <p>Ajustes do Windows. Todos podem ser desfeitos.</p>
+          <p>
+            {tool === "inicializacao"
+              ? "Programas que abrem junto com o Windows."
+              : tool === "limpeza"
+                ? "Libera espaço no disco do Windows. Não aumenta o FPS."
+                : "Ajustes do Windows. Todos podem ser desfeitos."}
+          </p>
         </div>
         <div className="tools">
-          {groups.length > 1 && (
-            <Pills label="Nível" options={LEVELS} value={current.id} onChange={setGroup} />
-          )}
+          {!tool && <Pills label="Nível" options={LEVELS} value={level} onChange={props.setLevel} />}
           <button type="button" className="button" onClick={props.openChanges}>
             <Icon name="historico" />O que mudou
           </button>
         </div>
       </header>
-      {info.recovered && (
+      {info.recovered && !tool && (
         <p className="notice ok" role="status">
           <Icon name="ok" />
           Um ajuste ficou pela metade da última vez. O que dava para voltar sozinho já voltou.
         </p>
       )}
-      {tweaks.problem && <Problem text={tweaks.problem} />}
+      {tweaks.problem && !tool && <Problem text={tweaks.problem} />}
       <div className="columns">
-        <nav className="sections" aria-label="Grupos de ajustes">
+        <nav className="sections" aria-label="Otimizações">
+          {TOOLS.map(([id, name, icon]) => item(id, name, icon))}
           <h2>Ajustes do Windows</h2>
-          {groups.map(({ id, name, icon }) => (
-            <button
-              key={id}
-              type="button"
-              aria-current={id === current.id ? "page" : undefined}
-              onClick={() => setGroup(id)}
-            >
-              <Icon name={icon} />
-              {name}
-            </button>
-          ))}
+          {groups.map(({ id, name, icon }) => item(id, name, icon))}
           <small>Defender, Windows Update e firewall não são alterados.</small>
         </nav>
-        <div className="choices">
-          <ul className="card">
-            {current?.items.map((status) => (
-              <Row
-                key={status.tweak}
-                info={info}
-                status={status}
-                chosen={chosen[status.tweak]}
-                busy={tweaks.busy}
-                toggle={(value) => toggle(status.tweak, value)}
-                pick={(value) => choose({ ...chosen, [status.tweak]: value })}
-                undo={() => void tweaks.undo([status.tweak])}
-              />
-            ))}
-          </ul>
-          <footer>
-            <p role="status">
-              {tweaks.busy
-                ? "Trabalhando. Criar o ponto de restauração leva até um minuto."
-                : total
-                  ? `${total} ${total === 1 ? "escolhido" : "escolhidos"}`
-                  : "Nada escolhido"}
-            </p>
-            <button
-              type="button"
-              className="button main large"
-              disabled={!total || tweaks.busy}
-              onClick={props.confirm}
-            >
-              {total ? `Aplicar ${count(total)}` : "Aplicar"}
-            </button>
-          </footer>
-        </div>
+        {tool === "inicializacao" && <StartupList startup={props.startup} />}
+        {tool === "limpeza" && <CleanupList />}
+        {current && (
+          <div className="choices">
+            <ul className="card">
+              {current.items.map((status) => (
+                <Row
+                  key={status.tweak}
+                  info={info}
+                  status={status}
+                  chosen={chosen[status.tweak]}
+                  busy={tweaks.busy}
+                  toggle={(value) => toggle(status.tweak, value)}
+                  pick={(value) => choose({ ...chosen, [status.tweak]: value })}
+                  undo={() => void tweaks.undo([status.tweak])}
+                />
+              ))}
+              {current.settings.map((setting) => (
+                <SettingRow key={setting.name} {...setting} />
+              ))}
+            </ul>
+            <footer>
+              <p role="status">
+                {tweaks.busy
+                  ? "Trabalhando. Criar o ponto de restauração leva até um minuto."
+                  : total
+                    ? `${total} ${total === 1 ? "escolhido" : "escolhidos"}`
+                    : current.items.length
+                      ? "Nada escolhido"
+                      : "Estes, o Windows só deixa mudar nas Configurações dele."}
+              </p>
+              {(total > 0 || current.items.length > 0) && (
+                <button
+                  type="button"
+                  className="button main large"
+                  disabled={!total || tweaks.busy}
+                  onClick={props.confirm}
+                >
+                  {total ? `Aplicar ${count(total)}` : "Aplicar"}
+                </button>
+              )}
+            </footer>
+          </div>
+        )}
       </div>
     </>
   );
 }
+
+/** Quem muda é a pessoa, na tela do Windows. */
+function SettingRow({ page, name, about, expect, warns }: WindowsSetting) {
+  return (
+    <li>
+      <div className="setting">
+        <Icon name="ajustes" size={26} />
+        <span>
+          <b>{name}</b>
+          <small>{about}</small>
+        </span>
+      </div>
+      <Expect label={warns ? "Atenção" : "O que esperar"} note={expect} warns={!!warns} />
+      <button
+        type="button"
+        className="button"
+        aria-label={`Abrir no Windows: ${name}`}
+        onClick={() => void openWindows(page)}
+      >
+        Abrir
+      </button>
+    </li>
+  );
+}
+
+const Expect = ({ label, note, warns }: { label: string; note: string; warns: boolean }) => (
+  <div className="expect">
+    <small className={warns ? "warns" : undefined}>
+      {warns && <Icon name="atencao" size={16} />}
+      {label}
+    </small>
+    <span>{note}</span>
+  </div>
+);
 
 function Row(props: {
   info: TweaksInfo;
@@ -237,7 +304,11 @@ function Row(props: {
   const [label, note, warns] = changed
     ? ["Atenção", `Outro programa mudou: ${valueText(tweak, now)}`, true]
     : on
-      ? ["Ligado pelo Coolhead", `Agora: ${valueText(tweak, now)}`, false]
+      ? [
+          "Ligado pelo Coolhead",
+          `Agora: ${valueText(tweak, now)}${text.restart ? ". Vale depois de reiniciar" : ""}`,
+          false,
+        ]
       : same
         ? ["Já estava assim", `Agora: ${valueText(tweak, now)}`, false]
         : [text.warns ? "Atenção" : "O que esperar", text.expect, !!text.warns];
@@ -259,13 +330,7 @@ function Row(props: {
           <small>{text.about}</small>
         </span>
       </label>
-      <div className="expect">
-        <small className={warns ? "warns" : undefined}>
-          {warns && <Icon name="atencao" size={16} />}
-          {label}
-        </small>
-        <span>{note}</span>
-      </div>
+      <Expect label={label} note={note} warns={warns} />
       {on ? (
         <button type="button" className="undo" aria-label={`Desfazer: ${text.name}`} disabled={busy} onClick={props.undo}>
           Desfazer
@@ -312,17 +377,6 @@ const ValueRows = ({ rows }: { rows: Values[] }) => (
   </dl>
 );
 
-const Notes = ({ items }: { items: [IconName, string][] }) => (
-  <ul>
-    {items.map(([icon, text]) => (
-      <li key={text}>
-        <Icon name={icon} />
-        {text}
-      </li>
-    ))}
-  </ul>
-);
-
 function Confirm(props: { info: TweaksInfo; chosen: Chosen; close: () => void; apply: () => void }) {
   const { info, chosen } = props;
   const items = info.items.filter(({ tweak }) => chosen[tweak] !== undefined);
@@ -342,49 +396,67 @@ function Confirm(props: { info: TweaksInfo; chosen: Chosen; close: () => void; a
           ["escudo", "Primeiro, o Coolhead cria um ponto de restauração. Se falhar, nada muda."],
           ["app", "O Windows vai pedir sua permissão de administrador."],
           ["jogos", "Se um jogo estiver aberto, feche e abra de novo depois."],
+          ...(items.some(({ tweak }) => TEXTS[tweak].restart)
+            ? ([["reiniciar", "A preferência de endereço só vale depois de reiniciar o PC."]] as [IconName, string][])
+            : []),
         ]}
       />
     </Dialog>
   );
 }
 
-function Dialog(props: {
-  title: string;
-  children: ReactNode;
-  cancel: string;
-  action: string;
-  close: () => void;
-  act: () => void;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => dialog.current?.showModal(), []);
-  return (
-    <dialog ref={dialog} className="heavy sure" aria-labelledby="pergunta" onClose={props.close}>
-      <h2 id="pergunta">{props.title}</h2>
-      {props.children}
-      <footer>
-        <button type="button" className="button large" onClick={props.close}>
-          {props.cancel}
-        </button>
-        <button type="button" className="button main large" onClick={props.act}>
-          {props.action}
-        </button>
-      </footer>
-    </dialog>
-  );
-}
-
-function Changes({ tweaks, info, back }: { tweaks: Tweaks; info: TweaksInfo; back: () => void }) {
+function Changes(props: { tweaks: Tweaks; startup: Startup; info: TweaksInfo; back: () => void }) {
+  const { tweaks, startup, info, back } = props;
   const today = new Date();
   const on = info.items.filter((item) => item.on).map((item) => item.tweak);
+  const programs = startup.info?.changes ?? [];
+  const switched = programs.filter((change) => change.until == null);
+  const busy = tweaks.busy || startup.busy;
+  const turnBack = (list: StartupChange[]) => startup.set(list.map((change) => [change.id, !change.on]));
+  const undoAll = async () => {
+    if (switched.length) await turnBack(switched);
+    if (on.length) await tweaks.undo(on);
+  };
+  const rows = [
+    ...info.entries.map((entry) => {
+      const { tweak, before, after, at, state } = entry;
+      const status = info.items.find((item) => item.tweak === tweak);
+      const now = status?.now ?? (state === "on" ? after : before);
+      return {
+        key: `${tweak}${at}`,
+        at,
+        name: TEXTS[tweak].name,
+        values: `Antes: ${valueText(tweak, before)}. Agora: ${valueText(tweak, now)}`,
+        end: state === "on" ? null : endText(entry, today),
+        undo: () => void tweaks.undo([tweak]),
+      };
+    }),
+    ...programs.map((change) => {
+      const now = change.until == null ? change.on : !change.on;
+      const opens = (on: boolean) => (on ? "Abre com o Windows" : "Não abre com o Windows");
+      return {
+        key: `${change.id}${change.at}`,
+        at: change.at,
+        name: change.name,
+        values: `Antes: ${opens(!change.on)}. Agora: ${opens(now)}`,
+        end: change.until == null ? null : undoneText(change.until, today),
+        undo: () => void turnBack([change]),
+      };
+    }),
+  ].sort((a, b) => b.at - a.at);
+  const now = [
+    on.length && `${count(on.length)} ${on.length === 1 ? "ligado" : "ligados"}`,
+    switched.length &&
+      `${switched.length} ${switched.length === 1 ? "programa mudado" : "programas mudados"} na inicialização`,
+  ].filter(Boolean);
   return (
     <>
       <header>
         <div>
           <h1>O que mudou</h1>
           <p>
-            {on.length
-              ? `${count(on.length)} ${on.length === 1 ? "ligado" : "ligados"} agora. Desfazer volta ao valor que estava antes.`
+            {now.length
+              ? `${now.join(" e ")}. Desfazer volta ao que estava antes.`
               : "Nenhum ajuste ligado pelo Coolhead."}
           </p>
         </div>
@@ -392,54 +464,43 @@ function Changes({ tweaks, info, back }: { tweaks: Tweaks; info: TweaksInfo; bac
           <button type="button" className="button" onClick={back}>
             Voltar aos ajustes
           </button>
-          {on.length > 0 && (
-            <button
-              type="button"
-              className="button main"
-              disabled={tweaks.busy}
-              onClick={() => void tweaks.undo(on)}
-            >
+          {now.length > 0 && (
+            <button type="button" className="button main" disabled={busy} onClick={() => void undoAll()}>
               Desfazer tudo
             </button>
           )}
         </div>
       </header>
       {tweaks.problem && <Problem text={tweaks.problem} />}
-      {info.entries.length ? (
+      {startup.problem && <Problem text={startup.problem} />}
+      {rows.length ? (
         <ul className="card changes">
-          {info.entries.map((entry) => {
-            const { tweak, before, after, at, state } = entry;
-            const status = info.items.find((item) => item.tweak === tweak);
-            const now = status?.now ?? (state === "on" ? after : before);
-            return (
-              <li key={`${tweak}${at}`}>
-                <span>
-                  <b>{TEXTS[tweak].name}</b>
-                  <small>
-                    Antes: {valueText(tweak, before)}. Agora: {valueText(tweak, now)}
-                  </small>
-                </span>
-                <span>
-                  {capital(moment(at, today))}
-                  <small>Você</small>
-                </span>
-                {state === "on" ? (
-                  <button
-                    type="button"
-                    className="button"
-                    aria-label={`Desfazer: ${TEXTS[tweak].name}`}
-                    disabled={tweaks.busy}
-                    onClick={() => void tweaks.undo([tweak])}
-                  >
-                    <Icon name="desfazer" />
-                    Desfazer
-                  </button>
-                ) : (
-                  <small>{endText(entry, today)}</small>
-                )}
-              </li>
-            );
-          })}
+          {rows.map(({ key, at, name, values, end, undo }) => (
+            <li key={key}>
+              <span>
+                <b>{name}</b>
+                <small>{values}</small>
+              </span>
+              <span>
+                {capital(moment(at, today))}
+                <small>Você</small>
+              </span>
+              {end == null ? (
+                <button
+                  type="button"
+                  className="button"
+                  aria-label={`Desfazer: ${name}`}
+                  disabled={busy}
+                  onClick={undo}
+                >
+                  <Icon name="desfazer" />
+                  Desfazer
+                </button>
+              ) : (
+                <small>{end}</small>
+              )}
+            </li>
+          ))}
         </ul>
       ) : (
         <div className="card nothing">
