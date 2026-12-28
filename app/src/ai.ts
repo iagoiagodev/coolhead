@@ -48,6 +48,9 @@ export function seenText({ at, what }: AiSeen, today: Date): string {
   return `Conectado. ${DID[what]} ${text.startsWith("hoje") ? `às ${clock(at)}` : `em ${text}`}`;
 }
 
+/** O que o leitor de tela diz quando a conexão muda. */
+export const turnedText = (on: boolean) => (on ? "Conexão ligada" : "Conexão desligada");
+
 /** A segunda linha de cada IA na lista. */
 export function appText(app: AiApp, today: Date): string {
   if (app.state === "connected") return app.seen ? seenText(app.seen, today) : "Conectado";

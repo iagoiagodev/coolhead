@@ -167,8 +167,33 @@ function ask(user) {
   as(user, `${appOf(user)}\\coolhead-mcp.exe`, "", 40, file);
   return readFileSync(`${file}.saida`, "utf8").split("\n").find((text) => text.includes('"id":2')) ?? "";
 }
+/** Liga e desliga a conexão pela tela: um controle por vez, que recebe o foco, e o aviso para o leitor de tela. */
+async function connectionScreen() {
+  const screen = () =>
+    run(`(() => {
+      const button = [...document.querySelectorAll("main button, .section button")].some((item) => item.textContent.trim() === "Ligar conexão");
+      const toggle = document.querySelector(".turn [role=switch]");
+      const active = document.activeElement;
+      const focus = active === toggle && toggle ? "chave" : active.textContent.trim() === "Ligar conexão" ? "botão" : "outro";
+      const said = [...document.querySelectorAll("[role=status]")].map((item) => item.textContent.trim()).find((text) => text.startsWith("Conexão ")) ?? "";
+      return [button && "botão", toggle && (toggle.checked ? "chave ligada" : "chave desligada")].filter(Boolean).join(" e ") + "; foco: " + focus + "; " + said;
+    })()`);
+  const becomes = async (what, expected) => check(what, await until(async () => (await screen()) === expected, 20), await screen());
+  await click("Ajustes");
+  await click("Conectar IA");
+  await becomes("IA desligada: só o botão", "botão; foco: outro; ");
+  await picture("4-ia-desligada");
+  await click("Ligar conexão");
+  await becomes("IA ligada: só a chave, com o foco e o aviso", "chave ligada; foco: chave; Conexão ligada");
+  check("ligada de verdade", (await call("ai_info")).on === true);
+  await picture("5-ia-ligada");
+  await run('document.querySelector(".turn [role=switch]").click()');
+  await becomes("IA desligada de novo: só o botão, com o foco e o aviso", "botão; foco: botão; Conexão desligada");
+  check("desligada de verdade", (await call("ai_info")).on === false);
+}
+
 async function connections() {
-  await call("set_ai_on", { on: false });
+  await connectionScreen();
   const mine = ask("pessoa");
   check("a IA da pessoa, sem administrador, chega ao app", mine.includes("está desligada no Coolhead"), mine);
   const other = ask("comum");

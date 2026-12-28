@@ -46,7 +46,10 @@ export function useAi() {
     busy,
     problem,
     search: () => send("ai_info"),
-    turn: (on: boolean) => send("set_ai_on", { on }),
+    turn: (on: boolean) => {
+      if (DEMO) setInfo((now) => now && { ...now, on });
+      return send("set_ai_on", { on });
+    },
     connect: (kind: AiKind) => send("connect_ai", { kind }),
     disconnect: (kind: AiKind) => send("disconnect_ai", { kind }),
     answer: (id: number, allow: boolean) => send("answer_ai_request", { id, allow }),

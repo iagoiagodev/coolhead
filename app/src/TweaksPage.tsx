@@ -659,6 +659,8 @@ function Changes(props: {
       };
     }),
   ].sort((a, b) => b.at - a.at);
+  // Com um só, o Desfazer da linha já faz tudo.
+  const single = on.length + switched.length === 1 && rows.some(({ end }) => end == null);
   const now = [
     on.length && `${count(on.length)} ${on.length === 1 ? "ligado" : "ligados"}`,
     switched.length &&
@@ -679,7 +681,7 @@ function Changes(props: {
           <button type="button" className="button" onClick={back}>
             Voltar aos ajustes
           </button>
-          {now.length > 0 && (
+          {now.length > 0 && !single && (
             <button type="button" className="button main" disabled={busy} onClick={() => void undoAll()}>
               Desfazer tudo
             </button>
@@ -722,9 +724,6 @@ function Changes(props: {
           <Cunha size={64} mouth="closed" />
           <h2>Nada mudado</h2>
           <p>Quando você aplicar um ajuste, ele aparece aqui com o valor de antes e o Desfazer.</p>
-          <button type="button" className="button main" onClick={back}>
-            Ver ajustes
-          </button>
         </div>
       )}
       {(testable.length > 0 || done.length > 0) && (

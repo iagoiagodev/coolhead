@@ -5,6 +5,12 @@ import { DEMO } from "./useBench";
 const SEEN_KEY = "coolhead-novidades";
 /** O que mudou em cada versão, em até quatro linhas. */
 const NEWS: Record<string, string[]> = {
+  "0.7.1": [
+    "Conectar IA: um só botão para ligar e uma só chave para desligar.",
+    "Marque ajustes em vários grupos e aplique tudo de uma vez.",
+    "Ver antes e depois: um botão mostra como fica, sem mudar nada.",
+    "Privacidade e entrega de atualizações agora mudam aqui mesmo, com Desfazer.",
+  ],
   "0.7.0": [
     "Marque ajustes em vários grupos e aplique tudo de uma vez.",
     "Ver antes e depois: um botão mostra como fica, sem mudar nada.",

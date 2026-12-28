@@ -1,5 +1,5 @@
 // Peças pequenas usadas em mais de uma tela. Ícones e medidas vêm do design.
-import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, type CSSProperties, type ReactNode, type Ref } from "react";
 import type { Sensors, Theme } from "./hooks";
 import { answering, readings, type Line, type State } from "./logic";
 
@@ -192,12 +192,14 @@ export function Pills<T extends string>(props: {
 }
 
 export function Switch(props: {
+  ref?: Ref<HTMLInputElement>;
   checked: boolean;
   disabled?: boolean;
   onChange: (on: boolean) => void;
 }) {
   return (
     <input
+      ref={props.ref}
       type="checkbox"
       role="switch"
       checked={props.checked}

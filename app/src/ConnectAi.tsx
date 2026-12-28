@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type Ref } from "react";
 import {
   appText,
   clock,
@@ -6,6 +6,7 @@ import {
   guide,
   otherConfig,
   partList,
+  turnedText,
   type AiApp,
   type AiKind,
   type AiRequest,
@@ -22,24 +23,35 @@ export function ConnectAi({ ai }: { ai: AiLink }) {
   const { info, busy } = ai;
   const problem = ai.problem ?? info?.problem;
   const shown = info?.on ? info.apps.find((app) => app.kind === open) : undefined;
+  const button = useRef<HTMLButtonElement>(null);
+  const toggle = useRef<HTMLInputElement>(null);
+  /** O último ligar ou desligar feito aqui, já respondido. */
+  const [turned, setTurned] = useState<{ on: boolean; done: boolean } | null>(null);
+  const turn = async (on: boolean) => {
+    setOpen(null);
+    setTurned(null);
+    setTurned({ on, done: await ai.turn(on) });
+  };
+  // O controle usado sai da tela, ou perde o foco enquanto espera. Se a pessoa já foi para outro lugar, fica lá.
+  useEffect(() => {
+    if (turned && document.activeElement === document.body)
+      (button.current ?? toggle.current)?.focus();
+  }, [turned]);
   return (
     <>
+      <p className="hidden" role="status">
+        {turned?.done && turned.on === info?.on && turnedText(turned.on)}
+      </p>
       <header>
         <div>
           <h1>Conectar IA</h1>
           <p className="quiet">Pergunte à sua IA por que o PC esquentou ou o jogo travou.</p>
         </div>
-        {info && (
+        {info?.on && (
           <label className="actions turn">
-            {info.on ? "Ligado" : "Desligado"}
-            <Switch
-              checked={info.on}
-              disabled={busy}
-              onChange={(on) => {
-                setOpen(null);
-                void ai.turn(on);
-              }}
-            />
+            <span className="hidden">Conexão com a IA:</span>
+            Ligado
+            <Switch ref={toggle} checked disabled={busy} onChange={(on) => void turn(on)} />
           </label>
         )}
       </header>
@@ -49,7 +61,7 @@ export function ConnectAi({ ai }: { ai: AiLink }) {
           {problem}
         </p>
       )}
-      {info && !info.on && <Off ai={ai} />}
+      {info && !info.on && <Off button={button} busy={busy} turnOn={() => void turn(true)} />}
       {info?.on && !shown && <List ai={ai} apps={info.apps} open={setOpen} />}
       {shown && (
         <Steps
@@ -69,7 +81,7 @@ export function ConnectAi({ ai }: { ai: AiLink }) {
   );
 }
 
-function Off({ ai }: { ai: AiLink }) {
+function Off(props: { button: Ref<HTMLButtonElement>; busy: boolean; turnOn: () => void }) {
   const cards: [string, IconName, string[]][] = [
     ["Pode ler", "ok", ["Temperaturas e uso das peças", "Programas abertos", "Resultados dos testes"]],
     ["Só com o seu sim, a cada vez", "escudo", ["Começar um teste"]],
@@ -98,10 +110,11 @@ function Off({ ai }: { ai: AiLink }) {
           </p>
         </div>
         <button
+          ref={props.button}
           type="button"
           className="button main large"
-          disabled={ai.busy}
-          onClick={() => void ai.turn(true)}
+          disabled={props.busy}
+          onClick={props.turnOn}
         >
           Ligar conexão
         </button>

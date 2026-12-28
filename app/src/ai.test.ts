@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { appText, fromAi, guide, otherConfig, partList, type AiApp } from "./ai.ts";
+import { appText, fromAi, guide, otherConfig, partList, turnedText, type AiApp } from "./ai.ts";
 
 const today = new Date(2026, 11, 27, 21, 0);
 const app = (part: Partial<AiApp>): AiApp => ({
@@ -35,6 +35,11 @@ test("diz o que falta em cada IA", () => {
     /conversa nova/,
   );
   assert.match(text({ kind: "other", state: "waiting" }), /copia e cola$/);
+});
+
+test("diz se a conexão ligou ou desligou", () => {
+  assert.equal(turnedText(true), "Conexão ligada");
+  assert.equal(turnedText(false), "Conexão desligada");
 });
 
 test("escreve o pedido e as peças em português", () => {
