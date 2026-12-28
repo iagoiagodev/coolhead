@@ -49,7 +49,15 @@ const idle = () => until(async () => {
   return !active && !working;
 }, 40);
 
-const play = (asAdmin) => (asAdmin ? spawn(ALVO, ["1500", "--na-frente"], { stdio: "ignore" }) : limited(ALVO, "1500 --na-frente"));
+/** O Coolhead só reconhece o jogo que já esteve na frente. */
+function play(asAdmin) {
+  if (asAdmin) {
+    const game = spawn(ALVO, ["1500", "--na-frente"], { stdio: ["ignore", "ignore", "pipe"] });
+    game.stderr.on("data", (data) => console.log(`${data}`));
+    game.on("exit", (code) => console.log(`o jogo saiu com ${code}`));
+  } else limited(ALVO, "1500 --na-frente");
+  if (!front()) check("o jogo abre na frente", false);
+}
 const quit = () => powershell("Get-Process alvo -ErrorAction Ignore | Stop-Process -Force; exit 0");
 const toggle = (label) =>
   run(`(() => {
@@ -168,7 +176,7 @@ async function record(number, matches) {
     const { next, now } = await call("comparison_info");
     return next === now ? { next } : null;
   }, 60);
-  check(`teste ${number}: o PC está no lado certo`, side && side.next === number > 3 && (await matches(number > 3)), JSON.stringify(side));
+  check(`teste ${number}: o PC está no lado certo`, side && side.next === number > 3 && (await matches(number > 3)), `${JSON.stringify(side)} ${state()} ${JSON.stringify((await info()).active)}`);
   check("o jogo está na frente", front());
   await until(async () => (await call("sessions_info")).now.game?.fps, 30);
   await call("start_recording", { limitS: null });
