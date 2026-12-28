@@ -149,6 +149,12 @@ fn names(list: &[Tweak]) -> String {
                 Tweak::TaskbarEndTask => "Finalizar tarefa na barra",
                 Tweak::Animations => "Animações do Windows",
                 Tweak::PreferIpv4 => "Preferência pelo endereço IPv4",
+                Tweak::UpdateSharing => "Entrega de atualizações para outros PCs",
+                Tweak::OptionalDiagnostics => "Dados de diagnóstico opcionais",
+                Tweak::ActivityHistory => "Histórico de atividades",
+                Tweak::Location => "Localização",
+                Tweak::AdvertisingId => "Código de anúncios",
+                Tweak::Widgets => "Widgets",
                 Tweak::PowerLimit => "Limite de energia da placa de vídeo",
                 Tweak::ClockCeiling => "Velocidade máxima da placa de vídeo",
             };

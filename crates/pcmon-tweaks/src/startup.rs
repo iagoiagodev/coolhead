@@ -1,7 +1,8 @@
 //! Programas que abrem junto com o Windows.
 //!
 //! Usa a mesma chave de ligar e desligar do Gerenciador de Tarefas: o programa continua instalado e
-//! dá para religar pelo Windows também. Os do PC inteiro aparecem, mas só o Windows muda.
+//! dá para religar pelo Windows também. Os de todas as contas pedem administrador: quem escreve é o
+//! `coolhead-ajustes`.
 //!
 //! <https://learn.microsoft.com/windows/win32/setupapi/run-and-runonce-registry-keys>
 
@@ -19,9 +20,9 @@ use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
 use windows::core::{HSTRING, Interface};
 use windows_registry::{CURRENT_USER, Key, LOCAL_MACHINE, Type};
 
-use crate::folders;
 use crate::off_limits::OffLimits;
 use crate::user::existing;
+use crate::{Answer, Order, folders};
 
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const RUN_32: &str = r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run";
@@ -31,12 +32,12 @@ const KEEP: usize = 200;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Program {
-    /// De onde veio e o nome lá dentro, como `Run\Programa`.
+    /// De onde veio e o nome lá dentro, como `Run\Programa` ou `Todos\Run\Programa`.
     pub id: String,
     pub name: String,
     pub path: Option<PathBuf>,
     pub on: bool,
-    /// Vale para todas as contas do PC: só o Windows muda.
+    /// Vale para todas as contas do PC.
     pub shared: bool,
 }
 
@@ -57,47 +58,65 @@ pub struct Change {
 
 /// Lugares de onde o Windows abre programas: o ligado ou desligado fica em `approved`.
 struct Place {
+    /// O começo do `id` dos programas daqui.
+    id: &'static str,
     root: &'static Key,
     /// `None`: a pasta Inicializar.
     run: Option<&'static str>,
     approved: &'static str,
 }
 
-const MINE: [Place; 2] = [
+const PLACES: [Place; 5] = [
     Place {
+        id: "Run",
         root: CURRENT_USER,
         run: Some(RUN),
         approved: "Run",
     },
     Place {
+        id: "StartupFolder",
         root: CURRENT_USER,
         run: None,
         approved: "StartupFolder",
     },
-];
-const SHARED: [Place; 3] = [
     Place {
+        id: r"Todos\Run",
         root: LOCAL_MACHINE,
         run: Some(RUN),
         approved: "Run",
     },
     Place {
+        id: r"Todos\Run32",
         root: LOCAL_MACHINE,
         run: Some(RUN_32),
         approved: "Run32",
     },
     Place {
+        id: r"Todos\StartupFolder",
         root: LOCAL_MACHINE,
         run: None,
         approved: "StartupFolder",
     },
 ];
 
+/// O lugar e o nome de um programa da lista.
+fn find(id: &str) -> Option<(&'static Place, &str)> {
+    const { &PLACES }.iter().find_map(|place| {
+        let name = id.strip_prefix(place.id)?.strip_prefix('\\')?;
+        Some((place, name))
+    })
+}
+
 impl Place {
+    /// Vale para todas as contas do PC.
+    fn shared(&self) -> bool {
+        self.id.starts_with("Todos")
+    }
+
     /// O nome de cada um e o programa que ele abre.
-    fn entries(&self, shared: bool) -> Result<Vec<(String, Option<PathBuf>)>> {
+    fn entries(&self) -> Result<Vec<(String, Option<PathBuf>)>> {
         let Some(run) = self.run else {
-            let folder = if shared {
+            let folder = if self.shared() {
                 folders::common_startup()?
             } else {
                 folders::startup()?
@@ -144,12 +163,8 @@ pub fn list() -> Result<Vec<Program>> {
     let off_limits = OffLimits::read();
     let mut library = Library::default();
     let mut programs = Vec::new();
-    for (place, shared) in MINE
-        .iter()
-        .map(|place| (place, false))
-        .chain(SHARED.iter().map(|place| (place, true)))
-    {
-        for (name, path) in place.entries(shared)? {
+    for place in &PLACES {
+        for (name, path) in place.entries()? {
             if path.as_deref().is_some_and(|path| off_limits.has(path)) {
                 continue;
             }
@@ -163,11 +178,11 @@ pub fn list() -> Result<Vec<Program>> {
                     .into_owned(),
             };
             programs.push(Program {
-                id: format!(r"{}\{name}", place.approved),
+                id: format!(r"{}\{name}", place.id),
                 name: shown,
                 path,
                 on: is_on(place.switch(&name)?.as_deref()),
-                shared,
+                shared: place.shared(),
             });
         }
     }
@@ -206,7 +221,7 @@ impl Changes {
     /// As trocas, da mais nova para a mais antiga. Fecha as que alguém mudou por fora.
     pub fn list(&mut self, programs: &[Program]) -> Vec<Change> {
         for change in self.list.iter_mut().filter(|c| c.until.is_none()) {
-            let same = |program: &&Program| !program.shared && program.id == change.id;
+            let same = |program: &&Program| program.id == change.id;
             let now_on = programs.iter().find(same).map(|program| program.on);
             if now_on != Some(change.on) {
                 change.until = Some(millis());
@@ -215,22 +230,20 @@ impl Changes {
         self.list.iter().rev().cloned().collect()
     }
 
-    /// Liga ou desliga um programa deste usuário.
-    pub fn set(&mut self, id: &str, on: bool) -> Result<()> {
-        let program = list()?
-            .into_iter()
-            .find(|program| program.id == id && !program.shared)
-            .context("programa fora da lista")?;
+    /// Liga ou desliga um programa. `elevate` abre o `coolhead-ajustes` para os de todas as
+    /// contas. Devolve `false` se a pessoa recusou o pedido do Windows.
+    pub fn set(
+        &mut self,
+        id: &str,
+        on: bool,
+        elevate: impl FnOnce(&Order) -> Answer,
+    ) -> Result<bool> {
+        let program = list()?.into_iter().find(|program| program.id == id);
+        let program = program.context("programa fora da lista")?;
         if program.on == on {
-            return Ok(());
+            return Ok(true);
         }
-        let (place, name) = MINE
-            .iter()
-            .find_map(|place| {
-                let name = id.strip_prefix(place.approved)?.strip_prefix('\\')?;
-                Some((place, name))
-            })
-            .context("programa fora da lista")?;
+        let (place, name) = find(id).context("programa fora da lista")?;
         let before = place.switch(name)?;
         // Voltar atrás devolve o que o Windows guardava, sem inventar um valor novo.
         let open = self
@@ -242,6 +255,7 @@ impl Changes {
             _ if on => Some(ON.to_vec()),
             _ => Some(off(SystemTime::now()).to_vec()),
         };
+        let old_list = self.list.clone();
         match open {
             Some(at) => self.list[at].until = Some(millis()),
             None => self.list.push(Change {
@@ -255,14 +269,41 @@ impl Changes {
         }
         let extra = self.list.len().saturating_sub(KEEP);
         self.list.drain(..extra);
-        save_settings(&self.path, &self.list).context("gravar o registro da inicialização")?;
-        place.set_switch(name, after.as_deref())?;
-        ensure!(
-            is_on(place.switch(name)?.as_deref()) == on,
-            "o Windows não guardou a mudança"
-        );
-        Ok(())
+        self.save()?;
+        let answer = if place.shared() {
+            elevate(&Order::Startup {
+                id: id.into(),
+                value: after,
+            })
+        } else {
+            place.set_switch(name, after.as_deref())?;
+            Answer::Done
+        };
+        if is_on(place.switch(name)?.as_deref()) == on {
+            return Ok(true);
+        }
+        self.list = old_list;
+        self.save()?;
+        ensure!(answer == Answer::Refused, "o Windows não guardou a mudança");
+        Ok(false)
     }
+
+    fn save(&self) -> Result<()> {
+        save_settings(&self.path, &self.list).context("gravar o registro da inicialização")
+    }
+}
+
+/// Só para o `coolhead-ajustes`. O programa tem de estar na lista, que já deixa de fora os do
+/// Windows e o antivírus.
+pub fn set_shared(id: &str, value: Option<&[u8]>) -> Result<()> {
+    let listed = list()?
+        .iter()
+        .any(|program| program.shared && program.id == id);
+    ensure!(listed, "programa fora da lista");
+    let size = value.map_or(ON.len(), <[u8]>::len);
+    ensure!(size == ON.len(), "valor fora da lista");
+    let (place, name) = find(id).context("programa fora da lista")?;
+    place.set_switch(name, value)
 }
 
 fn millis() -> u64 {
@@ -375,6 +416,19 @@ mod tests {
         let open: Vec<_> = left.iter().filter(|c| c.until.is_none()).collect();
         assert_eq!(open.len(), 1);
         assert_eq!(open[0].id, r"Run\a");
+    }
+
+    #[test]
+    fn every_id_leads_to_its_own_place() {
+        for place in &PLACES {
+            let id = format!(r"{}\Um \ nome", place.id);
+            let (found, name) = find(&id).unwrap();
+            assert_eq!((found.id, name), (place.id, r"Um \ nome"));
+        }
+        assert!(find(r"Outro\a").is_none() && find("Run").is_none());
+        // Este não está em lista nenhuma.
+        assert!(set_shared(r"Todos\Run\coolhead-não-existe", None).is_err());
+        assert!(set_shared(r"Run\coolhead-não-existe", None).is_err());
     }
 
     /// Só lê.

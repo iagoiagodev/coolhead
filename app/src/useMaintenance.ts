@@ -39,7 +39,11 @@ export function useStartup() {
       if (DEMO) return;
       setBusy(true);
       try {
-        for (const [id, on] of list) await invoke("set_startup", { id, on });
+        for (const [id, on] of list) {
+          if (await invoke<boolean>("set_startup", { id, on })) continue;
+          setProblem("Você não deu a permissão de administrador. O programa ficou como estava.");
+          break;
+        }
       } catch (error) {
         setProblem(`O Windows não aceitou a mudança: ${error}`);
       } finally {

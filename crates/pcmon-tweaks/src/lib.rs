@@ -1,18 +1,18 @@
 //! Ajustes que o Coolhead faz no PC, sempre com registro do valor de antes e com Desfazer.
 //!
-//! A lista é fechada. Os do usuário são feitos pelo app. O ponto de restauração, a rede e a
-//! placa de vídeo pedem administrador e ficam no programa `coolhead-ajustes`, que só entende os
+//! A lista é fechada. Os do usuário são feitos pelo app. O ponto de restauração, o que
+//! vale para o PC inteiro e a placa de vídeo pedem administrador e ficam no programa `coolhead-ajustes`, que só entende os
 //! pedidos de [`Order`].
 
 pub mod card;
 pub mod cleanup;
 mod folders;
 mod journal;
-pub mod network;
 pub mod off_limits;
 mod order;
 pub mod restore;
 pub mod startup;
+pub mod system;
 pub mod user;
 
 pub use journal::{Entry, Journal, Machine, Outcome, State, Status};
@@ -44,6 +44,19 @@ pub enum Tweak {
     Animations,
     #[serde(rename = "ipv4")]
     PreferIpv4,
+    /// Entrega de atualizações para outros PCs.
+    #[serde(rename = "entrega")]
+    UpdateSharing,
+    #[serde(rename = "diagnostico")]
+    OptionalDiagnostics,
+    #[serde(rename = "atividades")]
+    ActivityHistory,
+    #[serde(rename = "localizacao")]
+    Location,
+    #[serde(rename = "anuncios")]
+    AdvertisingId,
+    #[serde(rename = "widgets")]
+    Widgets,
     #[serde(rename = "placa-energia")]
     PowerLimit,
     #[serde(rename = "placa-clock")]
@@ -51,7 +64,7 @@ pub enum Tweak {
 }
 
 impl Tweak {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 17] = [
         Self::GameMode,
         Self::BackgroundRecording,
         Self::MouseAcceleration,
@@ -61,6 +74,12 @@ impl Tweak {
         Self::TaskbarEndTask,
         Self::Animations,
         Self::PreferIpv4,
+        Self::UpdateSharing,
+        Self::OptionalDiagnostics,
+        Self::ActivityHistory,
+        Self::Location,
+        Self::AdvertisingId,
+        Self::Widgets,
         Self::PowerLimit,
         Self::ClockCeiling,
     ];
@@ -72,7 +91,12 @@ impl Tweak {
 
     /// Quem escreve é o `coolhead-ajustes`.
     pub fn needs_admin(self) -> bool {
-        self.is_card() || self == Self::PreferIpv4
+        self.is_card() || self.is_system()
+    }
+
+    /// Vale para o PC inteiro.
+    fn is_system(self) -> bool {
+        SYSTEM.iter().any(|(tweak, _)| *tweak == self)
     }
 
     /// O valor que o ajuste liga. Os da placa são escolhidos pela pessoa.
@@ -83,12 +107,23 @@ impl Tweak {
             | Self::StartRecommendations
             | Self::HiddenExtensions
             | Self::Animations => Some(Value::Number(0)),
-            Self::PreferIpv4 => Some(network::preferring(before)),
             Self::MouseAcceleration => Some(Value::Mouse([0, 0, 0])),
             Self::PowerLimit | Self::ClockCeiling => chosen.map(Value::Number),
+            _ => system::target(self, before),
         }
     }
 }
+
+/// Os que valem para o PC inteiro, com o nome que têm na ordem para o `coolhead-ajustes`.
+const SYSTEM: [(Tweak, &str); 7] = [
+    (Tweak::PreferIpv4, "ipv4"),
+    (Tweak::UpdateSharing, "entrega"),
+    (Tweak::OptionalDiagnostics, "diagnostico"),
+    (Tweak::ActivityHistory, "atividades"),
+    (Tweak::Location, "localizacao"),
+    (Tweak::AdvertisingId, "anuncios"),
+    (Tweak::Widgets, "widgets"),
+];
 
 /// Um valor como o Windows ou a placa guarda. Energia em mW e clock em MHz.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

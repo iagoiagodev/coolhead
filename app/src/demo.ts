@@ -460,6 +460,12 @@ export function demoTweaks(state: string): TweaksInfo {
     { tweak: "finalizar-tarefa", now: "missing", on: false, changed: false },
     { tweak: "animacoes", now: { number: 1 }, on: false, changed: false },
     { tweak: "ipv4", now: "missing", on: false, changed: false },
+    { tweak: "entrega", now: "missing", on: false, changed: false },
+    { tweak: "diagnostico", now: "missing", on: false, changed: false },
+    { tweak: "atividades", now: { number: 0 }, on: false, changed: false },
+    { tweak: "localizacao", now: "missing", on: false, changed: false },
+    { tweak: "anuncios", now: "missing", on: false, changed: false },
+    { tweak: "widgets", now: "missing", on: false, changed: false },
     { tweak: "placa-energia", now: { number: 115_000 }, on: false, changed: false },
     { tweak: "placa-clock", now: "missing", on: false, changed: false },
   ];
@@ -504,7 +510,7 @@ export function demoTweaks(state: string): TweaksInfo {
 export function demoStartup(): StartupInfo {
   const GB = 1024 ** 3;
   const program = (name: string, file: string, on: boolean, memory: number | null, shared = false) => ({
-    id: `Run\\${name}`,
+    id: `${shared ? "Todos\\" : ""}Run\\${name}`,
     name,
     path: `C:\\Exemplo\\${file}.exe`,
     on,

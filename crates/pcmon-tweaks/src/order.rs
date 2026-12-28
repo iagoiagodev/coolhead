@@ -1,31 +1,34 @@
 //! O que o app pode pedir ao programa com permissão de administrador, e o que ele responde.
 
-use crate::{Value, network};
+use crate::{SYSTEM, Tweak, Value, system};
 
 /// Nada além disto é aceito: nem chave, nem arquivo, nem comando.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Order {
-    /// Cria e confere o ponto de restauração. Só depois mexe na rede e na placa, se pedido.
+    /// Cria e confere o ponto de restauração. Só depois faz os ajustes pedidos.
     Apply {
         turn_on_protection: bool,
-        ipv4: bool,
+        /// Os que valem para o PC inteiro.
+        system: Vec<Tweak>,
         power_mw: Option<u32>,
         clock_mhz: Option<u32>,
     },
-    /// Devolve a rede e a placa ao que eram. `clock` solta o teto.
+    /// Devolve cada um ao que era. `clock` solta o teto da placa.
     Undo {
-        ipv4: Option<Value>,
+        system: Vec<(Tweak, Value)>,
         power_mw: Option<u32>,
         clock: bool,
     },
+    /// Liga ou desliga um programa que abre com o Windows em todas as contas. O programa tem de
+    /// estar na lista de [`crate::startup`]. `None` apaga a chave.
+    Startup { id: String, value: Option<Vec<u8>> },
 }
 
 const APPLY: &str = "aplicar";
 const UNDO: &str = "voltar";
+const STARTUP: &str = "inicializacao";
 const PROTECTION: &str = "ligar-protecao";
-const PREFER_IPV4: &str = "preferir-ipv4";
-const IPV4: &str = "ipv4=";
-const IPV4_MISSING: &str = "ipv4=apagar";
+const MISSING: &str = "apagar";
 const POWER: &str = "placa-energia=";
 const CLOCK: &str = "placa-clock=";
 const FREE: &str = "placa-clock=livre";
@@ -42,6 +45,7 @@ impl Order {
             Self::Undo {
                 power_mw, clock, ..
             } => power_mw.is_some() || *clock,
+            Self::Startup { .. } => false,
         }
     }
 
@@ -50,7 +54,7 @@ impl Order {
         match self {
             Self::Apply {
                 turn_on_protection,
-                ipv4,
+                system,
                 power_mw,
                 clock_mhz,
             } => {
@@ -58,28 +62,31 @@ impl Order {
                 if *turn_on_protection {
                     args.push(PROTECTION.into());
                 }
-                if *ipv4 {
-                    args.push(PREFER_IPV4.into());
-                }
+                args.extend(system.iter().map(|tweak| name(*tweak).into()));
                 args.extend(power_mw.map(|mw| format!("{POWER}{mw}")));
                 args.extend(clock_mhz.map(|mhz| format!("{CLOCK}{mhz}")));
             }
             Self::Undo {
-                ipv4,
+                system,
                 power_mw,
                 clock,
             } => {
                 args.push(UNDO.into());
-                match ipv4 {
-                    Some(Value::Number(before)) => args.push(format!("{IPV4}{before}")),
-                    Some(_) => args.push(IPV4_MISSING.into()),
-                    None => {}
-                }
+                args.extend(system.iter().map(|(tweak, before)| match before {
+                    Value::Number(before) => format!("{}={before}", name(*tweak)),
+                    _ => format!("{}={MISSING}", name(*tweak)),
+                }));
                 args.extend(power_mw.map(|mw| format!("{POWER}{mw}")));
                 if *clock {
                     args.push(FREE.into());
                 }
             }
+            // Em números, um nome com espaço ou aspas não vira outro pedido.
+            Self::Startup { id, value } => args.extend([
+                STARTUP.into(),
+                to_hex(id.as_bytes()),
+                value.as_deref().map_or(MISSING.into(), to_hex),
+            ]),
         }
         args
     }
@@ -90,15 +97,25 @@ impl Order {
         let mut order = match verb.as_str() {
             APPLY => Self::Apply {
                 turn_on_protection: false,
-                ipv4: false,
+                system: Vec::new(),
                 power_mw: None,
                 clock_mhz: None,
             },
-            UNDO => Self::Undo {
-                ipv4: None,
+            UNDO if !rest.is_empty() => Self::Undo {
+                system: Vec::new(),
                 power_mw: None,
                 clock: false,
             },
+            STARTUP => {
+                let [id, value] = rest else { return None };
+                return Some(Self::Startup {
+                    id: String::from_utf8(from_hex(id)?).ok()?,
+                    value: match value.as_str() {
+                        MISSING => None,
+                        value => Some(from_hex(value)?),
+                    },
+                });
+            }
             _ => return None,
         };
         for arg in rest {
@@ -107,18 +124,6 @@ impl Order {
                 Self::Apply {
                     turn_on_protection, ..
                 } if arg == PROTECTION && !*turn_on_protection => *turn_on_protection = true,
-                Self::Apply { ipv4, .. } if arg == PREFER_IPV4 && !*ipv4 => *ipv4 = true,
-                Self::Undo {
-                    ipv4: slot @ None, ..
-                } if arg.starts_with(IPV4) => {
-                    let before = if arg == IPV4_MISSING {
-                        Value::Missing
-                    } else {
-                        Value::Number(number(IPV4)?)
-                    };
-                    *slot = Some(before).filter(|before| network::could_be_before(*before));
-                    slot.as_ref()?;
-                }
                 Self::Apply {
                     power_mw: slot @ None,
                     ..
@@ -132,16 +137,57 @@ impl Order {
                     ..
                 } if number(CLOCK).is_some() => *slot = number(CLOCK),
                 Self::Undo { clock, .. } if arg == FREE && !*clock => *clock = true,
-                _ => return None,
+                Self::Apply { system, .. } => {
+                    let tweak = tweak(arg)?;
+                    if system.contains(&tweak) {
+                        return None;
+                    }
+                    system.push(tweak);
+                }
+                Self::Undo { system, .. } => {
+                    let (tweak, before) = before(arg)?;
+                    if system.iter().any(|(other, _)| *other == tweak) {
+                        return None;
+                    }
+                    system.push((tweak, before));
+                }
+                Self::Startup { .. } => return None,
             }
         }
-        let nothing = Self::Undo {
-            ipv4: None,
-            power_mw: None,
-            clock: false,
-        };
-        (order != nothing).then_some(order)
+        Some(order)
     }
+}
+
+fn name(tweak: Tweak) -> &'static str {
+    let found = SYSTEM.iter().find(|(other, _)| *other == tweak);
+    found.map_or("", |(_, name)| name)
+}
+
+fn tweak(name: &str) -> Option<Tweak> {
+    let found = SYSTEM.iter().find(|(_, other)| *other == name);
+    found.map(|(tweak, _)| *tweak)
+}
+
+/// Um ajuste e o valor que ele tinha, como `ipv4=1` ou `widgets=apagar`.
+fn before(arg: &str) -> Option<(Tweak, Value)> {
+    let (name, value) = arg.split_once('=')?;
+    let tweak = tweak(name)?;
+    let value = match value {
+        MISSING => Value::Missing,
+        value => Value::Number(value.parse().ok()?),
+    };
+    system::could_be_before(tweak, value).then_some((tweak, value))
+}
+
+fn to_hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn from_hex(text: &str) -> Option<Vec<u8>> {
+    let digits: Option<Vec<_>> = text.chars().map(|digit| digit.to_digit(16)).collect();
+    let digits = digits.filter(|digits| !digits.is_empty() && digits.len() % 2 == 0)?;
+    let (pairs, _) = digits.as_chunks::<2>();
+    Some(pairs.iter().map(|[a, b]| (a * 16 + b) as u8).collect())
 }
 
 /// O código de saída do programa.
@@ -159,8 +205,8 @@ pub enum Answer {
     NoPoint = 12,
     /// A placa recusou ou o valor passa dos nossos limites. A placa voltou ao que era.
     CardRefused = 13,
-    /// O Windows não aceitou a mudança na rede.
-    NetworkRefused = 14,
+    /// O Windows não aceitou a troca de um programa que abre com ele.
+    StartupRefused = 14,
     /// O Windows não abriu o programa, a pessoa recusou, ou ele caiu no meio.
     Refused = 100,
     Crashed = 101,
@@ -175,7 +221,7 @@ impl Answer {
             Self::NoRestore,
             Self::NoPoint,
             Self::CardRefused,
-            Self::NetworkRefused,
+            Self::StartupRefused,
         ]
         .into_iter()
         .find(|answer| *answer as u32 == code)
@@ -196,34 +242,48 @@ mod tests {
         let orders = [
             Order::Apply {
                 turn_on_protection: false,
-                ipv4: false,
+                system: Vec::new(),
                 power_mw: None,
                 clock_mhz: None,
             },
             Order::Apply {
                 turn_on_protection: true,
-                ipv4: true,
+                system: SYSTEM.map(|(tweak, _)| tweak).into(),
                 power_mw: Some(100_000),
                 clock_mhz: Some(2790),
             },
             Order::Undo {
-                ipv4: Some(Value::Missing),
+                system: SYSTEM.map(|(tweak, _)| (tweak, Value::Missing)).into(),
                 power_mw: Some(115_000),
                 clock: true,
             },
             Order::Undo {
-                ipv4: Some(Value::Number(0x11)),
+                system: vec![
+                    (Tweak::PreferIpv4, Value::Number(0x11)),
+                    (Tweak::UpdateSharing, Value::Number(3)),
+                ],
                 power_mw: None,
                 clock: false,
             },
             Order::Undo {
-                ipv4: None,
+                system: Vec::new(),
                 power_mw: None,
                 clock: true,
             },
+            Order::Startup {
+                id: r#"Todos\Run\Ação "x" ligar-protecao"#.into(),
+                value: Some(vec![3, 0, 255]),
+            },
+            Order::Startup {
+                id: r"Todos\Run32\a".into(),
+                value: None,
+            },
         ];
         for order in orders {
-            assert_eq!(Order::parse(&order.to_args()), Some(order));
+            let args = order.to_args();
+            // Juntos na linha de comando, continuam separados.
+            assert!(args.iter().all(|arg| !arg.contains([' ', '"'])));
+            assert_eq!(Order::parse(&args), Some(order));
         }
     }
 
@@ -241,11 +301,23 @@ mod tests {
             "voltar ligar-protecao",
             "voltar placa-clock=2000",
             "aplicar ipv4=0",
-            "aplicar preferir-ipv4 preferir-ipv4",
-            "voltar preferir-ipv4",
+            "aplicar ipv4 ipv4",
+            "aplicar widgets widgets",
+            "aplicar modo-jogo",
+            "voltar ipv4",
             "voltar ipv4=32",
             "voltar ipv4=0 ipv4=apagar",
             "voltar ipv4=-1",
+            "voltar widgets=0",
+            "voltar entrega=0",
+            "voltar modo-jogo=apagar",
+            "inicializacao",
+            "inicializacao 61",
+            "inicializacao 6 apagar",
+            "inicializacao zz apagar",
+            "inicializacao ff apagar",
+            "inicializacao 61 ",
+            "inicializacao 61 03 03",
         ] {
             assert_eq!(parse(text), None, "{text}");
         }

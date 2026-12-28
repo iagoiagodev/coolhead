@@ -207,7 +207,8 @@ com anti-cheat, o painel de dentro continua recusando e fica só a janela por ci
 ## Otimizações do Windows
 
 Feito na 0.3.0: a aba Otimizações com quatro ajustes do usuário, ponto de restauração, registro em disco e Desfazer. Na
-0.5.0: mais cinco ajustes, Inicialização, Limpeza e botões para as telas do Windows.
+0.5.0: mais cinco ajustes, Inicialização e Limpeza. Na 0.7.0: mais seis ajustes no lugar dos botões que só abriam as
+Configurações, escolha em vários grupos aplicada de uma vez e prévia do antes e depois.
 O código fica em `crates/pcmon-tweaks`.
 
 | Ajuste | Onde fica | Fonte |
@@ -221,16 +222,31 @@ O código fica em `crates/pcmon-tweaks`.
 | Finalizar tarefa na barra | `HKCU\...\Explorer\Advanced\TaskbarDeveloperSettings`, `TaskbarEndTask` (Windows 11 23H2) | [WindowsDeveloperConfig](https://github.com/microsoft/WindowsDeveloperConfig) |
 | Animações do Windows | Função `SystemParametersInfo`, `SPI_SETCLIENTAREAANIMATION` | [SystemParametersInfo](https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-systemparametersinfow) |
 | Preferir IPv4 | `HKLM\SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters`, `DisabledComponents`, bit `0x20` | [Configurar o IPv6](https://learn.microsoft.com/troubleshoot/windows-server/networking/configure-ipv6-in-windows) |
+| Atualizações para outros PCs | `HKLM\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization`, `DODownloadMode` 0 | [DODownloadMode](https://learn.microsoft.com/windows/client-management/mdm/policy-csp-deliveryoptimization#dodownloadmode) |
+| Dados de diagnóstico | `HKLM\SOFTWARE\Policies\Microsoft\Windows\DataCollection`, `AllowTelemetry` 1 | [AllowTelemetry](https://learn.microsoft.com/windows/client-management/mdm/policy-csp-system#allowtelemetry) |
+| Histórico de atividades | `HKLM\SOFTWARE\Policies\Microsoft\Windows\System`, `PublishUserActivities` 0 | [PublishUserActivities](https://learn.microsoft.com/windows/client-management/mdm/policy-csp-privacy#publishuseractivities) |
+| Localização | `HKLM\SOFTWARE\Policies\Microsoft\Windows\LocationAndSensors`, `DisableLocation` 1 | [AllowLocation](https://learn.microsoft.com/windows/client-management/mdm/policy-csp-system#allowlocation) |
+| Código de anúncios | `HKLM\SOFTWARE\Policies\Microsoft\Windows\AdvertisingInfo`, `DisabledByGroupPolicy` 1 | [DisableAdvertisingId](https://learn.microsoft.com/windows/client-management/mdm/policy-csp-privacy#disableadvertisingid) |
+| Widgets (Windows 11) | `HKLM\SOFTWARE\Policies\Microsoft\Dsh`, `AllowNewsAndInterests` 0 | [AllowNewsAndInterests](https://learn.microsoft.com/windows/client-management/mdm/policy-csp-newsandinterests) |
 
-- Quem muda os ajustes do usuário é o app. O `coolhead-ajustes` cria o ponto de restauração e muda a preferência de IPv4.
-- Queda no meio: na próxima abertura, o app volta sozinho o que ficou pela metade. O IPv4 pede administrador, então
-  aparece como ligado, com Desfazer.
+- Quem muda os ajustes do usuário é o app. O `coolhead-ajustes` cria o ponto de restauração e muda os do PC inteiro: IPv4
+  e as seis políticas, num pedido só para o lote.
+- Queda no meio: na próxima abertura, o app volta sozinho o que ficou pela metade. Os do PC inteiro esperam a pessoa:
+  aparecem como ligados, com Desfazer.
+- Política trava a opção igual nas Configurações, com o aviso de que ela é gerenciada pela organização. O texto do ajuste
+  diz isso, e Desfazer destrava. O valor `TaskbarDa` dos Widgets é protegido pelo Windows e não é tocado.
+- Windows Home: a Microsoft só lista Pro, Enterprise, Education e IoT para essas políticas. A de entrega de atualizações
+  foi vista valendo num Home. O efeito das outras no Home ainda não foi provado.
+- Entrega de atualizações: o 0 só tira o compartilhamento entre PCs. As atualizações continuam vindo da Microsoft.
+- "Marcar recomendados" não marca nada do Avançado nem o que tira algo da pessoa: gravação, localização e Widgets.
+- "Ver antes e depois" usa o valor lido do PC e não muda nada. O que aparece na tela tem desenho nosso; o resto, palavras.
 - Ao desinstalar, uma janela lista os ajustes que ficaram e oferece desfazer. Só mexe no que ainda está como o Coolhead
   deixou.
 - Limite de energia e teto de clock da placa: prontos, mas desligados na opção de compilação `placa`, porque nunca foram
   testados numa placa de verdade. Sem ela, a tela esconde e o `coolhead-ajustes` recusa.
-- Inicialização: usa a mesma chave do Gerenciador de Tarefas (`Explorer\StartupApproved`), só nos programas da conta da
-  pessoa. Os de todas as contas aparecem sem chave. O valor de antes fica guardado, mas não cria ponto de restauração.
+- Inicialização: usa a mesma chave do Gerenciador de Tarefas (`Explorer\StartupApproved`), que não tem documentação da
+  Microsoft. Os de todas as contas passam pelo `coolhead-ajustes`, com confirmação. O valor de antes fica guardado, mas
+  não cria ponto de restauração.
 - Limpeza: só `%LocalAppData%\Temp` e os relatórios de erro da conta, parados há mais de 7 dias. Um item só sai inteiro.
   Atalho, junção, arquivo em uso ou que mudou depois da lista ficam onde estão.
 
@@ -247,6 +263,7 @@ Ficou de fora, e por quê:
 | Ajuste | Motivo |
 |---|---|
 | Serviços sob demanda, índice da busca | Sem orientação oficial da Microsoft para PC de casa |
+| Fila da placa de vídeo (HAGS) e placa dedicada | A Microsoft só documenta a tela das Configurações, não o valor no registro. A placa dedicada ainda é por programa |
 | Apps promovidos, busca do Bing, apps da Loja em segundo plano, funções de IA | A regra não vale no Windows Home |
 | Extras do Edge | Regra de empresa: o Edge passa a dizer que é gerenciado |
 | Plano "Desempenho Máximo", otimização de tela cheia por jogo, pacotes pequenos (Nagle) | Sem fonte oficial que garanta |
@@ -312,7 +329,7 @@ Liga quando um programa marcado como jogo abre e desfaz tudo quando ele fecha.
 | Gravação em segundo plano (Game DVR) | Recomendado |
 | Programas que abrem com o Windows | Tela própria; desligar não desinstala |
 | Arquivos temporários | Tela própria; só os sem uso há mais de 7 dias, com lista e confirmação. Não dá para desfazer |
-| HAGS e otimização de tela cheia | Avançado; o efeito muda de PC para PC. Tela cheia é por jogo |
+| HAGS e otimização de tela cheia | Fora: sem fonte oficial do valor. O efeito muda de PC para PC e tela cheia é por jogo |
 | Rede | Avançado, com explicação do que cada um muda |
 | Resolução do timer | Fora: desde o Windows 10 2004 o pedido [não muda mais o sistema todo](https://learn.microsoft.com/windows/win32/api/timeapi/nf-timeapi-timebeginperiod), então não chegaria ao jogo |
 | Proteções de segurança da CPU e serviços críticos | Fora, também no Avançado |

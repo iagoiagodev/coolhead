@@ -3798,7 +3798,7 @@ kbd {
 }
 .sure dl > div {
   display: grid;
-  grid-template-columns: 1fr 150px auto;
+  grid-template-columns: 1fr 180px 130px;
   align-items: center;
   gap: 12px;
   height: 56px;
@@ -3895,6 +3895,174 @@ kbd {
 .point > .icon {
   flex: none;
   color: var(--apoio);
+}
+.sections .picked {
+  min-width: 24px;
+  margin-left: auto;
+  padding: 0 7px;
+  border-radius: 12px;
+  background: var(--destaque);
+  color: var(--sobre-destaque);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 24px;
+  text-align: center;
+}
+.picks {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.choices > .picks + ul {
+  margin-top: 0;
+}
+.picks p {
+  flex: 1;
+  color: var(--apoio);
+  font-size: 15px;
+}
+.picks .button {
+  flex: none;
+}
+.choices li > .does {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  width: 140px;
+}
+.does .see {
+  height: 36px;
+  color: var(--apoio);
+  font-size: 15px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  white-space: nowrap;
+}
+.does .see:hover {
+  color: var(--texto);
+}
+.does .undo {
+  height: 36px;
+}
+.choices footer p {
+  flex: 1;
+}
+.choices footer .button:not(.main) {
+  color: var(--texto);
+}
+/* Ver antes e depois */
+.sure > dl {
+  min-height: 0;
+  overflow: auto;
+}
+.heavy.sure.wide {
+  width: 760px;
+}
+.previews {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  min-height: 0;
+  overflow: auto;
+}
+.previews h3 {
+  margin-bottom: 10px;
+  font-size: 17px;
+  font-weight: 600;
+}
+.sides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border-radius: 20px;
+  background: var(--fundo);
+}
+.side.done {
+  box-shadow: inset 0 0 0 2px var(--destaque);
+}
+.side > small {
+  color: var(--apoio);
+  font-size: 15px;
+}
+.side b,
+.side figcaption span {
+  display: block;
+}
+.side b {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 24px;
+}
+.side figcaption span {
+  color: var(--apoio);
+  font-size: 15px;
+}
+.side svg {
+  width: 100%;
+  fill: var(--texto);
+  font: 500 12px var(--fonte);
+}
+.side .desk {
+  fill: var(--linha);
+}
+.side .bar,
+.side .window {
+  fill: var(--cartao);
+}
+.side .thing {
+  fill: var(--apoio);
+  opacity: 0.35;
+}
+.side .hot {
+  fill: var(--destaque);
+}
+.side .line,
+.side .mark,
+.side .trail,
+.side .empty {
+  fill: none;
+  stroke: var(--apoio);
+  stroke-width: 1.5;
+}
+.side .line {
+  opacity: 0.5;
+}
+.side .mark {
+  stroke: var(--destaque);
+}
+.side .trail,
+.side .empty {
+  stroke-dasharray: 4 4;
+}
+.side .small {
+  font-size: 10px;
+}
+.side .big {
+  font-size: 13px;
+}
+.side .strong {
+  fill: var(--destaque);
+  font-weight: 700;
+}
+.side .opening {
+  transform-origin: 150px 130px;
+  animation: abrir-janela 1.4s var(--suave) 3;
+}
+@keyframes abrir-janela {
+  from {
+    opacity: 0;
+    transform: scale(0.35);
+  }
+  40% {
+    opacity: 1;
+    transform: none;
+  }
 }
 /* Inicialização e Limpeza */
 .choices .setting {
@@ -4344,6 +4512,12 @@ kbd {
   }
   .choices > ul {
     padding: 0 20px;
+  }
+  .tweaks .sections {
+    width: 186px;
+  }
+  .tweaks .sections button {
+    padding: 0 10px 0 14px;
   }
   .choices .expect {
     flex-basis: 210px;

@@ -5,7 +5,7 @@
 use std::process::exit;
 
 use pcmon_tweaks::card::{self, Nvidia};
-use pcmon_tweaks::{Answer, CARD_READY, Order, network, restore};
+use pcmon_tweaks::{Answer, CARD_READY, Order, restore, startup, system};
 
 fn main() {
     let args: Vec<String> = std::env::args_os()
@@ -21,44 +21,41 @@ fn run(args: &[String]) -> Answer {
         Some(order) if order.is_card() && !CARD_READY => Answer::BadOrder,
         Some(Order::Apply {
             turn_on_protection,
-            ipv4,
+            system: tweaks,
             power_mw,
             clock_mhz,
         }) => {
-            let mut answer = restore::create(turn_on_protection);
-            if answer == Answer::Done && ipv4 {
-                answer = on_network(network::prefer_ipv4());
+            let answer = restore::create(turn_on_protection);
+            if answer != Answer::Done {
+                return answer;
             }
-            if answer == Answer::Done && (power_mw.is_some() || clock_mhz.is_some()) {
-                answer = on_card(|gpu| card::apply(gpu, power_mw, clock_mhz));
+            // O app lê cada um depois e diz qual o Windows não aceitou.
+            for tweak in tweaks {
+                let _ = system::apply(tweak);
             }
-            answer
+            if power_mw.is_some() || clock_mhz.is_some() {
+                return on_card(|gpu| card::apply(gpu, power_mw, clock_mhz));
+            }
+            Answer::Done
         }
         Some(Order::Undo {
-            ipv4,
+            system: tweaks,
             power_mw,
             clock,
         }) => {
             // Um que falha não impede o outro de voltar.
-            let network = ipv4.map_or(Answer::Done, |before| on_network(network::undo(before)));
-            let card = if power_mw.is_some() || clock {
-                on_card(|gpu| card::undo(gpu, power_mw, clock))
-            } else {
-                Answer::Done
-            };
-            if network == Answer::Done {
-                card
-            } else {
-                network
+            for (tweak, before) in tweaks {
+                let _ = system::undo(tweak, before);
             }
+            if power_mw.is_some() || clock {
+                return on_card(|gpu| card::undo(gpu, power_mw, clock));
+            }
+            Answer::Done
         }
-    }
-}
-
-fn on_network(result: anyhow::Result<()>) -> Answer {
-    match result {
-        Ok(()) => Answer::Done,
-        Err(_) => Answer::NetworkRefused,
+        Some(Order::Startup { id, value }) => match startup::set_shared(&id, value.as_deref()) {
+            Ok(()) => Answer::Done,
+            Err(_) => Answer::StartupRefused,
+        },
     }
 }
 

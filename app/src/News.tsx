@@ -5,6 +5,12 @@ import { DEMO } from "./useBench";
 const SEEN_KEY = "coolhead-novidades";
 /** O que mudou em cada versão, em até quatro linhas. */
 const NEWS: Record<string, string[]> = {
+  "0.7.0": [
+    "Marque ajustes em vários grupos e aplique tudo de uma vez.",
+    "Ver antes e depois: um botão mostra como fica, sem mudar nada.",
+    "Privacidade, atualizações e Widgets agora mudam aqui mesmo, com Desfazer.",
+    "Inicialização: os programas de todas as contas também ligam e desligam aqui.",
+  ],
   "0.6.1": [
     "O Coolhead pede a permissão do Windows logo ao abrir, para ler tudo.",
     "FPS, discos e temperatura do processador ligam sozinhos depois disso.",

@@ -16,6 +16,7 @@ const settings = () =>
       function Get-Value($Path, $Name, $Root = 'HKCU:') { (Get-ItemProperty "$Root\\$Path" -ErrorAction Ignore).$Name }
       $explorer = 'Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced'
       $mouse = 'Control Panel\\Mouse'
+      $policies = 'SOFTWARE\\Policies\\Microsoft'
       ConvertTo-Json @{
         jogo = Get-Value 'Software\\Microsoft\\GameBar' 'AutoGameModeEnabled'
         gravacao = Get-Value 'Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR' 'HistoricalCaptureEnabled'
@@ -26,6 +27,12 @@ const settings = () =>
         finalizar = Get-Value "$explorer\\TaskbarDeveloperSettings" 'TaskbarEndTask'
         animacoes = "$(Get-Value 'Control Panel\\Desktop' 'UserPreferencesMask')"
         ipv4 = Get-Value 'SYSTEM\\CurrentControlSet\\Services\\Tcpip6\\Parameters' 'DisabledComponents' 'HKLM:'
+        entrega = Get-Value "$policies\\Windows\\DeliveryOptimization" 'DODownloadMode' 'HKLM:'
+        diagnostico = Get-Value "$policies\\Windows\\DataCollection" 'AllowTelemetry' 'HKLM:'
+        atividades = Get-Value "$policies\\Windows\\System" 'PublishUserActivities' 'HKLM:'
+        localizacao = Get-Value "$policies\\Windows\\LocationAndSensors" 'DisableLocation' 'HKLM:'
+        anuncios = Get-Value "$policies\\Windows\\AdvertisingInfo" 'DisabledByGroupPolicy' 'HKLM:'
+        widgets = Get-Value "$policies\\Dsh" 'AllowNewsAndInterests' 'HKLM:'
       }`),
   );
 const same = (what, expected) => {
@@ -35,13 +42,55 @@ const same = (what, expected) => {
 const points = () =>
   Number(powershell("@(Get-ComputerRestorePoint | Where-Object Description -like 'Coolhead*').Count"));
 
-const TOTAL = 9;
+const TOTAL = 15;
 const GROUPS = [
   ["Recomendado", "Jogos", 4],
-  ["Recomendado", "Menu e barra", 3],
+  ["Recomendado", "Desempenho", 1],
+  ["Recomendado", "Privacidade", 4],
+  ["Recomendado", "Menu e barra", 4],
   ["Avançado", "Desempenho", 1],
   ["Avançado", "Rede", 1],
 ];
+/** Os seis que são políticas do Windows, com o nome na tela e o valor que cada um põe. */
+const POLICIES = [
+  ["entrega", "Não enviar atualizações para outros PCs", 0],
+  ["diagnostico", "Enviar só os dados de diagnóstico exigidos", 1],
+  ["atividades", "Não guardar o histórico de atividades", 0],
+  ["localizacao", "Desligar a localização", 1],
+  ["anuncios", "Desligar o código de anúncios", 1],
+  ["widgets", "Tirar os Widgets da barra", 0],
+];
+/** Aperta o botão com este nome para o leitor de tela. */
+const press = (label) =>
+  run(`(() => {
+    const button = [...document.querySelectorAll("button")].find((item) => item.getAttribute("aria-label") === ${JSON.stringify(label)});
+    if (!button || button.disabled) return false;
+    button.click();
+    return true;
+  })()`);
+const chosenText = () => run(`document.querySelector(".choices footer p").textContent`);
+
+/** A prévia e os botões de marcar não mudam o Windows. */
+async function previews(before) {
+  await click("Menu e barra");
+  check("prévia abre sem marcar nada", await press("Ver antes e depois: Tirar os Widgets da barra"));
+  await sleep(500);
+  const seen = await run(`document.querySelector("dialog")?.innerText ?? ""`);
+  check("prévia mostra os dois lados", ["Agora", "Depois", "Desligados"].every((word) => seen.includes(word)), seen);
+  check("prévia tem desenho dos dois lados", (await run(`document.querySelectorAll("dialog svg[viewBox='0 0 300 170']").length`)) === 2);
+  await picture("0-previa");
+  await click("Fechar");
+  await click("Marcar recomendados");
+  const total = Number.parseInt(await chosenText());
+  check("marcar recomendados escolhe em vários grupos", total >= 8, `${total}`);
+  await click("Ver antes e depois");
+  check("prévia do conjunto", (await run(`document.querySelectorAll("dialog section").length`)) === total);
+  await picture("0-previa-conjunto");
+  await click("Fechar");
+  await click("Limpar escolha");
+  check("limpar escolha", (await chosenText()) === "Nada escolhido");
+  same("prévia e escolha não mudam nada", before);
+}
 /** Escolhe tudo o que dá para escolher, passando por cada grupo. */
 async function choose(photo) {
   let all = 0;
@@ -98,13 +147,26 @@ async function main() {
     Add-Type -Namespace Win -Name Look -MemberDefinition @'
       [DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint action, uint a, IntPtr b, uint flags);
 '@
-    [void][Win.Look]::SystemParametersInfo(0x1043, 0, 1, 3)`);
+    [void][Win.Look]::SystemParametersInfo(0x1043, 0, 1, 3)
+    # Duas políticas começam com um valor e as outras sem nenhum: desfazer tem de voltar aos dois casos.
+    $policies = 'HKLM:\\SOFTWARE\\Policies\\Microsoft'
+    foreach ($path in "$policies\\Windows\\DeliveryOptimization", "$policies\\Windows\\DataCollection") {
+      if (-not (Test-Path $path)) { New-Item $path -Force | Out-Null }
+    }
+    Set-ItemProperty "$policies\\Windows\\DeliveryOptimization" DODownloadMode 1 -Type DWord
+    Set-ItemProperty "$policies\\Windows\\DataCollection" AllowTelemetry 3 -Type DWord
+    Remove-ItemProperty "$policies\\Windows\\System" PublishUserActivities -ErrorAction Ignore
+    Remove-ItemProperty "$policies\\Windows\\LocationAndSensors" DisableLocation -ErrorAction Ignore
+    Remove-ItemProperty "$policies\\Windows\\AdvertisingInfo" DisabledByGroupPolicy -ErrorAction Ignore
+    Remove-ItemProperty "$policies\\Dsh" AllowNewsAndInterests -ErrorAction Ignore
+    exit 0`);
   const before = settings();
   check("antes", true, JSON.stringify(before));
 
   await openTweaks(true);
+  await previews(before);
   const chosen = await choose(true);
-  check("os nove ajustes na lista", chosen === TOTAL, `${chosen}`);
+  check("os quinze ajustes na lista", chosen === TOTAL, `${chosen}`);
   check("a placa de vídeo fica de fora", !(await text()).includes("Placa de vídeo"));
   await click("Aplicar");
   same("escolher não muda nada", before);
@@ -116,7 +178,7 @@ async function main() {
   check("proteção desligada: nenhum ponto", points() === 0);
 
   await click("Ligar proteção e tentar de novo");
-  check("aplica os nove", await applied());
+  check("aplica os quinze", await applied());
   await picture("4-aplicado");
   const mask = before.animacoes.split(" ").map(Number);
   // O bit das animações nas janelas.
@@ -131,15 +193,29 @@ async function main() {
     finalizar: 1,
     animacoes: mask.join(" "),
     ipv4: (before.ipv4 ?? 0) | 0x20,
+    ...Object.fromEntries(POLICIES.map(([id, , value]) => [id, value])),
   };
-  same("o Windows guardou os nove", after);
+  same("o Windows guardou os quinze", after);
   check("ponto de restauração na lista do Windows", points() === 1);
+
+  const mode = powershell("(Get-DOConfig -ErrorAction Ignore).DownloadMode");
+  console.log(`Entrega de atualizações, segundo o Windows: ${mode}`);
+
+  // Cada política sozinha volta ao valor dela, sem levar as outras.
+  const partly = { ...after };
+  for (const [id, name] of POLICIES) {
+    if (!(await until(() => press(`Desfazer: ${name}`), 30))) throw Error(`sem Desfazer: ${name}`);
+    partly[id] = before[id];
+    await until(() => isDeepStrictEqual(settings(), partly), 30);
+    same(`desfaz só este: ${name}`, partly);
+  }
+  check("os outros continuam ligados", await shows(`${TOTAL - POLICIES.length} ajustes ligados`, 30));
 
   powershell("Set-ItemProperty HKCU:\\Software\\Microsoft\\GameBar AutoGameModeEnabled 0 -Type DWord");
   await click("Desfazer tudo");
   check("outro programa mudou: pergunta", await shows("Outro programa mudou isto depois"));
   await picture("5-outro-programa");
-  same("antes da resposta, nada volta", { ...after, jogo: 0 });
+  same("antes da resposta, nada volta", { ...partly, jogo: 0 });
   await click("Voltar mesmo assim");
   check("desfaz tudo", await shows("Nenhum ajuste ligado pelo Coolhead", 60));
   await picture("6-desfeito");
@@ -160,10 +236,11 @@ async function main() {
   await openTweaks();
   check("avisa que resolveu a queda", await shows("ficou pela metade"));
   await picture("7-recuperado");
-  // O do PC inteiro pede administrador para voltar, então espera a pessoa.
-  same("depois da queda, só o de administrador fica", { ...before, ipv4: after.ipv4 });
+  // Os do PC inteiro pedem administrador para voltar, então esperam a pessoa.
+  const waiting = Object.fromEntries(["ipv4", ...POLICIES.map(([id]) => id)].map((id) => [id, after[id]]));
+  same("depois da queda, só os de administrador ficam", { ...before, ...waiting });
   await click("O que mudou");
-  await click("Desfazer");
+  await click("Desfazer tudo");
   check("desfaz o que ficou", await shows("Nenhum ajuste ligado pelo Coolhead", 60));
   same("depois da queda, tudo como antes", before);
 
@@ -178,7 +255,7 @@ async function main() {
   await sleep(2000);
   check("desinstala", uninstall() === "0");
   const question = answer("Quer desfazer agora", 6);
-  check("ao desinstalar, pergunta dos ajustes", question.includes("Aceleração do mouse") && question.includes("IPv4"), question);
+  check("ao desinstalar, pergunta dos ajustes", question.includes("Aceleração do mouse") && question.includes("IPv4") && question.includes("Widgets"), question);
   check("conta que desfez", answer("tudo voltou ao que era antes") !== "");
   same("desinstalado, tudo como antes", before);
   const left = () =>

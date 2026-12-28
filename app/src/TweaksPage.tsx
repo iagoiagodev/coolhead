@@ -14,6 +14,7 @@ import {
   endText,
   groupsOf,
   moment,
+  recommended,
   target,
   TEXTS,
   undoneText,
@@ -23,11 +24,11 @@ import {
   type TweakId,
   type TweaksInfo,
   type TweakStatus,
-  type WindowsSetting,
 } from "./tweaks";
+import { LOCKED, PreviewDialog } from "./PreviewDialog";
 import { Dialog, Notes, Problem } from "./TweaksParts";
 import { useComparison, useGameMode, type GameMode } from "./useGameMode";
-import { openWindows, useStartup, type Startup } from "./useMaintenance";
+import { useStartup, type Startup } from "./useMaintenance";
 import type { SessionList } from "./useSessions";
 import { useTweaks, type Chosen, type Tweaks } from "./useTweaks";
 
@@ -51,6 +52,8 @@ export function TweaksPage({ sessions, hotkey }: { sessions: SessionList; hotkey
   const [changes, setChanges] = useState(false);
   const [chosen, setChosen] = useState<Chosen>({});
   const [confirming, setConfirming] = useState(false);
+  /** O antes e depois na tela: de um ajuste, ou do conjunto escolhido. */
+  const [preview, setPreview] = useState<TweakId | "chosen" | null>(null);
 
   // O que foi ligado, ou mudou por fora, sai da escolha.
   const open = (id: TweakId) => {
@@ -172,6 +175,7 @@ export function TweaksPage({ sessions, hotkey }: { sessions: SessionList; hotkey
           chosen={ready}
           choose={setChosen}
           confirm={() => setConfirming(true)}
+          preview={setPreview}
           openChanges={() => setChanges(true)}
         />
       )}
@@ -193,6 +197,46 @@ export function TweaksPage({ sessions, hotkey }: { sessions: SessionList; hotkey
           </header>
           {tweaks.problem ? <Problem text={tweaks.problem} /> : <p>Lendo os ajustes do Windows...</p>}
         </>
+      )}
+      {info && preview === "chosen" && (
+        <PreviewDialog
+          title={`Antes e depois de ${count(Object.keys(ready).length)}`}
+          info={info}
+          items={info.items.filter(({ tweak }) => ready[tweak] !== undefined)}
+          chosen={ready}
+          close={() => setPreview(null)}
+          action={`Aplicar ${count(Object.keys(ready).length)}`}
+          act={() => {
+            setPreview(null);
+            setConfirming(true);
+          }}
+        />
+      )}
+      {info && preview && preview !== "chosen" && (
+        <PreviewDialog
+          title={TEXTS[preview].name}
+          info={info}
+          items={info.items.filter(({ tweak }) => tweak === preview)}
+          chosen={ready}
+          close={() => setPreview(null)}
+          action={
+            !open(preview) || tweaks.busy
+              ? undefined
+              : ready[preview] === undefined
+                ? "Marcar este ajuste"
+                : "Tirar da escolha"
+          }
+          act={() => {
+            const { [preview]: old, ...others } = ready;
+            const status = info.items.find(({ tweak }) => tweak === preview)!;
+            setChosen(
+              old === undefined
+                ? { ...ready, [preview]: cardRange(info, status)?.suggested ?? null }
+                : others,
+            );
+            setPreview(null);
+          }}
+        />
       )}
       {info && confirming && (
         <Confirm info={info} chosen={ready} close={() => setConfirming(false)} apply={() => void apply(ready)} />
@@ -269,6 +313,7 @@ function List(props: {
   chosen: Chosen;
   choose: (chosen: Chosen) => void;
   confirm: () => void;
+  preview: (what: TweakId | "chosen") => void;
   openChanges: () => void;
 }) {
   const { tweaks, info, chosen, choose, section, setSection, level } = props;
@@ -277,12 +322,16 @@ function List(props: {
   // Rede só existe no Avançado: trocar de nível leva ao primeiro grupo que tem.
   const current = tool ? null : (groups.find(({ id }) => id === section) ?? groups[0]);
   const total = Object.keys(chosen).length;
+  // O que foi marcado no outro nível não está à vista, mas vai junto.
+  const here = groups.flatMap(({ items }) => items).filter(({ tweak }) => chosen[tweak] !== undefined).length;
+  const elsewhere = total - here;
+  const missing = recommended(info).filter((id) => chosen[id] === undefined);
   const testable = (Object.keys(chosen) as TweakId[]).filter(canTest);
   const toggle = (id: TweakId, value: number | null) => {
     const { [id]: old, ...others } = chosen;
     choose(old === undefined ? { ...chosen, [id]: value } : others);
   };
-  const item = (id: Section, name: string, icon: IconName) => (
+  const item = (id: Section, name: string, icon: IconName, picked = 0) => (
     <button
       key={id}
       type="button"
@@ -291,6 +340,12 @@ function List(props: {
     >
       <Icon name={icon} />
       {name}
+      {picked > 0 && (
+        <span className="picked">
+          {picked}
+          <span className="hidden"> {picked === 1 ? "escolhido" : "escolhidos"}</span>
+        </span>
+      )}
     </button>
   );
 
@@ -321,7 +376,9 @@ function List(props: {
         <nav className="sections" aria-label="Otimizações">
           {TOOLS.map(([id, name, icon]) => item(id, name, icon))}
           <h2>Ajustes do Windows</h2>
-          {groups.map(({ id, name, icon }) => item(id, name, icon))}
+          {groups.map(({ id, name, icon, items }) =>
+            item(id, name, icon, items.filter(({ tweak }) => chosen[tweak] !== undefined).length),
+          )}
           <small>Defender, Windows Update e firewall não são alterados.</small>
         </nav>
         {tool === "modo-jogo" && (
@@ -331,6 +388,25 @@ function List(props: {
         {tool === "limpeza" && <CleanupList />}
         {current && (
           <div className="choices">
+            <div className="picks">
+              <p>Marque em quantos grupos quiser. Tudo é aplicado junto.</p>
+              <button
+                type="button"
+                className="button"
+                disabled={!missing.length || tweaks.busy}
+                onClick={() => choose({ ...chosen, ...Object.fromEntries(missing.map((id) => [id, null])) })}
+              >
+                Marcar recomendados
+              </button>
+              <button
+                type="button"
+                className="button"
+                disabled={!total || tweaks.busy}
+                onClick={() => choose({})}
+              >
+                Limpar escolha
+              </button>
+            </div>
             <ul className="card">
               {current.items.map((status) => (
                 <Row
@@ -342,10 +418,8 @@ function List(props: {
                   toggle={(value) => toggle(status.tweak, value)}
                   pick={(value) => choose({ ...chosen, [status.tweak]: value })}
                   undo={() => void tweaks.undo([status.tweak])}
+                  preview={() => props.preview(status.tweak)}
                 />
-              ))}
-              {current.settings.map((setting) => (
-                <SettingRow key={setting.name} {...setting} />
               ))}
             </ul>
             <footer>
@@ -353,59 +427,36 @@ function List(props: {
                 {tweaks.busy
                   ? "Trabalhando. Criar o ponto de restauração leva até um minuto."
                   : total
-                    ? `${total} ${total === 1 ? "escolhido" : "escolhidos"}`
-                    : current.items.length
-                      ? "Nada escolhido"
-                      : "Estes, o Windows só deixa mudar nas Configurações dele."}
+                    ? `${total} ${total === 1 ? "escolhido" : "escolhidos"}${elsewhere ? `, ${elsewhere} em ${level === "avancado" ? "Recomendado" : "Avançado"}` : ""}`
+                    : "Nada escolhido"}
               </p>
+              {total > 0 && !tweaks.busy && (
+                <button type="button" className="button large" onClick={() => props.preview("chosen")}>
+                  Ver antes e depois
+                </button>
+              )}
               {testable.length > 0 && testable.length === total && !tweaks.busy && (
                 <button
                   type="button"
                   className="button large"
                   onClick={() => props.test({ kind: "tweaks", tweaks: testable })}
                 >
-                  Testar antes e depois
+                  Testar no jogo
                 </button>
               )}
-              {(total > 0 || current.items.length > 0) && (
-                <button
-                  type="button"
-                  className="button main large"
-                  disabled={!total || tweaks.busy}
-                  onClick={props.confirm}
-                >
-                  {total ? `Aplicar ${count(total)}` : "Aplicar"}
-                </button>
-              )}
+              <button
+                type="button"
+                className="button main large"
+                disabled={!total || tweaks.busy}
+                onClick={props.confirm}
+              >
+                {total ? `Aplicar ${count(total)}` : "Aplicar"}
+              </button>
             </footer>
           </div>
         )}
       </div>
     </>
-  );
-}
-
-/** Quem muda é a pessoa, na tela do Windows. */
-function SettingRow({ page, name, about, expect, warns }: WindowsSetting) {
-  return (
-    <li>
-      <div className="setting">
-        <Icon name="ajustes" size={26} />
-        <span>
-          <b>{name}</b>
-          <small>{about}</small>
-        </span>
-      </div>
-      <Expect label={warns ? "Atenção" : "O que esperar"} note={expect} warns={!!warns} />
-      <button
-        type="button"
-        className="button"
-        aria-label={`Abrir no Windows: ${name}`}
-        onClick={() => void openWindows(page)}
-      >
-        Abrir
-      </button>
-    </li>
   );
 }
 
@@ -428,6 +479,7 @@ function Row(props: {
   toggle: (value: number | null) => void;
   pick: (value: number) => void;
   undo: () => void;
+  preview: () => void;
 }) {
   const { info, status, chosen, busy } = props;
   const { tweak, now, on, changed } = status;
@@ -444,7 +496,7 @@ function Row(props: {
           false,
         ]
       : same
-        ? ["Já estava assim", `Agora: ${valueText(tweak, now)}`, false]
+        ? ["Já está assim", `Agora: ${valueText(tweak, now)}`, false]
         : [text.warns ? "Atenção" : "O que esperar", text.expect, !!text.warns];
   return (
     <li>
@@ -462,29 +514,48 @@ function Row(props: {
         <span>
           <b>{text.name}</b>
           <small>{text.about}</small>
+          {text.locks && <small>Trava essa opção nas Configurações do Windows</small>}
         </span>
       </label>
       <Expect label={label} note={note} warns={warns} />
-      {on ? (
-        <button type="button" className="undo" aria-label={`Desfazer: ${text.name}`} disabled={busy} onClick={props.undo}>
-          Desfazer
-        </button>
-      ) : range && value != null && !same ? (
-        <select
-          aria-label={`Valor: ${text.name}`}
-          value={value}
-          disabled={busy}
-          onChange={(event) => props.pick(Number(event.target.value))}
+      <div className="does">
+        {on ? (
+          <button
+            type="button"
+            className="undo"
+            aria-label={`Desfazer: ${text.name}`}
+            disabled={busy}
+            onClick={props.undo}
+          >
+            Desfazer
+          </button>
+        ) : (
+          range &&
+          value != null &&
+          !same && (
+            <select
+              aria-label={`Valor: ${text.name}`}
+              value={value}
+              disabled={busy}
+              onChange={(event) => props.pick(Number(event.target.value))}
+            >
+              {options(tweak, range).map((option) => (
+                <option key={option} value={option}>
+                  {valueText(tweak, { number: option })}
+                </option>
+              ))}
+            </select>
+          )
+        )}
+        <button
+          type="button"
+          className="see"
+          aria-label={`Ver antes e depois: ${text.name}`}
+          onClick={props.preview}
         >
-          {options(tweak, range).map((option) => (
-            <option key={option} value={option}>
-              {valueText(tweak, { number: option })}
-            </option>
-          ))}
-        </select>
-      ) : (
-        <i />
-      )}
+          Ver antes e depois
+        </button>
+      </div>
     </li>
   );
 }
@@ -533,6 +604,7 @@ function Confirm(props: { info: TweaksInfo; chosen: Chosen; close: () => void; a
           ...(items.some(({ tweak }) => TEXTS[tweak].restart)
             ? ([["reiniciar", "A preferência de endereço só vale depois de reiniciar o PC."]] as [IconName, string][])
             : []),
+          ...(items.some(({ tweak }) => TEXTS[tweak].locks) ? [LOCKED] : []),
         ]}
       />
     </Dialog>

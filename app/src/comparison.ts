@@ -116,8 +116,9 @@ export function sideNames(subject: Subject): [string, string] {
     : ["Sem o ajuste", "Com o ajuste"];
 }
 
-/** O que só vale depois de reiniciar o PC não dá para comparar assim. */
-export const canTest = (tweak: TweakId) => !TEXTS[tweak].restart && !tweak.startsWith("placa");
+/** O que só vale depois de reiniciar o PC não dá para comparar assim, e as políticas não são de jogo. */
+export const canTest = (tweak: TweakId) =>
+  !TEXTS[tweak].restart && !TEXTS[tweak].locks && !tweak.startsWith("placa");
 
 /** Se todos estão ligados agora. */
 export const allOn = (info: TweaksInfo, tweaks: TweakId[]) =>

@@ -16,12 +16,12 @@ const RUN = "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 /** O começo do valor que liga e desliga cada um, lido sem passar pelo Coolhead. */
 const switches = () =>
   powershell(`
-    $base = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved'
-    function Get-First($Key, $Name) {
-      $value = (Get-ItemProperty "$base\\$Key" -ErrorAction Ignore).$Name
+    $base = 'Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved'
+    function Get-First($Key, $Name, $Root = 'HKCU:') {
+      $value = (Get-ItemProperty "$Root\\$base\\$Key" -ErrorAction Ignore).$Name
       if ($null -eq $value) { 'nada' } else { $value[0] }
     }
-    "$(Get-First Run 'prova-ligado') $(Get-First Run 'prova-desligado') $(Get-First StartupFolder 'prova-pasta.lnk')"`);
+    "$(Get-First Run 'prova-ligado') $(Get-First Run 'prova-desligado') $(Get-First StartupFolder 'prova-pasta.lnk') $(Get-First Run 'prova-todos' 'HKLM:')"`);
 const names = ["ligado", "desligado", "pasta", "todos"];
 const times = (name) => {
   const file = `${OUTSIDE}\\${name}.exe.txt`;
@@ -85,29 +85,37 @@ async function startup() {
   await click("Inicialização");
   check("os nossos na lista", (await shows("Prova desligado", 60)) && (await text()).includes("prova-pasta"));
   await picture("1-inicializacao");
-  check("o de todas as contas não tem chave", !(await toggle("Prova todos")));
-  await isSwitched("abrir a tela não muda nada", "nada nada nada");
+  await isSwitched("abrir a tela não muda nada", "nada nada nada nada");
   await toggle("Prova desligado");
-  await isSwitched("desliga o do registro", "nada 3 nada");
+  await isSwitched("desliga o do registro", "nada 3 nada nada");
   await until(() => run(`!document.querySelector(".upkeep [role=switch]:disabled")`), 20);
   await toggle("prova-pasta");
-  await isSwitched("desliga o da pasta", "nada 3 3");
+  await isSwitched("desliga o da pasta", "nada 3 3 nada");
+  await until(() => run(`!document.querySelector(".upkeep [role=switch]:disabled")`), 20);
+  await toggle("Prova todos");
+  await click("Cancelar");
+  await isSwitched("o de todas as contas pergunta antes", "nada 3 3 nada");
+  await toggle("Prova todos");
+  await sleep(300);
+  await picture("2-todas-as-contas");
+  await click("Desligar para todos");
+  await isSwitched("desliga o de todas as contas", "nada 3 3 3");
   await picture("2-desligados");
   check("nada foi desinstalado", existsSync(`${OUTSIDE}\\desligado.exe`) && powershell(`(Get-ItemProperty '${RUN}').'prova-desligado'`) !== "");
 
   if (opened) {
     enter();
-    const kept = await until(() => times("ligado") === 2 && times("todos") === 2, 90);
+    const kept = await until(() => times("ligado") === 2, 90);
     await sleep(15000);
-    check("desligados não abrem, os outros sim", kept && times("desligado") === 1 && times("pasta") === 1, names.map(times).join(" "));
+    check("desligados não abrem, o outro sim", kept && ["desligado", "pasta", "todos"].every((name) => times(name) === 1), names.map(times).join(" "));
   }
 
   await click("O que mudou");
-  check("conta os dois", await shows("2 programas mudados na inicialização"));
+  check("conta os três", await shows("3 programas mudados na inicialização"));
   await picture("3-mudou");
   await click("Desfazer tudo");
-  check("desfaz os dois", await shows("Nenhum ajuste ligado pelo Coolhead", 30));
-  await isSwitched("o Windows voltou ao que era", "nada nada nada");
+  check("desfaz os três", await shows("Nenhum ajuste ligado pelo Coolhead", 30));
+  await isSwitched("o Windows voltou ao que era", "nada nada nada nada");
   if (opened) {
     enter();
     const back = await until(() => names.every((name) => times(name) >= 2) && times("ligado") === 3, 90);

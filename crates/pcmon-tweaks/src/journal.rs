@@ -74,7 +74,6 @@ pub enum Outcome {
     NoRestore,
     NoPoint,
     CardRefused,
-    NetworkRefused,
     /// O programa de administrador não respondeu direito.
     Failed,
     /// Outro programa mudou estes depois. Só volta se a pessoa confirmar.
@@ -183,9 +182,11 @@ impl Journal {
                 _ => None,
             })
         };
+        let system = plan.iter().map(|entry| entry.tweak);
+        let system = system.filter(|tweak| tweak.is_system()).collect();
         let order = Order::Apply {
             turn_on_protection,
-            ipv4: number(Tweak::PreferIpv4).is_some(),
+            system,
             power_mw: number(Tweak::PowerLimit),
             clock_mhz: number(Tweak::ClockCeiling),
         };
@@ -201,7 +202,6 @@ impl Journal {
                 Answer::ProtectionOff => Outcome::ProtectionOff,
                 Answer::NoRestore => Outcome::NoRestore,
                 Answer::CardRefused => Outcome::CardRefused,
-                Answer::NetworkRefused => Outcome::NetworkRefused,
                 Answer::NoPoint => Outcome::NoPoint,
                 _ => Outcome::Failed,
             });
@@ -261,11 +261,15 @@ impl Journal {
             _ => None,
         };
         let clock = chosen(Tweak::ClockCeiling);
-        let ipv4 = before(self, Tweak::PreferIpv4).filter(|_| chosen(Tweak::PreferIpv4));
+        let system: Vec<_> = on
+            .iter()
+            .filter(|status| status.tweak.is_system())
+            .filter_map(|status| Some((status.tweak, before(self, status.tweak)?)))
+            .collect();
         let mut refused = false;
-        if ipv4.is_some() || power_mw.is_some() || clock {
+        if !system.is_empty() || power_mw.is_some() || clock {
             let order = Order::Undo {
-                ipv4,
+                system,
                 power_mw,
                 clock,
             };
@@ -366,7 +370,7 @@ fn now() -> u64 {
 mod tests {
     use super::*;
     use crate::card::{self, Card, tests::FakeCard};
-    use crate::network;
+    use crate::system;
     use Tweak::*;
 
     struct Fake {
@@ -374,6 +378,9 @@ mod tests {
         game: Value,
         mouse: Value,
         network: Value,
+        widgets: Value,
+        /// O Windows não aceita a mudança nos Widgets.
+        ignores_widgets: bool,
         card: FakeCard,
         /// Resposta forçada do programa de administrador, antes de ele fazer qualquer coisa.
         answer: Option<Answer>,
@@ -396,6 +403,8 @@ mod tests {
                 game: Value::Missing,
                 mouse: Value::Mouse([6, 10, 1]),
                 network: Value::Number(1),
+                widgets: Value::Missing,
+                ignores_widgets: false,
                 card: FakeCard::default(),
                 answer: None,
                 crashes: false,
@@ -406,6 +415,14 @@ mod tests {
         }
         fn open(&mut self) -> (Journal, bool) {
             Journal::open(self.path.clone(), self).unwrap()
+        }
+        fn set_system(&mut self, tweak: Tweak, value: Value) {
+            match tweak {
+                PreferIpv4 => self.network = value,
+                Widgets if self.ignores_widgets => {}
+                Widgets => self.widgets = value,
+                _ => unreachable!(),
+            }
         }
         fn saved(&self) -> String {
             std::fs::read_to_string(&self.path).unwrap_or_default()
@@ -421,6 +438,7 @@ mod tests {
                 ClockCeiling => Some(self.card.ceiling().map_or(Value::Missing, Value::Number)),
                 BackgroundRecording => Some(Value::Number(0)),
                 PreferIpv4 => Some(self.network),
+                Widgets => Some(self.widgets),
                 _ => None,
             })
         }
@@ -440,26 +458,30 @@ mod tests {
             if let Some(answer) = self.answer {
                 return answer;
             }
-            let result = match *order {
+            let result = match order {
                 Order::Apply {
-                    ipv4,
+                    system,
                     power_mw,
                     clock_mhz,
                     ..
                 } => {
-                    if ipv4 {
-                        self.network = network::preferring(self.network);
+                    for &tweak in system {
+                        let after = system::target(tweak, self.read(tweak).unwrap().unwrap());
+                        self.set_system(tweak, after.unwrap());
                     }
-                    card::apply(&mut self.card, power_mw, clock_mhz)
+                    card::apply(&mut self.card, *power_mw, *clock_mhz)
                 }
                 Order::Undo {
-                    ipv4,
+                    system,
                     power_mw,
                     clock,
                 } => {
-                    self.network = ipv4.unwrap_or(self.network);
-                    card::undo(&mut self.card, power_mw, clock)
+                    for &(tweak, before) in system {
+                        self.set_system(tweak, before);
+                    }
+                    card::undo(&mut self.card, *power_mw, *clock)
                 }
+                Order::Startup { .. } => unreachable!(),
             };
             match result {
                 _ if self.crashes => Answer::Crashed,
@@ -480,6 +502,7 @@ mod tests {
             (GameMode, None),
             (MouseAcceleration, None),
             (PreferIpv4, None),
+            (Widgets, None),
             (PowerLimit, Some(100_000)),
             (ClockCeiling, Some(2790)),
         ];
@@ -487,11 +510,15 @@ mod tests {
         assert_eq!(pc.game, Value::Number(1));
         assert_eq!(pc.mouse, Value::Mouse([0, 0, 0]));
         assert_eq!((pc.card.power.now, pc.card.ceiling), (100_000, Some(2790)));
-        assert_eq!(pc.network, Value::Number(0x21));
+        assert_eq!(
+            (pc.network, pc.widgets),
+            (Value::Number(0x21), Value::Number(0))
+        );
+        assert_eq!(pc.orders.len(), 1);
         assert!(journal.restore_point().is_some());
-        // Antes da primeira mudança, os cinco valores antigos já estavam no disco.
+        // Antes da primeira mudança, os seis valores antigos já estavam no disco.
         let first = &pc.disk[0];
-        assert_eq!(first.matches("pending").count(), 5);
+        assert_eq!(first.matches("pending").count(), 6);
         assert!(first.contains("missing") && first.contains("115000"));
 
         // Continua valendo depois de fechar e abrir.
@@ -500,12 +527,12 @@ mod tests {
         assert!(!recovered);
         assert_eq!(
             journal.status(&pc).unwrap().iter().filter(|s| s.on).count(),
-            5
+            6
         );
         assert_eq!(journal.undo(&mut pc, &Tweak::ALL, false).unwrap(), DONE);
         assert_eq!(pc.game, Value::Missing);
         assert_eq!(pc.mouse, Value::Mouse([6, 10, 1]));
-        assert_eq!(pc.network, Value::Number(1));
+        assert_eq!((pc.network, pc.widgets), (Value::Number(1), Value::Missing));
         assert_eq!((pc.card.power.now, pc.card.ceiling), (115_000, None));
         assert!(journal.entries().all(|entry| entry.state == State::Undone));
     }
@@ -565,15 +592,16 @@ mod tests {
     fn a_setting_windows_ignores_is_reported_and_the_rest_stays() {
         let mut pc = Fake::new("ignora");
         pc.ignores_mouse = true;
+        pc.ignores_widgets = true;
         let (mut journal, _) = pc.open();
-        let chosen = [(MouseAcceleration, None), (GameMode, None)];
-        let failed = vec![MouseAcceleration];
+        let chosen = [MouseAcceleration, Widgets, PreferIpv4, GameMode].map(|tweak| (tweak, None));
+        let failed = vec![MouseAcceleration, Widgets];
         assert_eq!(
             journal.apply(&mut pc, &chosen, false).unwrap(),
             Outcome::Done { failed }
         );
         let left: Vec<_> = journal.entries().map(|e| (e.tweak, e.state)).collect();
-        assert_eq!(left, [(GameMode, State::On)]);
+        assert_eq!(left, [(GameMode, State::On), (PreferIpv4, State::On)]);
     }
 
     #[test]

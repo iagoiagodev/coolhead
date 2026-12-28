@@ -5,7 +5,7 @@ export interface StartupProgram {
   name: string;
   path: string | null;
   on: boolean;
-  /** Vale para todas as contas: só o Windows muda. */
+  /** Vale para todas as contas do PC. */
   shared: boolean;
   /** Só com o programa aberto. */
   memory_bytes: number | null;
@@ -36,16 +36,7 @@ export interface Cleaned {
   skipped: number;
 }
 
-export type WindowsPage =
-  | "startup"
-  | "delivery"
-  | "diagnostics"
-  | "activity"
-  | "location"
-  | "advertising"
-  | "taskbar"
-  | "graphics"
-  | "notifications";
+export type WindowsPage = "startup" | "notifications";
 
 export const CLEAN_TEXTS: Record<CleanGroup, { name: string; about: string }> = {
   temp: { name: "Arquivos temporários", about: "Só os que ninguém usa há mais de 7 dias" },

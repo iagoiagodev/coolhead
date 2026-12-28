@@ -23,10 +23,12 @@ export function Dialog(props: {
   title: string;
   children: ReactNode;
   cancel: string;
-  action: string;
+  /** Sem ação, só dá para fechar. */
+  action?: string;
+  wide?: boolean;
   disabled?: boolean;
   close: () => void;
-  act: () => void;
+  act?: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const safe = useRef<HTMLButtonElement>(null);
@@ -35,16 +37,18 @@ export function Dialog(props: {
     safe.current?.focus();
   }, []);
   return (
-    <dialog ref={dialog} className="heavy sure" aria-labelledby="pergunta" onClose={props.close}>
+    <dialog ref={dialog} className={props.wide ? "heavy sure wide" : "heavy sure"} aria-labelledby="pergunta" onClose={props.close}>
       <h2 id="pergunta">{props.title}</h2>
       {props.children}
       <footer>
         <button ref={safe} type="button" className="button large" onClick={props.close}>
           {props.cancel}
         </button>
-        <button type="button" className="button main large" disabled={props.disabled} onClick={props.act}>
-          {props.action}
-        </button>
+        {props.action && (
+          <button type="button" className="button main large" disabled={props.disabled} onClick={props.act}>
+            {props.action}
+          </button>
+        )}
       </footer>
     </dialog>
   );

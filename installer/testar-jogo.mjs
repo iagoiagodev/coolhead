@@ -261,7 +261,7 @@ async function compareTweak() {
     row?.querySelector("input").click();
     return !!row;
   })()`), 20);
-  await click("Testar antes e depois");
+  await click("Testar no jogo");
   await click("Começar");
   check("começar não muda nada", (await shows("Teste 1 de 6")) && value() === "1");
   for (const number of [1, 2, 3, 4, 5, 6]) {

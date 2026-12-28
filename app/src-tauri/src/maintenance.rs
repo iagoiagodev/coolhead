@@ -9,7 +9,7 @@ use pcmon_tweaks::startup::{self, Change, Changes, Program};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 
-use crate::permission;
+use crate::{permission, tweaks};
 
 /// Quantos itens a tela mostra por nome em cada grupo. O tamanho conta todos.
 const SHOWN: usize = 200;
@@ -96,10 +96,13 @@ pub async fn startup_info(state: Shared<'_>) -> Result<StartupInfo, String> {
     .await
 }
 
-/// A pessoa tocou na chave do programa.
+/// A pessoa tocou na chave do programa. `false` se ela recusou o pedido do Windows.
 #[tauri::command]
-pub async fn set_startup(state: Shared<'_>, id: String, on: bool) -> Result<(), String> {
-    run(state, move |state| hold(&state.changes).set(&id, on)).await
+pub async fn set_startup(state: Shared<'_>, id: String, on: bool) -> Result<bool, String> {
+    run(state, move |state| {
+        hold(&state.changes).set(&id, on, tweaks::elevate)
+    })
+    .await
 }
 
 #[derive(Serialize)]
@@ -155,13 +158,6 @@ pub async fn clean_files(state: Shared<'_>, groups: Vec<Group>) -> Result<Cleane
 #[serde(rename_all = "kebab-case")]
 pub enum Page {
     Startup,
-    Delivery,
-    Diagnostics,
-    Activity,
-    Location,
-    Advertising,
-    Taskbar,
-    Graphics,
     Notifications,
 }
 
@@ -169,13 +165,6 @@ pub enum Page {
 pub async fn open_windows_settings(page: Page) -> Result<(), String> {
     let address = match page {
         Page::Startup => "ms-settings:startupapps",
-        Page::Delivery => "ms-settings:delivery-optimization",
-        Page::Diagnostics => "ms-settings:privacy-feedback",
-        Page::Activity => "ms-settings:privacy-activityhistory",
-        Page::Location => "ms-settings:privacy-location",
-        Page::Advertising => "ms-settings:privacy-general",
-        Page::Taskbar => "ms-settings:taskbar",
-        Page::Graphics => "ms-settings:display-advancedgraphics",
         Page::Notifications => "ms-settings:notifications",
     };
     tauri::async_runtime::spawn_blocking(move || permission::open_settings(address))

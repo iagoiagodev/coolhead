@@ -14,6 +14,8 @@ import { openWindows, useCleanup, type Startup } from "./useMaintenance";
 
 export function StartupList({ startup }: { startup: Startup }) {
   const { info, busy, problem } = startup;
+  /** Mexer nos de todas as contas pergunta antes. */
+  const [asking, setAsking] = useState<StartupProgram | null>(null);
   if (!info) return problem ? <Problem text={problem} /> : <p>Lendo os programas...</p>;
   const mine = info.programs.filter((program) => !program.shared);
   const shared = info.programs.filter((program) => program.shared);
@@ -40,16 +42,12 @@ export function StartupList({ startup }: { startup: Startup }) {
         </span>
         <label className="opens">
           <small>{program.on ? "Abre" : "Não abre"}</small>
-          {!program.shared && (
-            <>
-              <span className="hidden">{program.name}: abrir junto com o Windows</span>
-              <Switch
-                checked={program.on}
-                disabled={busy}
-                onChange={(on) => void startup.set([[program.id, on]])}
-              />
-            </>
-          )}
+          <span className="hidden">{program.name}: abrir junto com o Windows</span>
+          <Switch
+            checked={program.on}
+            disabled={busy}
+            onChange={(on) => (program.shared ? setAsking(program) : void startup.set([[program.id, on]]))}
+          />
         </label>
       </li>
     );
@@ -62,19 +60,48 @@ export function StartupList({ startup }: { startup: Startup }) {
       ) : (
         <p>Nenhum programa seu abre junto com o Windows.</p>
       )}
+      {shared.length > 0 && (
+        <>
+          <div className="everyone">
+            <span>
+              <h2>Para todas as contas do PC</h2>
+              <small>Ligar ou desligar aqui muda para todo mundo que usa este PC.</small>
+            </span>
+          </div>
+          <ul className="card">{shared.map(row)}</ul>
+        </>
+      )}
       <div className="everyone">
         <span>
-          <h2>Para todas as contas do PC</h2>
-          <small>Estes, e os da Loja do Windows, só mudam nas Configurações do Windows.</small>
+          <h2>Aplicativos da Loja do Windows</h2>
+          <small>Estes não aparecem aqui. Só mudam nas Configurações do Windows.</small>
         </span>
         <button type="button" className="button" onClick={() => void openWindows("startup")}>
           Abrir no Windows
         </button>
       </div>
-      {shared.length > 0 && <ul className="card">{shared.map(row)}</ul>}
       <footer>
         <p>Desligar aqui não desinstala o programa. A mudança vale na próxima vez que o PC ligar.</p>
       </footer>
+      {asking && (
+        <Dialog
+          title={`${asking.on ? "Desligar" : "Ligar"} ${asking.name} para todas as contas?`}
+          close={() => setAsking(null)}
+          cancel="Cancelar"
+          action={asking.on ? "Desligar para todos" : "Ligar para todos"}
+          act={() => {
+            setAsking(null);
+            void startup.set([[asking.id, !asking.on]]);
+          }}
+        >
+          <Notes
+            items={[
+              ["app", "Vale para todo mundo que usa este PC, não só para a sua conta."],
+              ["desfazer", "Dá para voltar aqui mesmo ou em O que mudou."],
+            ]}
+          />
+        </Dialog>
+      )}
     </div>
   );
 }

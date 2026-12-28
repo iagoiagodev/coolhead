@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use pcmon_tweaks::card::{self, Card, Nvidia, Range};
 use pcmon_tweaks::{Answer, CARD_READY, Entry, Journal, Machine, Order, Outcome, Status, Tweak};
-use pcmon_tweaks::{Value, network, user};
+use pcmon_tweaks::{Value, system, user};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
@@ -40,7 +40,7 @@ impl Machine for Pc {
                 let ceiling = self.0.as_ref().and_then(Card::ceiling);
                 ceiling.map_or(Value::Missing, Value::Number)
             }),
-            Tweak::PreferIpv4 => Some(network::read()?),
+            _ if tweak.needs_admin() => return system::read(tweak),
             _ => return user::read(tweak),
         })
     }
@@ -50,11 +50,16 @@ impl Machine for Pc {
     }
 
     fn elevate(&mut self, order: &Order) -> Answer {
-        match permission::run_as_admin(HELPER, &order.to_args().join(" ")) {
-            Ok(Some(code)) => Answer::from_code(code),
-            Ok(None) => Answer::Refused,
-            Err(_) => Answer::Crashed,
-        }
+        elevate(order)
+    }
+}
+
+/// Entrega o pedido ao `coolhead-ajustes` e espera.
+pub fn elevate(order: &Order) -> Answer {
+    match permission::run_as_admin(HELPER, &order.to_args().join(" ")) {
+        Ok(Some(code)) => Answer::from_code(code),
+        Ok(None) => Answer::Refused,
+        Err(_) => Answer::Crashed,
     }
 }
 
