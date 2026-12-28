@@ -203,10 +203,16 @@ pub enum Answer {
     NoRestore = 11,
     /// O ponto foi pedido e não apareceu na lista do Windows. Nada mudou.
     NoPoint = 12,
-    /// A placa recusou ou o valor passa dos nossos limites. A placa voltou ao que era.
+    /// Não achei a placa. Nada mudou nela.
     CardRefused = 13,
     /// O Windows não aceitou a troca de um programa que abre com ele.
     StartupRefused = 14,
+    /// O limite de energia não entrou ou passa dos nossos limites. A placa voltou ao que era.
+    PowerRefused = 15,
+    /// O mesmo, com o teto de clock.
+    ClockRefused = 16,
+    /// Não deu para anotar o teto no Windows, e sem isso não há Desfazer. A placa voltou ao que era.
+    NoteFailed = 17,
     /// O Windows não abriu o programa, a pessoa recusou, ou ele caiu no meio.
     Refused = 100,
     Crashed = 101,
@@ -222,6 +228,9 @@ impl Answer {
             Self::NoPoint,
             Self::CardRefused,
             Self::StartupRefused,
+            Self::PowerRefused,
+            Self::ClockRefused,
+            Self::NoteFailed,
         ]
         .into_iter()
         .find(|answer| *answer as u32 == code)
@@ -322,6 +331,13 @@ mod tests {
             assert_eq!(parse(text), None, "{text}");
         }
         assert_eq!(Answer::from_code(12), Answer::NoPoint);
+        for answer in [
+            Answer::PowerRefused,
+            Answer::ClockRefused,
+            Answer::NoteFailed,
+        ] {
+            assert_eq!(Answer::from_code(answer as u32), answer);
+        }
         assert_eq!(Answer::from_code(0xC000_0005), Answer::Crashed);
     }
 }

@@ -1,12 +1,17 @@
 //! Limite de energia e teto de clock da placa NVIDIA, pela NVML.
 //! Os dois só baixam o que a placa pode usar e somem quando o PC reinicia.
 
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
 use anyhow::{Context, Result, ensure};
 use nvml_wrapper::enum_wrappers::device::Clock;
 use nvml_wrapper::enums::device::GpuLockedClocksSetting;
 use nvml_wrapper::{Device, Nvml};
 use serde::Serialize;
 use windows_registry::LOCAL_MACHINE;
+
+use crate::Answer;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Power {
@@ -72,58 +77,95 @@ pub trait Card {
     fn clocks(&self) -> Result<Clocks>;
     /// O teto que o Coolhead pôs. O driver não informa o teto em uso.
     fn ceiling(&self) -> Option<u32>;
+    /// Anota o teto que o Coolhead pôs, ou apaga a anotação.
+    fn note(&mut self, ceiling: Option<u32>) -> Result<()>;
     fn lock(&mut self, min: u32, max: u32) -> Result<()>;
     fn unlock(&mut self) -> Result<()>;
 }
 
-/// Aplica e confere. Se algo falhar, devolve a placa ao que era antes de dar o erro.
-pub fn apply(card: &mut dyn Card, power_mw: Option<u32>, clock_mhz: Option<u32>) -> Result<()> {
+/// Quanto esperar a placa mostrar o limite pedido. Uma RTX 4060 levou menos de 0,7 s.
+const SETTLE: Duration = Duration::from_secs(2);
+
+/// Troca o limite de energia e relê até a placa mostrar o valor novo.
+fn change_power(card: &mut dyn Card, mw: u32) -> Result<()> {
+    card.set_power(mw)?;
+    let start = Instant::now();
+    while !card.power().is_ok_and(|power| power.now == mw) {
+        ensure!(start.elapsed() < SETTLE, "a placa não ficou com o limite");
+        sleep(Duration::from_millis(50));
+    }
+    Ok(())
+}
+
+/// Tira o teto e só depois a anotação: enquanto houver teto, o app sabe que tem o que desfazer.
+fn free_clock(card: &mut dyn Card) -> Result<(), Answer> {
+    card.unlock().map_err(|_| Answer::ClockRefused)?;
+    card.note(None).map_err(|_| Answer::NoteFailed)
+}
+
+fn check_power(power: &Power, mw: u32) -> Result<()> {
+    let range = power_range(power).context("a placa não tem faixa de energia")?;
+    ensure!(range.contains(mw), "energia fora dos limites do Coolhead");
+    ensure!(mw < power.now, "o limite de energia já é menor que isso");
+    Ok(())
+}
+
+fn check_clock(card: &dyn Card, mhz: u32) -> Result<Clocks> {
+    let clocks = card.clocks()?;
+    let range = clock_range(&clocks).context("a placa não tem faixa de clock")?;
+    ensure!(range.contains(mhz), "clock fora dos limites do Coolhead");
+    ensure!(card.ceiling().is_none(), "já existe um teto de clock");
+    Ok(clocks)
+}
+
+/// Aplica e confere. Se algo falhar, devolve a placa ao que era e diz em qual parte foi.
+pub fn apply(
+    card: &mut dyn Card,
+    power_mw: Option<u32>,
+    clock_mhz: Option<u32>,
+) -> Result<(), Answer> {
     // Confere tudo antes de mexer em qualquer coisa.
-    let before = power_mw.map(|_| card.power()).transpose()?;
-    if let (Some(mw), Some(power)) = (power_mw, &before) {
-        let range = power_range(power).context("a placa não tem faixa de energia")?;
-        ensure!(range.contains(mw), "energia fora dos limites do Coolhead");
-        ensure!(mw < power.now, "o limite de energia já é menor que isso");
+    let mut before = None;
+    if let Some(mw) = power_mw {
+        let power = card.power().map_err(|_| Answer::PowerRefused)?;
+        check_power(&power, mw).map_err(|_| Answer::PowerRefused)?;
+        before = Some(power.now);
     }
-    let clocks = clock_mhz.map(|_| card.clocks()).transpose()?;
-    if let (Some(mhz), Some(clocks)) = (clock_mhz, &clocks) {
-        let range = clock_range(clocks).context("a placa não tem faixa de clock")?;
-        ensure!(range.contains(mhz), "clock fora dos limites do Coolhead");
-        ensure!(card.ceiling().is_none(), "já existe um teto de clock");
-    }
+    let clocks = match clock_mhz {
+        Some(mhz) => Some(check_clock(card, mhz).map_err(|_| Answer::ClockRefused)?),
+        None => None,
+    };
 
     let result = (|| {
         if let Some(mw) = power_mw {
-            card.set_power(mw)?;
-            ensure!(card.power()?.now == mw, "a placa não ficou com o limite");
+            change_power(card, mw).map_err(|_| Answer::PowerRefused)?;
         }
         if let (Some(mhz), Some(clocks)) = (clock_mhz, clocks) {
-            let locked = card.lock(clocks.lowest, mhz);
-            if locked.is_err() {
-                let _ = card.unlock();
+            // A anotação vem antes: se o programa cair aqui, o app ainda sabe o que desfazer.
+            card.note(Some(mhz)).map_err(|_| Answer::NoteFailed)?;
+            if card.lock(clocks.lowest, mhz).is_err() {
+                let _ = free_clock(card);
+                return Err(Answer::ClockRefused);
             }
-            locked?;
         }
         Ok(())
     })();
-    if let (Err(_), Some(power)) = (&result, before) {
-        let _ = card.set_power(power.now);
+    if let (Err(_), Some(mw)) = (&result, before) {
+        let _ = change_power(card, mw);
     }
     result
 }
 
 /// Devolve a placa ao valor de antes, dentro do que o driver aceita.
-pub fn undo(card: &mut dyn Card, power_mw: Option<u32>, clock: bool) -> Result<()> {
+pub fn undo(card: &mut dyn Card, power_mw: Option<u32>, clock: bool) -> Result<(), Answer> {
     // Uma falha não impede a outra volta.
-    let unlocked = if clock { card.unlock() } else { Ok(()) };
+    let unlocked = if clock { free_clock(card) } else { Ok(()) };
     if let Some(mw) = power_mw {
-        let power = card.power()?;
-        ensure!(
-            (power.min..=power.max).contains(&mw),
-            "energia fora dos limites da placa"
-        );
-        card.set_power(mw)?;
-        ensure!(card.power()?.now == mw, "a placa não voltou ao limite");
+        let power = card.power().map_err(|_| Answer::PowerRefused)?;
+        if !(power.min..=power.max).contains(&mw) {
+            return Err(Answer::PowerRefused);
+        }
+        change_power(card, mw).map_err(|_| Answer::PowerRefused)?;
     }
     unlocked
 }
@@ -169,12 +211,17 @@ impl Card for Nvidia {
 
     fn clocks(&self) -> Result<Clocks> {
         let device = self.device()?;
-        let memory = device.supported_memory_clocks()?;
-        let memory = memory.into_iter().max().context("sem clock de memória")?;
-        let graphics = device.supported_graphics_clocks(memory)?;
+        // Não usa `supported_graphics_clocks`: com mais de 128 clocks, a nvml-wrapper 0.13 devolve
+        // só zeros, sem erro. Uma RTX 4060 tem 194.
+        let states = device.supported_performance_states()?;
+        let lowest = states
+            .into_iter()
+            .filter_map(|state| device.min_max_clock_of_pstate(Clock::Graphics, state).ok())
+            .map(|(min, _)| min)
+            .filter(|mhz| *mhz > 0)
+            .min();
         Ok(Clocks {
-            // A lista do driver pode vir com zeros no fim.
-            lowest: (graphics.into_iter().filter(|mhz| *mhz > 0).min()).context("sem clock")?,
+            lowest: lowest.context("sem clock")?,
             highest: device.max_clock_info(Clock::Graphics)?,
         })
     }
@@ -183,15 +230,18 @@ impl Card for Nvidia {
         LOCAL_MACHINE.open(NOTE_KEY).ok()?.get_u32(NOTE_VALUE).ok()
     }
 
+    fn note(&mut self, ceiling: Option<u32>) -> Result<()> {
+        if let Some(mhz) = ceiling {
+            let mut options = LOCAL_MACHINE.options();
+            let key = options.create().write().volatile().open(NOTE_KEY)?;
+            key.set_u32(NOTE_VALUE, mhz)?;
+        } else if self.ceiling().is_some() {
+            LOCAL_MACHINE.remove_tree(NOTE_KEY)?;
+        }
+        Ok(())
+    }
+
     fn lock(&mut self, min_clock_mhz: u32, max_clock_mhz: u32) -> Result<()> {
-        // A anotação vem antes: se o programa cair aqui, o app ainda sabe o que desfazer.
-        LOCAL_MACHINE
-            .options()
-            .create()
-            .write()
-            .volatile()
-            .open(NOTE_KEY)?
-            .set_u32(NOTE_VALUE, max_clock_mhz)?;
         Ok(self
             .device()?
             .set_gpu_locked_clocks(GpuLockedClocksSetting::Numeric {
@@ -201,11 +251,7 @@ impl Card for Nvidia {
     }
 
     fn unlock(&mut self) -> Result<()> {
-        self.device()?.reset_gpu_locked_clocks()?;
-        if self.ceiling().is_some() {
-            LOCAL_MACHINE.remove_tree(NOTE_KEY)?;
-        }
-        Ok(())
+        Ok(self.device()?.reset_gpu_locked_clocks()?)
     }
 }
 
@@ -213,6 +259,7 @@ impl Card for Nvidia {
 pub(crate) mod tests {
     use super::*;
     use anyhow::bail;
+    use std::cell::Cell;
 
     /// Uma RTX 4060 de mentira.
     #[derive(Debug, Clone, PartialEq)]
@@ -222,6 +269,11 @@ pub(crate) mod tests {
         pub writes: Vec<String>,
         pub ignores_power: bool,
         pub refuses_lock: bool,
+        pub refuses_note: bool,
+        /// Quantas leituras ainda mostram o limite velho depois de cada troca.
+        pub slow: u32,
+        /// O limite velho e quantas leituras faltam para ele sumir.
+        pub stale: Cell<(u32, u32)>,
     }
 
     impl Default for FakeCard {
@@ -237,17 +289,29 @@ pub(crate) mod tests {
                 writes: Vec::new(),
                 ignores_power: false,
                 refuses_lock: false,
+                refuses_note: false,
+                slow: 0,
+                stale: Cell::new((0, 0)),
             }
         }
     }
 
     impl Card for FakeCard {
         fn power(&self) -> Result<Power> {
-            Ok(self.power)
+            let (old, left) = self.stale.get();
+            if left == 0 {
+                return Ok(self.power);
+            }
+            self.stale.set((old, left - 1));
+            Ok(Power {
+                now: old,
+                ..self.power
+            })
         }
         fn set_power(&mut self, mw: u32) -> Result<()> {
             self.writes.push(format!("energia {mw}"));
             if !self.ignores_power {
+                self.stale.set((self.power.now, self.slow));
                 self.power.now = mw;
             }
             Ok(())
@@ -261,10 +325,15 @@ pub(crate) mod tests {
         fn ceiling(&self) -> Option<u32> {
             self.ceiling
         }
+        fn note(&mut self, ceiling: Option<u32>) -> Result<()> {
+            if self.refuses_note {
+                bail!("o Windows recusou");
+            }
+            self.ceiling = ceiling;
+            Ok(())
+        }
         fn lock(&mut self, min: u32, max: u32) -> Result<()> {
             self.writes.push(format!("teto {min} a {max}"));
-            // Como na placa real, a anotação fica mesmo se o driver recusar.
-            self.ceiling = Some(max);
             if self.refuses_lock {
                 bail!("o driver recusou");
             }
@@ -272,7 +341,6 @@ pub(crate) mod tests {
         }
         fn unlock(&mut self) -> Result<()> {
             self.writes.push("livre".into());
-            self.ceiling = None;
             Ok(())
         }
     }
@@ -351,22 +419,58 @@ pub(crate) mod tests {
             refuses_lock: true,
             ..Default::default()
         };
-        assert!(apply(&mut card, Some(100_000), Some(2790)).is_err());
+        let answer = apply(&mut card, Some(100_000), Some(2790));
+        assert_eq!(answer, Err(Answer::ClockRefused));
         assert_eq!((card.power.now, card.ceiling), (115_000, None));
 
         let mut card = FakeCard {
             ignores_power: true,
             ..Default::default()
         };
-        assert!(apply(&mut card, Some(100_000), Some(2790)).is_err());
+        let answer = apply(&mut card, Some(100_000), Some(2790));
+        assert_eq!(answer, Err(Answer::PowerRefused));
         assert_eq!((card.power.now, card.ceiling), (115_000, None));
+
+        // Sem a anotação, o teto nem chega à placa.
+        let mut card = FakeCard {
+            refuses_note: true,
+            ..Default::default()
+        };
+        let answer = apply(&mut card, Some(100_000), Some(2790));
+        assert_eq!(answer, Err(Answer::NoteFailed));
+        assert_eq!(card.writes, ["energia 100000", "energia 115000"]);
+        assert_eq!((card.power.now, card.ceiling), (115_000, None));
+    }
+
+    #[test]
+    fn a_slow_card_gets_time_to_answer() {
+        let slow = FakeCard {
+            slow: 10,
+            ..Default::default()
+        };
+        let mut card = slow.clone();
+        apply(&mut card, Some(100_000), Some(2790)).unwrap();
+        assert_eq!(card.power().unwrap().now, 100_000);
+        undo(&mut card, Some(115_000), true).unwrap();
+        assert_eq!(card.power().unwrap().now, 115_000);
+        assert_eq!(card.ceiling, None);
+
+        // Ao falhar no meio, também espera a volta: o app lê a placa logo depois.
+        let mut card = FakeCard {
+            refuses_lock: true,
+            ..slow
+        };
+        assert!(apply(&mut card, Some(100_000), Some(2790)).is_err());
+        assert_eq!(card.power().unwrap().now, 115_000);
     }
 
     /// Só lê.
     #[test]
     fn reads_the_real_card_if_there_is_one() {
         let Some(card) = Nvidia::open() else { return };
-        println!("{:?} {:?} {:?}", card.name(), card.power(), card.clocks());
-        println!("teto {:?}", card.ceiling());
+        println!("{:?} teto {:?}", card.name(), card.ceiling());
+        println!("{:?} {:?}", card.power(), card.clocks());
+        let clocks = card.clocks().unwrap();
+        assert!(clocks.lowest < clocks.highest, "{clocks:?}");
     }
 }

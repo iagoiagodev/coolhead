@@ -241,8 +241,11 @@ O código fica em `crates/pcmon-tweaks`.
 - "Ver antes e depois" usa o valor lido do PC e não muda nada. O que aparece na tela tem desenho nosso; o resto, palavras.
 - Ao desinstalar, uma janela lista os ajustes que ficaram e oferece desfazer. Só mexe no que ainda está como o Coolhead
   deixou.
-- Limite de energia e teto de clock da placa: prontos, mas desligados na opção de compilação `placa`, porque nunca foram
-  testados numa placa de verdade. Sem ela, a tela esconde e o `coolhead-ajustes` recusa.
+- Limite de energia e teto de clock da placa: prontos, mas desligados na opção de compilação `placa` até o Coolhead passar num
+  teste numa placa de verdade. Sem ela, a tela esconde e o `coolhead-ajustes` recusa. Numa RTX 4060, as duas mudanças
+  funcionaram com o `nvidia-smi`, mas o Coolhead recusou antes de mexer: a `nvml-wrapper` 0.13 devolve só zeros quando a
+  placa tem mais de 128 clocks. Corrigido, com até 2 s de espera pela placa e uma resposta para cada parte que falha.
+  Falta repetir o teste.
 - Inicialização: usa a mesma chave do Gerenciador de Tarefas (`Explorer\StartupApproved`), que não tem documentação da
   Microsoft. Os de todas as contas passam pelo `coolhead-ajustes`, com confirmação. O valor de antes fica guardado, mas
   não cria ponto de restauração.
@@ -346,8 +349,8 @@ Liga quando um programa marcado como jogo abre e desfaz tudo quando ele fecha.
 ## Testes e ajustes com IA: o que dá para fazer
 
 Plano e telas aprovados. Os testes e o histórico estão no app (`crates/pcmon-bench` e a aba Testes); a IA ainda não
-propõe ajustes. Os limites da placa abaixo foram lidos numa RTX 4060 com driver 621.47, sem mudar nada. Nenhuma escrita
-foi testada.
+propõe ajustes. Os limites da placa abaixo foram lidos numa RTX 4060 com driver 621.47. O limite
+de energia e o teto de clock foram mudados e devolvidos com o `nvidia-smi`; pelo Coolhead, ainda não.
 
 Ordem:
 

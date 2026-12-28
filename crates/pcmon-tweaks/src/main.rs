@@ -59,9 +59,10 @@ fn run(args: &[String]) -> Answer {
     }
 }
 
-fn on_card(work: impl FnOnce(&mut Nvidia) -> anyhow::Result<()>) -> Answer {
+fn on_card(work: impl FnOnce(&mut Nvidia) -> Result<(), Answer>) -> Answer {
     match Nvidia::open().map(|mut gpu| work(&mut gpu)) {
         Some(Ok(())) => Answer::Done,
-        _ => Answer::CardRefused,
+        Some(Err(answer)) => answer,
+        None => Answer::CardRefused,
     }
 }

@@ -74,6 +74,9 @@ pub enum Outcome {
     NoRestore,
     NoPoint,
     CardRefused,
+    PowerRefused,
+    ClockRefused,
+    NoteFailed,
     /// O programa de administrador não respondeu direito.
     Failed,
     /// Outro programa mudou estes depois. Só volta se a pessoa confirmar.
@@ -202,6 +205,9 @@ impl Journal {
                 Answer::ProtectionOff => Outcome::ProtectionOff,
                 Answer::NoRestore => Outcome::NoRestore,
                 Answer::CardRefused => Outcome::CardRefused,
+                Answer::PowerRefused => Outcome::PowerRefused,
+                Answer::ClockRefused => Outcome::ClockRefused,
+                Answer::NoteFailed => Outcome::NoteFailed,
                 Answer::NoPoint => Outcome::NoPoint,
                 _ => Outcome::Failed,
             });
@@ -486,7 +492,7 @@ mod tests {
             match result {
                 _ if self.crashes => Answer::Crashed,
                 Ok(()) => Answer::Done,
-                Err(_) => Answer::CardRefused,
+                Err(answer) => answer,
             }
         }
     }
@@ -585,7 +591,7 @@ mod tests {
         let (mut journal, _) = pc.open();
         let chosen = [(GameMode, None), (PowerLimit, Some(60_000))];
         let outcome = journal.apply(&mut pc, &chosen, false).unwrap();
-        assert_eq!(outcome, Outcome::CardRefused);
+        assert_eq!(outcome, Outcome::PowerRefused);
         assert_eq!(pc.card, FakeCard::default());
         assert_eq!(pc.game, Value::Missing);
         assert_eq!(journal.entries().count(), 0);

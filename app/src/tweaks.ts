@@ -52,6 +52,7 @@ export interface TweaksInfo {
 export type Outcome =
   | { kind: "done"; failed: TweakId[] }
   | { kind: "refused" | "protection_off" | "no_restore" | "no_point" | "card_refused" | "failed" }
+  | { kind: "power_refused" | "clock_refused" | "note_failed" }
   | { kind: "changed"; tweaks: TweakId[] };
 
 interface Text {
@@ -363,7 +364,10 @@ export function problemText(outcome: Outcome, undoing: boolean): string | null {
     refused: "Você não deu a permissão. Nada mudou.",
     no_restore: "Este Windows não tem ponto de restauração. Sem ele, o Coolhead não aplica ajustes.",
     no_point: "O Windows não criou o ponto de restauração. Nada mudou.",
-    card_refused: "A placa de vídeo não aceitou o ajuste. Nada mudou.",
+    card_refused: "Não achei a placa de vídeo. Nada mudou nela.",
+    power_refused: "A placa de vídeo não aceitou o limite de energia. Ela ficou como estava.",
+    clock_refused: "A placa de vídeo não aceitou o teto de clock. Ela ficou como estava.",
+    note_failed: "O Windows não deixou anotar o ajuste da placa, e sem isso não dá para desfazer. Ela ficou como estava.",
     failed: "O programa de ajustes não terminou. Confira a lista antes de tentar de novo.",
   }[outcome.kind];
 }
