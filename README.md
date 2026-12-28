@@ -19,7 +19,8 @@ computador": clique em Mais informações e em Executar assim mesmo. Depois de i
 - **Jogos:** grava a partida e mostra FPS, resumo e recordes, com atalhos de teclado. O FPS precisa da
   permissão de administrador.
 - **Conectar IA:** o Claude, o ChatGPT, o Codex, o OpenBot e outros programas com MCP leem as temperaturas, os
-  programas abertos e os testes, e podem pedir um teste. O teste só começa com o seu sim. Desligado por padrão.
+  programas abertos, os testes e os ajustes, podem pedir um teste e montar um plano de ajustes. O teste só começa e o
+  plano só vale com o seu clique no Coolhead, onde você tira o que não quiser. Desligado por padrão.
 - **Otimizações:** quatorze ajustes do Windows para jogos, privacidade, menu, barra, animações e rede. Marque em vários
   grupos e aplique tudo junto. "Ver antes e depois" é só uma prévia: mostra como fica, sem mudar nada. Ao
   aplicar, cria um ponto de restauração, guarda o valor antigo e desfaz quando você quiser. As fontes de cada ajuste estão
@@ -74,6 +75,7 @@ O que falta está no [plano](docs/PLANO.md).
 ## Segurança e privacidade
 
 - As leituras ficam no seu PC. O app só acessa a internet para procurar atualização neste repositório.
+- A IA conectada não aplica, não desfaz e não confirma nada: só propõe ajustes da lista fechada do Coolhead.
 - Com a conexão de IA ligada, o que a IA lê vai para a empresa dela. A conexão não abre porta de rede, só
   aceita programas do seu usuário neste PC e não passa número de série, caminho de arquivo nem seu nome.
 - Um serviço nosso lê o que o Windows só mostra a administradores: FPS, com o

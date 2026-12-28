@@ -416,19 +416,20 @@ Liga quando um programa marcado como jogo abre e desfaz tudo quando ele fecha.
 
 ## Testes e ajustes com IA: o que dá para fazer
 
-Plano e telas aprovados. Os testes e o histórico estão no app (`crates/pcmon-bench` e a aba Testes); a IA ainda não
-propõe ajustes. Os limites da placa abaixo foram lidos numa RTX 4060 com driver 621.47. O limite
+Os testes e o histórico estão no app (`crates/pcmon-bench` e a aba Testes), e a IA propõe planos com os ajustes do Windows.
+Os ajustes da placa ainda não entram em planos. Os limites da placa abaixo foram lidos numa RTX 4060 com driver 621.47. O limite
 de energia e o teto de clock foram mudados e devolvidos com o `nvidia-smi`; pelo Coolhead, ainda não.
 
 Ordem:
 
 1. Testes e histórico (feito).
 2. Conectar IA só para ler e para pedir um teste, com confirmação (feito; falta a conversa real com cada IA).
-3. Aplicar e desfazer na placa: primeiro baixar o limite de energia e pôr teto de clock (código pronto e desligado; falta
+3. Plano de ajustes proposto pela IA e aplicado pela pessoa (feito, só com os ajustes do Windows).
+4. Aplicar e desfazer na placa: primeiro baixar o limite de energia e pôr teto de clock (código pronto e desligado; falta
    o teste numa placa de verdade).
-4. Deslocamento de clock, com teste de estabilidade em cada passo.
-5. Ventoinha, só com o processo separado que vigia o app.
-6. Curve Optimizer, por último.
+5. Deslocamento de clock, com teste de estabilidade em cada passo.
+6. Ventoinha, só com o processo separado que vigia o app.
+7. Curve Optimizer, por último.
 
 Fora: overclock agressivo, voltagem acima da fábrica, BIOS, PBO, curva de voltagem da placa e promessa de mais FPS.
 
@@ -483,7 +484,7 @@ Fontes: [NVML](https://github.com/NVIDIA/go-nvml/blob/main/gen/nvml/nvml.h),
 
 ## Conectar IA (MCP)
 
-Leitura e pedido de teste estão no app. Ações (etapa 3 de "Testes e ajustes com IA") ainda não. MCP é o padrão que deixa
+Leitura, pedido de teste e plano de ajustes estão no app. MCP é o padrão que deixa
 uma IA usar as ferramentas de um programa. Vem desligado.
 
 - `coolhead-mcp.exe` (`crates/pcmon-mcp`), em Rust, com o [kit oficial](https://github.com/modelcontextprotocol/rust-sdk)
@@ -493,13 +494,20 @@ uma IA usar as ferramentas de um programa. Vem desligado.
 
 | Tipo | Ferramentas | Confirmação |
 |---|---|---|
-| Leitura | `ver_sensores`, `ver_pecas`, `ver_programas`, `ver_testes`, `andamento_do_teste` | Só ligar a conexão |
-| Pedido | `pedir_teste` | Toda vez, dentro do Coolhead |
-| Depois | Sessões gravadas, aplicar ou desfazer ajuste | Ações: toda vez, dentro do Coolhead |
+| Leitura | `ver_sensores`, `ver_pecas`, `ver_programas`, `ver_testes`, `ver_ajustes`, `andamento_do_teste`, `andamento_do_plano` | Só ligar a conexão |
+| Pedido | `pedir_teste`, `propor_plano` | Toda vez, dentro do Coolhead |
+| Depois | Sessões gravadas | Só ligar a conexão |
 
 - O texto do pedido é do Coolhead. O motivo dado pela IA aparece entre aspas, como texto dela, curto e sem links.
-- Sem "permitir sempre". Sem resposta em 2 minutos, recusa. Um pedido por vez e, depois de um não, 30 segundos de
-  descanso. O registro `ia-pedidos.jsonl` guarda quem pediu. Com jogo em tela cheia, só pisca na barra de tarefas.
+- Plano (`app/src-tauri/src/ai/plan.rs`): só com os ajustes da lista fechada do Windows. Um item errado, repetido, sem
+  motivo ou que já está ligado recusa o plano inteiro. O cartão mostra de cada item o valor de agora e o de depois, o
+  motivo da IA entre aspas e o cuidado escrito pelo Coolhead. A pessoa tira itens, vê antes e depois, aplica ou recusa.
+  Ao aplicar, segue o caminho da tela Otimizações: ponto de restauração, registro do valor antigo e Desfazer.
+- No canal da IA não existe pergunta que aprove, aplique ou desfaça. Quem aplica é a janela do Coolhead. Limite
+  conhecido: um programa mal-intencionado que já roda na conta da pessoa pode simular cliques, no Coolhead e em qualquer
+  outro app. O cartão espera 1 segundo antes de aceitar um clique, para um clique perdido não responder.
+- Sem "permitir sempre". Sem resposta em 2 minutos (10 no plano), recusa. Um pedido por vez. Depois de um não, nenhuma IA
+  pede nada por 30 segundos; no segundo não seguido, 2 minutos; do terceiro em diante, 10 minutos. Um sim zera a conta. O registro `ia-pedidos.jsonl` guarda quem pediu. Com jogo em tela cheia, só pisca na barra de tarefas.
 - Conectar: acha as IAs instaladas, a pessoa clica em Conectar e vê o passo que falta. Antes de mudar a configuração de
   uma IA, guarda uma cópia (as 5 últimas) e mexe só na parte do Coolhead. O Claude Code é configurado pelo comando dele.
 - IAs da lista: Claude (aplicativo), Claude Code, ChatGPT e Codex (uma linha, dividem a mesma configuração), OpenBot e
@@ -544,6 +552,6 @@ muda de estado no topo quando há teste rodando ou peça quente. Tudo usa leitur
 7. Benchmarks de CPU, memória, disco e GPU, com resultado salvo (feito). Sempre com aviso antes.
 8. Instalador e releases: [plano](INSTALADOR.md).
 9. Otimizações do Windows (feito; falta provar os ajustes da placa de vídeo).
-10. Conectar IA: leitura e pedido de teste (feito); ações depois da 9.
+10. Conectar IA: leitura, pedido de teste e plano de ajustes do Windows (feito).
 
 As telas das etapas 4 a 7 dependem de desenho aprovado. O núcleo de cada uma pode ser feito antes.

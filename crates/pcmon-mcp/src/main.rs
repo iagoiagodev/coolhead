@@ -1,13 +1,15 @@
 //! O programa que a IA abre para falar com o Coolhead (MCP pela entrada e saída padrão).
 //!
-//! Não lê sensor, não começa teste e não abre porta de rede: só repassa a pergunta ao Coolhead
+//! Não lê sensor, não começa teste, não aplica ajuste e não abre porta de rede: só repassa a pergunta ao Coolhead
 //! aberto e devolve a resposta dele.
 
 use std::collections::HashMap;
 use std::io::IsTerminal;
 use std::time::Duration;
 
-use pcmon_core::{AiAnswer, AiCall, AiClient, AiQuestion, AiTestPart, ai_pipe, ask_app};
+use pcmon_core::{
+    AiAnswer, AiCall, AiClient, AiPlanItem, AiQuestion, AiTestPart, ai_pipe, ask_app,
+};
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{CallToolResult, ContentBlock};
 use rmcp::service::RequestContext;
@@ -20,7 +22,7 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
 
 const CLOSED: &str =
     "O Coolhead está fechado. Peça para a pessoa abrir o Coolhead e tente de novo.";
-/// Quantas vezes, de segundo em segundo, `andamento_do_teste` olha antes de responder. Fica bem
+/// Quantas vezes, de segundo em segundo, os andamentos olham antes de responder. Fica bem
 /// abaixo do prazo que as IAs dão a uma ferramenta.
 const PROGRESS_CHECKS: u32 = 20;
 
@@ -41,6 +43,24 @@ struct TestRequest {
     /// Por que o teste ajuda, em uma frase curta, sem links. A pessoa lê este texto entre aspas.
     motivo: String,
 }
+
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+struct PlanItem {
+    /// O nome do campo `ajuste` de ver_ajustes.
+    ajuste: String,
+    /// Por que este ajuste ajuda esta pessoa, em uma frase de até 200 letras, sem links. Ela lê
+    /// este texto entre aspas.
+    motivo: String,
+}
+
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+struct Plan {
+    /// Cada ajuste aparece uma vez.
+    itens: Vec<PlanItem>,
+}
+
+/// O app recusa a mais que isto. Assim a pergunta também cabe no canal.
+const PLAN_ITEMS: usize = 17;
 
 struct Coolhead {
     from_openbot: bool,
@@ -129,25 +149,80 @@ impl Coolhead {
         )
     )]
     async fn andamento_do_teste(&self, context: RequestContext<RoleServer>) -> CallToolResult {
-        let mut answer = self.answer(&context, AiQuestion::TestProgress).await;
-        for _ in 0..PROGRESS_CHECKS {
-            if !answer.pending || context.ct.is_cancelled() {
-                break;
-            }
-            tokio::time::sleep(Duration::from_secs(1)).await;
-            answer = self.answer(&context, AiQuestion::TestProgress).await;
-        }
-        result(answer)
+        self.follow(&context, AiQuestion::TestProgress).await
+    }
+
+    #[tool(
+        description = "Lista fechada dos ajustes do Windows que o Coolhead sabe fazer, como cada um está, se dá para propor agora, e as comparações de FPS com e sem ajuste já feitas neste PC.",
+        annotations(title = "Ver ajustes", read_only_hint = true, open_world_hint = false)
+    )]
+    async fn ver_ajustes(&self, context: RequestContext<RoleServer>) -> CallToolResult {
+        self.ask(&context, AiQuestion::Tweaks).await
+    }
+
+    #[tool(
+        description = "Propõe um plano com ajustes de ver_ajustes. Só mostra um cartão no Coolhead: nada muda até a pessoa clicar em Aplicar lá, em até 10 minutos, e ela pode tirar itens. Leia ver_ajustes antes e proponha só o que ajuda no que ela pediu, sem prometer FPS. Responde na hora; depois use andamento_do_plano. Se ela recusar, não insista.",
+        annotations(
+            title = "Propor plano de ajustes",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn propor_plano(
+        &self,
+        Parameters(plan): Parameters<Plan>,
+        context: RequestContext<RoleServer>,
+    ) -> CallToolResult {
+        let items = plan.itens.into_iter().take(PLAN_ITEMS);
+        let items = items.map(|item| AiPlanItem {
+            tweak: item.ajuste.chars().take(40).collect(),
+            reason: item.motivo.chars().take(210).collect(),
+        });
+        let question = AiQuestion::ProposePlan {
+            items: items.collect(),
+        };
+        self.ask(&context, question).await
+    }
+
+    #[tool(
+        description = "Diz se a pessoa já respondeu ao último plano, o que ela aplicou e o que tirou. Espera até 20 segundos por uma novidade.",
+        annotations(
+            title = "Ver andamento do plano",
+            read_only_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn andamento_do_plano(&self, context: RequestContext<RoleServer>) -> CallToolResult {
+        self.follow(&context, AiQuestion::PlanProgress).await
     }
 }
 
 #[tool_handler(
     name = "coolhead",
-    instructions = "Lê o Coolhead, o monitor deste PC: temperaturas, peças, programas abertos e testes de desempenho. Só lê e pede testes; não muda nada no PC. Explique em palavras simples, e diga quando um sensor está sem leitura em vez de supor um valor."
+    instructions = "Lê o Coolhead, o monitor deste PC: temperaturas, peças, programas abertos, testes de desempenho e ajustes do Windows. Lê, pede testes e propõe ajustes de uma lista fechada; quem começa um teste, aplica ou desfaz é a pessoa, dentro do Coolhead. Explique em palavras simples, e diga quando um sensor está sem leitura em vez de supor um valor."
 )]
 impl ServerHandler for Coolhead {}
 
 impl Coolhead {
+    /// Espera um pouco por uma novidade antes de responder.
+    async fn follow(
+        &self,
+        context: &RequestContext<RoleServer>,
+        question: AiQuestion,
+    ) -> CallToolResult {
+        let mut answer = self.answer(context, question.clone()).await;
+        for _ in 0..PROGRESS_CHECKS {
+            if !answer.pending || context.ct.is_cancelled() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            answer = self.answer(context, question.clone()).await;
+        }
+        result(answer)
+    }
+
     async fn ask(
         &self,
         context: &RequestContext<RoleServer>,

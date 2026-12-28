@@ -366,7 +366,7 @@ export function demoBench(state: string): { info: BenchInfo; pc: BenchPc } {
   };
 }
 
-/** `?ia=desligado|lista|passos|falhou|pedido` */
+/** `?ia=desligado|lista|passos|falhou|pedido|plano|plano-sem-ponto` */
 export function demoAi(state: string): AiInfo {
   const at = Date.now();
   const waiting = state === "passos" || state === "falhou";
@@ -398,11 +398,25 @@ export function demoAi(state: string): AiInfo {
             id: at,
             kind: "claude",
             name: "claude-ai",
+            ask: "test",
             parts: ["cpu", "gpu"],
             seconds: 127.5,
             reason: "Você disse que o jogo trava quando a placa esquenta.",
           }
-        : null,
+        : state.startsWith("plano")
+          ? {
+              id: at,
+              kind: "claude",
+              name: "claude-ai",
+              ask: "plan",
+              protection_off: state === "plano-sem-ponto",
+              items: [
+                { tweak: "mouse", reason: "Você disse que a mira anda diferente quando mexe rápido." },
+                { tweak: "janela", reason: "O jogo que você citou roda em janela e usa DirectX 11." },
+                { tweak: "entrega", reason: "Você joga online, e o PC pode estar enviando atualizações para outros." },
+              ],
+            }
+          : null,
   };
 }
 

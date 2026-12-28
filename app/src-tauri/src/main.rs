@@ -222,6 +222,7 @@ fn main() {
             ai::connect_ai,
             ai::disconnect_ai,
             ai::answer_ai_request,
+            ai::apply_ai_plan,
             tweaks::tweaks_info,
             tweaks::apply_tweaks,
             tweaks::undo_tweaks,
@@ -293,13 +294,14 @@ fn main() {
             app.manage(tray);
             let bench = tests::open(app.handle())?;
             app.manage(Arc::clone(&bench));
-            let ai = ai::open(app.handle(), Arc::clone(&bench))?;
-            app.manage(Arc::clone(&ai));
             let data = app.path().app_data_dir()?;
             let (mode, playing) = game_mode::open(&data, Arc::clone(&panel));
             app.manage(Arc::clone(&mode));
-            let comparisons = comparison::open(&data, Arc::clone(&mode), tweaks);
+            let comparisons = comparison::open(&data, Arc::clone(&mode), Arc::clone(&tweaks));
             app.manage(Arc::clone(&comparisons));
+            let tuning = (tweaks, Arc::clone(&comparisons));
+            let ai = ai::open(app.handle(), Arc::clone(&bench), Box::new(tuning))?;
+            app.manage(Arc::clone(&ai));
             let (list, watcher) = sessions::open(
                 app.handle(),
                 Arc::clone(&panel),

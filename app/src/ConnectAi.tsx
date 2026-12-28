@@ -9,7 +9,7 @@ import {
   turnedText,
   type AiApp,
   type AiKind,
-  type AiRequest,
+  type AiTest,
 } from "./ai";
 import { duration } from "./bench";
 import { Icon, Switch, type IconName } from "./parts";
@@ -47,7 +47,7 @@ export function ConnectAi({ ai }: { ai: AiLink }) {
       <header>
         <div>
           <h1>Conectar IA</h1>
-          <p className="quiet">Pergunte à sua IA por que o PC esquentou ou o jogo travou.</p>
+          <p className="quiet">Pergunte à sua IA por que o PC esquentou, ou peça um plano de ajustes.</p>
         </div>
         {info?.on && (
           <label className="actions turn">
@@ -85,8 +85,8 @@ export function ConnectAi({ ai }: { ai: AiLink }) {
 
 function Off(props: { button: Ref<HTMLButtonElement>; busy: boolean; turnOn: () => void }) {
   const cards: [string, IconName, string[]][] = [
-    ["Pode ler", "ok", ["Temperaturas e uso das peças", "Programas abertos", "Resultados dos testes"]],
-    ["Só com o seu sim, a cada vez", "escudo", ["Começar um teste"]],
+    ["Pode ler", "ok", ["Temperaturas e uso das peças", "Programas abertos", "Resultados dos testes", "Lista de ajustes e como estão"]],
+    ["Só com o seu sim, a cada vez", "escudo", ["Começar um teste", "Aplicar os ajustes que ela propõe"]],
   ];
   return (
     <>
@@ -174,12 +174,12 @@ function List(props: { ai: AiLink; apps: AiApp[]; open: (kind: AiKind) => void }
         <div>
           <Icon name="ok" size={24} />
           <dt>Pode ler</dt>
-          <dd>temperaturas, programas abertos e testes</dd>
+          <dd>temperaturas, programas abertos, testes e ajustes</dd>
         </div>
         <div>
           <Icon name="escudo" size={24} />
           <dt>Só com o seu sim</dt>
-          <dd>começar teste</dd>
+          <dd>começar teste e aplicar ajustes</dd>
         </div>
       </dl>
     </>
@@ -345,7 +345,7 @@ function Steps(props: { ai: AiLink; app: AiApp; command: string; back: () => voi
 /** Aparece em qualquer tela. O texto da IA vem sempre entre aspas. */
 export function AiRequestDialog(props: {
   ai: AiLink;
-  request: AiRequest;
+  request: AiTest;
   blind: boolean;
   allowed: () => void;
 }) {

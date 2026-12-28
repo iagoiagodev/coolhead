@@ -9,8 +9,10 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use pcmon_core::{Game, PcSetup, Session, SessionEnd, SessionStats, load_settings, save_settings};
 use pcmon_tweaks::Tweak;
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use tauri::State;
 
+use crate::ai::answers::Privacy;
 use crate::game_mode::GameMode;
 use crate::sessions::now_ms;
 use crate::tweaks::Tweaks;
@@ -68,6 +70,32 @@ impl Test {
         } else {
             &mut self.without
         }
+    }
+
+    /// A mesma regra da tela: só há diferença se todos os testes de um lado ficam acima ou abaixo
+    /// de todos os do outro.
+    fn for_ai(&self, privacy: &Privacy) -> Value {
+        let average = |list: &[Measure]| list.iter().map(|m| m.average_fps.round()).collect();
+        let (without, with): (Vec<f64>, Vec<f64>) = (average(&self.without), average(&self.with));
+        let exact = |list: &[Measure], pick: fn(f64, f64) -> f64| {
+            list.iter().map(|m| m.average_fps).reduce(pick)
+        };
+        let above = exact(&self.with, f64::min) > exact(&self.without, f64::max);
+        let below = exact(&self.with, f64::max) < exact(&self.without, f64::min);
+        json!({
+            "o_que": match &self.subject {
+                Subject::GameMode => json!("modo-jogo-do-coolhead"),
+                Subject::Tweaks(list) => json!(list),
+            },
+            "jogo": privacy.safe(&self.game.name),
+            "fps_medio_sem": without,
+            "fps_medio_com": with,
+            "resultado": match (above, below) {
+                (true, _) => "mais FPS com o ajuste",
+                (_, true) => "menos FPS com o ajuste",
+                _ => "sem diferença",
+            },
+        })
     }
 
     fn is_done(&self) -> bool {
@@ -163,6 +191,12 @@ impl Comparisons {
         let shared = self.lock();
         let open = shared.saved.open.as_ref();
         open.is_some_and(|test| test.game.is_same(game))
+    }
+
+    /// Os testes prontos, do mais novo para o mais antigo, para uma IA ler.
+    pub fn for_ai(&self, privacy: &Privacy) -> Vec<Value> {
+        let done = &self.lock().saved.done;
+        done.iter().map(|test| test.for_ai(privacy)).collect()
     }
 
     /// O que vale no PC agora: com, sem ou, no meio de uma mudança, nada.
@@ -322,5 +356,37 @@ mod tests {
         }
         assert!(test.is_done());
         assert_eq!((test.without.len(), test.with.len()), (3, 3));
+    }
+
+    #[test]
+    fn ai_reads_the_same_verdict_and_no_path() {
+        let measures = |list: [f64; 3]| {
+            let fps = |average_fps| Measure {
+                average_fps,
+                low_1pct_fps: None,
+                low_01pct_fps: None,
+                gpu_celsius: None,
+            };
+            list.map(fps).to_vec()
+        };
+        let mut test = Test {
+            id: 1,
+            subject: Subject::Tweaks(vec![Tweak::WindowedGames]),
+            game: session("time_limit", "A").summary.game,
+            with_first: false,
+            without: measures([100.0, 101.0, 102.0]),
+            with: measures([110.0, 111.0, 112.0]),
+            pc: None,
+        };
+        let privacy = Privacy::of_user();
+        let seen = test.for_ai(&privacy);
+        assert_eq!(seen["resultado"], "mais FPS com o ajuste");
+        assert_eq!(seen["o_que"], json!(["janela"]));
+        assert!(!seen.to_string().contains("jogo.exe"));
+        std::mem::swap(&mut test.with, &mut test.without);
+        assert_eq!(test.for_ai(&privacy)["resultado"], "menos FPS com o ajuste");
+        test.with = measures([101.5, 120.0, 130.0]);
+        test.without = measures([100.0, 101.0, 102.0]);
+        assert_eq!(test.for_ai(&privacy)["resultado"], "sem diferença");
     }
 }

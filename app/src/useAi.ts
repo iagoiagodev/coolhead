@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useState } from "react";
 import type { AiInfo, AiKind } from "./ai";
+import type { Outcome, TweakId } from "./tweaks";
 import { DEMO } from "./useBench";
 
 export function useAi() {
@@ -25,22 +26,23 @@ export function useAi() {
     return () => void listener.then((stop) => stop());
   }, [load]);
 
-  /** Verdadeiro quando deu certo. O motivo da falha fica em `problem`. */
-  const send = async (command: string, args?: Record<string, unknown>) => {
+  /** `null` quando falhou. O motivo fica em `problem`. */
+  const run = async <T,>(command: string, args?: Record<string, unknown>): Promise<{ value: T } | null> => {
     setProblem(null);
-    if (DEMO) return true;
     setBusy(true);
     try {
-      await invoke(command, args);
-      return true;
+      return { value: await invoke<T>(command, args) };
     } catch (error) {
       setProblem(String(error));
-      return false;
+      return null;
     } finally {
       await load();
       setBusy(false);
     }
   };
+  /** Verdadeiro quando deu certo. */
+  const send = async (command: string, args?: Record<string, unknown>) =>
+    DEMO || (await run(command, args)) != null;
   return {
     info,
     busy,
@@ -53,6 +55,11 @@ export function useAi() {
     connect: (kind: AiKind) => send("connect_ai", { kind }),
     disconnect: (kind: AiKind) => send("disconnect_ai", { kind }),
     answer: (id: number, allow: boolean) => send("answer_ai_request", { id, allow }),
+    applyPlan: async (id: number, chosen: TweakId[], turnOnProtection: boolean): Promise<Outcome | null> => {
+      if (DEMO) return { kind: "refused" };
+      const done = await run<Outcome>("apply_ai_plan", { id, chosen, turnOnProtection });
+      return done && done.value;
+    },
   };
 }
 export type AiLink = ReturnType<typeof useAi>;

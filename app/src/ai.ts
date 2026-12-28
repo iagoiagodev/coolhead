@@ -1,9 +1,10 @@
 import { capital, when, type TestPart } from "./bench.ts";
+import type { TweakId } from "./tweaks.ts";
 
 export type AiKind = "claude" | "claude_code" | "codex" | "openbot" | "other";
 export interface AiSeen {
   at: number;
-  what: "sensors" | "parts" | "programs" | "results" | "test";
+  what: "sensors" | "parts" | "programs" | "results" | "test" | "tweaks" | "plan";
   name: string;
 }
 export interface AiApp {
@@ -16,14 +17,24 @@ export interface AiApp {
   configured: boolean;
   seen: AiSeen | null;
 }
-export interface AiRequest {
+interface Asked {
   id: number;
   kind: AiKind;
   name: string;
+}
+export interface AiTest extends Asked {
+  ask: "test";
   parts: TestPart[];
   seconds: number;
   reason: string;
 }
+export interface AiPlan extends Asked {
+  ask: "plan";
+  items: { tweak: TweakId; reason: string }[];
+  /** Falta ligar a Proteção do Sistema para criar o ponto de restauração. */
+  protection_off: boolean;
+}
+export type AiRequest = AiTest | AiPlan;
 export interface AiInfo {
   on: boolean;
   problem: string | null;
@@ -39,6 +50,8 @@ const DID: Record<AiSeen["what"], string> = {
   programs: "Leu os programas abertos",
   results: "Leu os resultados dos testes",
   test: "Pediu um teste",
+  tweaks: "Leu a lista de ajustes",
+  plan: "Propôs um plano de ajustes",
 };
 export const clock = (ms: number) => when(ms, new Date(ms)).replace("hoje, ", "");
 

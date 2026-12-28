@@ -30,7 +30,9 @@ mod session;
 mod store;
 mod super_io;
 
-pub use ai_link::{AiAnswer, AiCall, AiClient, AiQuestion, AiTestPart, ai_pipe, ask_app, serve_ai};
+pub use ai_link::{
+    AiAnswer, AiCall, AiClient, AiPlanItem, AiQuestion, AiTestPart, ai_pipe, ask_app, serve_ai,
+};
 pub use app_window::{AppWindow, Area};
 pub use apps::{AppSample, AppsReader, RunningApp};
 pub use control::{PowerPlan, ask_to_close, has_window, on_mains, reopen};

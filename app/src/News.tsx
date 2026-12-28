@@ -5,6 +5,12 @@ import { DEMO } from "./useBench";
 const SEEN_KEY = "coolhead-novidades";
 /** O que mudou em cada versão, em até quatro linhas. */
 const NEWS: Record<string, string[]> = {
+  "0.11.0": [
+    "A IA conectada pode montar um plano com os ajustes do Coolhead e dizer o porquê de cada um.",
+    "Nada muda sem o seu clique. Tire o que não quiser, veja antes e depois e aplique, ou recuse.",
+    "Antes de mudar, o Coolhead cria um ponto de restauração. Cada ajuste tem Desfazer.",
+    "Para usar: Ajustes, Conectar IA.",
+  ],
   "0.10.0": [
     "Placa-mãe: ventoinhas, temperaturas e 3,3 V, nos computadores de mesa com um chip que o Coolhead conhece.",
     "Processador Intel: temperatura e consumo.",

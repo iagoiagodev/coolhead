@@ -104,6 +104,46 @@ jobs:
           name: cuidados
           path: resultado
           retention-days: 7
+  # O plano da IA, do pedido ao Desfazer, com a IA e a pessoa feitas pelo roteiro.
+  ia:
+    runs-on: windows-11-arm
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Baixar o instalador
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release }}
+        run: gh release download "$env:TAG" --repo "$env:GITHUB_REPOSITORY" --pattern Coolhead-Setup.exe --dir baixado
+      - name: Instalar
+        run: |
+          $setup = Start-Process baixado/Coolhead-Setup.exe '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
+          $null = $setup.Handle
+          if (-not $setup.WaitForExit(420000)) { throw 'o instalador travou' }
+          if ($setup.ExitCode) { throw "o instalador saiu com $($setup.ExitCode)" }
+          Get-Process Coolhead -ErrorAction Ignore | Stop-Process -Force
+      - name: Fechar as boas-vindas do Windows
+        # A máquina ARM vem parada nas perguntas de privacidade, que ficam na frente de tudo.
+        run: |
+          reg add HKLM\SOFTWARE\Policies\Microsoft\Windows\OOBE /v DisablePrivacyExperience /t REG_DWORD /d 1 /f
+          foreach ($i in 1..5) {
+            Get-Process WWAHost, UserOOBEBroker -ErrorAction Ignore | ForEach-Object { $_.Name; $_ | Stop-Process -Force }
+            Start-Sleep 2
+          }
+          exit 0
+      - name: Propor, aprovar, recusar e abusar
+        run: node installer/testar-ia.mjs "$env:LOCALAPPDATA\Coolhead\current" resultado
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ia
+          path: resultado
+          retention-days: 7
   # O serviço sem administrador: FPS de um programa nosso, discos, arquivo trocado e desinstalação.
   leitura:
     runs-on: windows-2025

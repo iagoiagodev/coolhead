@@ -36,8 +36,8 @@ use windows::core::{HSTRING, PWSTR};
 
 /// Quantas perguntas o app atende ao mesmo tempo.
 const CLIENTS: u32 = 4;
-/// Maior pergunta aceita. A maior de verdade tem poucas centenas de bytes.
-const MAX_QUESTION: usize = 8 * 1024;
+/// Maior pergunta aceita. A maior de verdade é um plano com todos os ajustes.
+const MAX_QUESTION: usize = 16 * 1024;
 const MAX_ANSWER: usize = 1024 * 1024;
 /// Prazo para o outro lado mandar a pergunta ou receber a resposta.
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -61,6 +61,13 @@ pub enum AiTestPart {
     Disk,
 }
 
+/// Um ajuste que a IA propõe. O nome chega como texto: quem confere com a lista é o app.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AiPlanItem {
+    pub tweak: String,
+    pub reason: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum AiQuestion {
@@ -74,6 +81,14 @@ pub enum AiQuestion {
         reason: String,
     },
     TestProgress,
+    /// Os ajustes que existem e como cada um está.
+    Tweaks,
+    /// Só mostra o plano. Quem aplica é a pessoa, dentro do Coolhead: não existe pergunta que
+    /// aprove, aplique ou desfaça.
+    ProposePlan {
+        items: Vec<AiPlanItem>,
+    },
+    PlanProgress,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -342,6 +357,33 @@ mod tests {
                 });
             }
         });
+    }
+
+    /// Outro programa pode abrir o canal, mas nele não há como dizer sim.
+    #[test]
+    fn nothing_on_the_channel_approves_or_applies() {
+        for kind in [
+            "apply_plan",
+            "approve",
+            "answer_request",
+            "apply_ai_plan",
+            "undo",
+            "undo_tweaks",
+        ] {
+            let call = format!(
+                r#"{{"client":{{"name":"x"}},"question":{{"kind":"{kind}","id":1,"chosen":["modo-jogo"]}}}}"#
+            );
+            assert!(serde_json::from_str::<AiCall>(&call).is_err(), "{kind}");
+        }
+        // O maior plano possível cabe no canal, mesmo com letras de 4 bytes.
+        let item = AiPlanItem {
+            tweak: "a".repeat(40),
+            reason: "😀".repeat(200),
+        };
+        let plan = AiQuestion::ProposePlan {
+            items: vec![item; 14],
+        };
+        assert!(serde_json::to_vec(&plan).unwrap().len() < MAX_QUESTION - 1024);
     }
 
     #[test]

@@ -113,8 +113,8 @@ impl Tweaks {
         work(journal, &mut pc, *recovered)
     }
 
-    /// Se todos estão ligados ou todos desligados. `None`: misturados, ou mudando agora.
-    pub fn all_on(&self, list: &[Tweak]) -> Option<bool> {
+    /// Como cada ajuste está. `None`: mudando agora, ou o registro ainda não abriu.
+    pub fn status(&self) -> Option<Vec<Status>> {
         // Uma leitura da tela passa logo. Uma mudança demora mais que isto.
         let limit = Instant::now() + Duration::from_secs(3);
         let mut open = loop {
@@ -125,13 +125,28 @@ impl Tweaks {
             }
         };
         let (journal, _) = open.as_mut()?;
-        let status = journal.status(&Pc::open()).ok()?;
+        journal.status(&Pc::open()).ok()
+    }
+
+    /// Se todos estão ligados ou todos desligados. `None`: misturados, ou mudando agora.
+    pub fn all_on(&self, list: &[Tweak]) -> Option<bool> {
+        let status = self.status()?;
         let mut states = status
             .iter()
             .filter(|status| list.contains(&status.tweak))
             .map(|status| (!status.changed).then_some(status.on));
         let first = states.next()??;
         states.all(|state| state == Some(first)).then_some(first)
+    }
+
+    /// A pessoa já confirmou na tela.
+    pub fn apply(
+        &self,
+        chosen: &[(Tweak, Option<u32>)],
+        turn_on_protection: bool,
+    ) -> Result<Outcome, String> {
+        self.with(|journal, pc, _| journal.apply(pc, chosen, turn_on_protection))
+            .map_err(|e| format!("{e:#}"))
     }
 
     /// Ao fechar o app: espera um ajuste em andamento terminar e ficar no registro.

@@ -24,6 +24,14 @@ test("só diz conectado com o que a IA fez e quando", () => {
   assert.equal(text(12), "Conectado. Leu as temperaturas em 12 dez");
 });
 
+test("diz quando a IA leu os ajustes ou propôs um plano", () => {
+  const at = new Date(2026, 11, 27, 20, 8).getTime();
+  const text = (what: "tweaks" | "plan") =>
+    appText(app({ state: "connected", seen: { at, what, name: "claude-ai" } }), today);
+  assert.equal(text("tweaks"), "Conectado. Leu a lista de ajustes às 20:08");
+  assert.equal(text("plan"), "Conectado. Propôs um plano de ajustes às 20:08");
+});
+
 test("diz o que falta em cada IA", () => {
   const text = (part: Partial<AiApp>) => appText(app(part), today);
   assert.equal(text({}), "Encontrado neste PC");

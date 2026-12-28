@@ -1769,6 +1769,7 @@ kbd {
 }
 .items [type="checkbox"]:not([role]),
 .pick [type="checkbox"],
+.plan-items [type="checkbox"],
 .choices [type="checkbox"]:not([role]) {
   display: block;
   width: 20px;
@@ -1780,12 +1781,14 @@ kbd {
 }
 .items [type="checkbox"]:not([role]):checked,
 .pick [type="checkbox"]:checked,
+.plan-items [type="checkbox"]:checked,
 .choices [type="checkbox"]:not([role]):checked {
   border-color: var(--texto);
   background: var(--texto);
 }
 .items [type="checkbox"]:not([role]):checked::before,
 .pick [type="checkbox"]:checked::before,
+.plan-items [type="checkbox"]:checked::before,
 .choices [type="checkbox"]:not([role]):checked::before {
   display: block;
   width: 5px;
@@ -3330,6 +3333,67 @@ kbd {
 }
 .request footer .button {
   flex: none;
+}
+/* Plano da IA */
+.request.plan {
+  width: 760px;
+  max-height: calc(100vh - 32px);
+}
+.plan > * {
+  flex: none;
+}
+.plan .plan-items {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-height: 150px;
+  padding: 0;
+  overflow: auto;
+  background: none;
+}
+.plan .plan-items li {
+  display: block;
+  height: auto;
+  padding: 14px 0;
+}
+.plan-items label input[type="checkbox"] {
+  flex: none;
+  margin: 0;
+}
+.plan-items label {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 18px;
+}
+.plan-items div {
+  display: grid;
+  gap: 4px;
+  padding: 6px 12px 0 34px;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+.plan-items div p,
+.request .plan-items p:first-child {
+  color: var(--texto);
+  font-weight: 400;
+}
+.plan-items small {
+  color: var(--apoio);
+  font-size: inherit;
+}
+.plan > ul:not(.plan-items) {
+  padding: 12px 20px;
+}
+.plan > ul:not(.plan-items) li {
+  height: auto;
+  min-height: 34px;
+  border: 0;
+  font-size: 16px;
+}
+.plan > ul .icon {
+  flex: none;
+  color: var(--apoio);
 }
 @media (max-height: 779px) {
   .request {

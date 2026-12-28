@@ -96,6 +96,15 @@ impl Tweak {
         SYSTEM.iter().any(|(tweak, _)| *tweak == self)
     }
 
+    /// O valor já é o que o ajuste ligaria. Nos da placa não dá para saber: a pessoa escolhe.
+    pub fn is_set(self, now: Value) -> bool {
+        match now {
+            // Sem a aceleração, os dois limites não fazem nada.
+            Value::Mouse([_, _, acceleration]) => acceleration == 0,
+            _ => self.target(now, None) == Some(now),
+        }
+    }
+
     /// O valor que o ajuste liga. Os da placa são escolhidos pela pessoa.
     fn target(self, before: Value, chosen: Option<u32>) -> Option<Value> {
         match self {

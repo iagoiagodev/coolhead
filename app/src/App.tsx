@@ -3,6 +3,8 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Advanced } from "./Advanced";
+import type { AiPlan } from "./ai";
+import { AiPlanDialog } from "./AiPlanDialog";
 import { AiRequestDialog } from "./ConnectAi";
 import { useSensors, useSettings, type Level, type Sensors } from "./hooks";
 import { SettingsPage, ThisPc } from "./Pages";
@@ -120,7 +122,9 @@ export function App() {
   const panel = usePanel(settings.fahrenheit);
   const update = useUpdate();
   const ai = useAi();
-  const request = ai.info?.request;
+  /** O plano que está sendo aplicado sai da lista de pedidos, mas continua na tela. */
+  const [held, setHeld] = useState<AiPlan | null>(null);
+  const request = held ?? ai.info?.request;
   const [page, setPage] = useState<Page>("inicio");
   const bench = useBench(page === "testes");
   const sessions = useSessions();
@@ -250,7 +254,22 @@ export function App() {
         <NewsCard version={update.current} items={whatsNew.items} close={whatsNew.close} />
       )}
       {invited && <ServiceCard close={service.close} />}
-      {request && (
+      {request?.ask === "plan" && (
+        <AiPlanDialog
+          key={request.id}
+          ai={ai}
+          plan={request}
+          hold={(on) => setHeld(on ? request : null)}
+          applied={() => {
+            setHeld(null);
+            if (welcome) closeWelcome();
+            setPage("otimizar");
+            // Se a tela já estava aberta, ela lê os ajustes de novo quando a janela volta.
+            window.dispatchEvent(new Event("focus"));
+          }}
+        />
+      )}
+      {request?.ask === "test" && (
         <AiRequestDialog
           key={request.id}
           ai={ai}
