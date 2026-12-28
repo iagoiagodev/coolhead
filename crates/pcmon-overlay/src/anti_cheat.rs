@@ -56,6 +56,18 @@ const GAMES: &[&str] = &[
     "valorant-win64-shipping.exe",
 ];
 
+/// Jogos on-line sem anti-cheat conhecido, mas com regras que proíbem programas mexendo no
+/// cliente. Neles o overlay só fica por cima da janela, sem entrar no jogo.
+const ONLY_ABOVE: &[&str] = &["pxgme.exe", "pxgme32.exe"];
+
+pub fn is_only_above(exe: &Path) -> bool {
+    exe.file_name().is_some_and(|name| {
+        ONLY_ABOVE
+            .iter()
+            .any(|game| name.eq_ignore_ascii_case(game))
+    })
+}
+
 pub fn is_trace(name: &str) -> bool {
     let name = name.to_lowercase();
     TRACES.iter().any(|trace| name.contains(trace))
@@ -147,6 +159,8 @@ mod tests {
         assert!(!is_shared(&Path::new(&programs).join("Jogo")));
 
         assert!(find_in_game(Path::new(r"X:\nada\CS2.exe")).is_some());
+        assert!(is_only_above(Path::new(r"X:\nada\PXGme.exe")));
+        assert!(!is_only_above(Path::new(r"X:\nada\jogo.exe")));
         for name in ["BEService_x64.exe", "BEClient_x64.dll", "vgc.exe"] {
             assert!(is_trace(name), "{name}");
         }

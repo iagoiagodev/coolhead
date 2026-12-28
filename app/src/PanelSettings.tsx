@@ -331,7 +331,8 @@ function Games({ panel, info }: Props) {
   const [all, setAll] = useState(false);
   const [choosing, setChoosing] = useState(false);
   if (choosing) return <Windows panel={panel} info={info} onClose={() => setChoosing(false)} />;
-  const { window } = info;
+  // O jogo que só aceita o overlay por cima já está na lista.
+  const window = info.window?.from_game ? null : info.window;
   const chosen = window && windowNotice(window, info.on);
   const shown = games?.filter((game) => all || game.game || game.on);
   return (
@@ -352,7 +353,7 @@ function Games({ panel, info }: Props) {
           </li>
         )}
         {shown?.map((game) => {
-          const line = gameNotice(game, info.status);
+          const line = gameNotice(game, info.status, info.window);
           return (
             <li key={game.path}>
               <label title={game.path}>

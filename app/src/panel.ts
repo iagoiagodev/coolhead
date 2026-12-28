@@ -70,6 +70,7 @@ export type Situation =
   | "pc_protected"
   | "no_directx11"
   | "bits32"
+  | "only_above"
   | "failed";
 
 export interface PanelStatus {
@@ -112,7 +113,7 @@ export interface PanelInfo {
   reset_seconds: number | null;
   hotkeys: { action: HotkeyAction; hotkey: Hotkey | null; state: HotkeyState | null }[];
   /** Janela escolhida para o overlay, até ela fechar. */
-  window: { name: string; no_fps: "needs_permission" | "no_frames" | "failed" | null } | null;
+  window: { name: string; from_game: boolean; no_fps: "needs_permission" | "no_frames" | "failed" | null } | null;
 }
 
 interface Notice {
@@ -151,14 +152,16 @@ export function notice({ situation, game }: PanelStatus): Notice {
       return {
         icon: "semleitura",
         tone: "atencao",
-        text: `${name} não usa DirectX 11. O overlay não liga nele`,
+        text: `${name} não usa DirectX 11. O overlay vai por cima da janela`,
       };
     case "bits32":
       return {
         icon: "semleitura",
         tone: "atencao",
-        text: `${name} é um jogo de 32 bits. O overlay não liga nele`,
+        text: `${name} é um jogo de 32 bits. O overlay vai por cima da janela`,
       };
+    case "only_above":
+      return { icon: "semleitura", text: `Em ${name}, o overlay vai por cima da janela` };
     case "failed":
       return { icon: "atencao", tone: "atencao", text: `O overlay não abriu em ${name}` };
   }
@@ -182,16 +185,21 @@ export function noFps(window: PanelInfo["window"]): string | null {
 }
 
 /** Linha embaixo do nome, na lista de jogos. */
-export function gameNotice(game: PanelGame, status: PanelStatus): Notice {
+export function gameNotice(game: PanelGame, status: PanelStatus, window: PanelInfo["window"] = null): Notice {
   if (game.protected) return { icon: "escudo", tone: "atencao", text: "Tem anti-cheat" };
   if (!game.on) return { text: "Desligado" };
   const now: Partial<Record<Situation, Notice>> = {
-    showing: { icon: "ok", tone: "ok", text: "Aparecendo agora" },
+    showing: {
+      icon: "ok",
+      tone: "ok",
+      text: window?.from_game ? "Por cima do jogo. Deixe ele em janela" : "Aparecendo agora",
+    },
     opening: { text: "Entrando..." },
     protected: { icon: "escudo", tone: "atencao", text: "Tem anti-cheat" },
     pc_protected: { icon: "escudo", tone: "atencao", text: "Anti-cheat ativo no PC" },
     no_directx11: { icon: "semleitura", tone: "atencao", text: "Não usa DirectX 11" },
     bits32: { icon: "semleitura", tone: "atencao", text: "É um jogo de 32 bits" },
+    only_above: { text: "Só por cima da janela" },
     failed: { icon: "atencao", tone: "atencao", text: "Não abriu" },
   };
   return (status.path === game.path && now[status.situation]) || { text: "Ligado" };

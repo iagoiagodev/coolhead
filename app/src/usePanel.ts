@@ -84,7 +84,7 @@ export function usePanel(fahrenheit: boolean) {
           const { status } = old!;
           return {
             ...old!,
-            window: window && { name: window.name, no_fps: window.game ? null : "no_frames" },
+            window: window && { name: window.name, from_game: false, no_fps: window.game ? null : "no_frames" },
             status: { ...status, situation: window ? "showing" : "waiting", game: window?.name ?? null },
           };
         });

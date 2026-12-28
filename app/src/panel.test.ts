@@ -18,6 +18,10 @@ test("a situação só vale para o jogo dela", () => {
   assert.equal(gameNotice({ ...game, path: "b" }, status).text, "Ligado");
   assert.equal(gameNotice({ ...game, on: false }, status).text, "Desligado");
   assert.equal(gameNotice({ ...game, on: false, protected: true }, status).text, "Tem anti-cheat");
+  const showing = { ...status, situation: "showing" } as const;
+  assert.equal(gameNotice(game, showing).text, "Aparecendo agora");
+  const window = { name: "A", from_game: true, no_fps: null };
+  assert.match(gameNotice(game, showing, window).text, /Por cima do jogo/);
 });
 
 test("lê e escreve as teclas", () => {

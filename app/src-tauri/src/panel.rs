@@ -113,6 +113,12 @@ impl Saved {
     fn is_on(&self, path: &Path) -> bool {
         self.game(path).is_some_and(|game| game.on)
     }
+
+    fn turn_off(&mut self, path: &Path) {
+        for game in &mut self.games {
+            game.on &= !same_program(&game.path, path);
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -129,7 +135,16 @@ enum Situation {
     PcProtected,
     NoDirectx11,
     Bits32,
+    /// As regras do jogo só deixam o overlay por cima.
+    OnlyAbove,
     Failed,
+}
+
+impl Situation {
+    /// Por dentro não dá, mas por cima da janela, sem entrar no jogo, sim.
+    fn works_above(self) -> bool {
+        matches!(self, Self::NoDirectx11 | Self::Bits32 | Self::OnlyAbove)
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -143,6 +158,8 @@ struct Status {
 struct Chosen {
     window: Arc<AppWindow>,
     name: String,
+    /// Veio de um jogo ligado na lista em que o overlay não entra: acompanha a chave dele.
+    from_game: bool,
     stats: FrameStats,
     /// Instante do último quadro contado, no relógio do PresentMon.
     counted_ms: f64,
@@ -224,6 +241,7 @@ pub struct Info {
 #[derive(Clone, Serialize)]
 struct ChosenInfo {
     name: String,
+    from_game: bool,
     /// Por que não há FPS. `None` quando há, ou enquanto ainda pode aparecer.
     no_fps: Option<NoFps>,
 }
@@ -409,7 +427,7 @@ impl Panel {
     }
 
     /// Liga o overlay nesta janela, se ela não tiver anti-cheat.
-    fn choose(&self, window: AppWindow) {
+    fn choose(&self, window: AppWindow, from_game: bool) {
         let path = window.path().to_owned();
         let (name, protected) = {
             let mut apps = self.apps.lock().unwrap();
@@ -430,6 +448,7 @@ impl Panel {
             shared.chosen = Some(Chosen {
                 window: Arc::new(window),
                 name,
+                from_game,
                 stats: FrameStats::default(),
                 counted_ms: f64::NEG_INFINITY,
                 last_frame: Instant::now(),
@@ -437,8 +456,10 @@ impl Panel {
                 size: None,
                 room: Size::default(),
             });
-            shared.saved.on = true;
-            shared.unsaved = true;
+            if !from_game {
+                shared.saved.on = true;
+                shared.unsaved = true;
+            }
             let _ = self.open.send(());
         }
         drop(shared);
@@ -446,7 +467,15 @@ impl Panel {
     }
 
     fn leave_window(&self) {
-        self.lock().chosen = None;
+        let mut shared = self.lock();
+        if let Some(chosen) = shared.chosen.take()
+            && chosen.from_game
+        {
+            // Com o jogo ainda ligado, o overlay voltaria sozinho.
+            shared.saved.turn_off(chosen.window.path());
+            shared.unsaved = true;
+        }
+        drop(shared);
         self.wake();
     }
 
@@ -460,7 +489,7 @@ impl Panel {
         if already {
             self.leave_window();
         } else if !in_game {
-            self.choose(window);
+            self.choose(window, false);
         }
     }
 
@@ -510,6 +539,7 @@ impl Panel {
                 .collect(),
             window: chosen.map(|chosen| ChosenInfo {
                 name: chosen.name.clone(),
+                from_game: chosen.from_game,
                 no_fps: match chosen.fps {
                     FpsState::NeedsPermission => Some(NoFps::NeedsPermission),
                     FpsState::Off | FpsState::Failed => Some(NoFps::Failed),
@@ -661,7 +691,9 @@ impl Worker {
         let mut shared = panel.lock();
         let saved = shared.saved.clone();
         let retry = std::mem::take(&mut shared.retry);
-        shared.chosen.take_if(|chosen| !chosen.window.is_open());
+        shared.chosen.take_if(|chosen| {
+            !chosen.window.is_open() || chosen.from_game && !saved.is_on(chosen.window.path())
+        });
         shared
             .refused
             .take_if(|refused| refused.at.elapsed() >= REFUSED_NOTE);
@@ -679,6 +711,11 @@ impl Worker {
             self.attached = None;
         } else if saved.on && self.attached.is_none() {
             self.enter(&saved, dll);
+            if self.attached.is_none()
+                && let Some(window) = self.window_above()
+            {
+                panel.choose(window, true);
+            }
         }
 
         let mut shared = panel.lock();
@@ -693,6 +730,18 @@ impl Worker {
                 reset: shared.reset,
             });
         }
+    }
+
+    /// Janela de um jogo ligado em que o overlay só pode ficar por cima.
+    fn window_above(&self) -> Option<AppWindow> {
+        let above = |tried: &Tried| tried.problem.is_some_and(Situation::works_above);
+        let games: Vec<_> = self.tried.iter().filter(|tried| above(tried)).collect();
+        if games.is_empty() {
+            return None;
+        }
+        AppWindow::all()
+            .into_iter()
+            .find(|window| games.iter().any(|tried| tried.app.pid == window.pid()))
     }
 
     /// Tira o painel quando ele não pode ou não precisa mais ficar.
@@ -859,6 +908,7 @@ fn final_problem(error: &anyhow::Error, count: u32) -> Option<Situation> {
     }
     match error.downcast_ref::<Unsupported>() {
         Some(Unsupported::Bits32) => Some(Situation::Bits32),
+        Some(Unsupported::OnlyAbove) => Some(Situation::OnlyAbove),
         Some(Unsupported::NoDirectX11) => {
             (count >= TRIES_DIRECTX).then_some(Situation::NoDirectx11)
         }
@@ -1021,7 +1071,7 @@ pub async fn pick_window(panel: Shown<'_>, id: Option<isize>) -> Result<bool, St
         let window = AppWindow::find(id);
         let found = window.is_some();
         if let Some(window) = window {
-            panel.choose(window);
+            panel.choose(window, false);
         }
         found
     })
@@ -1171,6 +1221,12 @@ mod tests {
         assert_eq!(read.hotkeys, saved.hotkeys);
         assert!(read.on && read.is_on(Path::new(r"c:\jogos\um\jogo.exe")));
         assert!(!read.is_on(Path::new(r"C:\Jogos\Outro\Jogo.exe")));
+
+        let mut off = read;
+        off.turn_off(Path::new(r"C:\Jogos\Outro\Jogo.exe"));
+        assert!(off.is_on(Path::new(r"C:\Jogos\Um\Jogo.exe")));
+        off.turn_off(Path::new(r"c:\jogos\um\jogo.exe"));
+        assert!(!off.is_on(Path::new(r"C:\Jogos\Um\Jogo.exe")));
     }
 
     #[test]
@@ -1196,6 +1252,10 @@ mod tests {
             final_problem(&directx, TRIES_DIRECTX),
             Some(Situation::NoDirectx11)
         );
+        let rules = Unsupported::OnlyAbove.into();
+        assert_eq!(final_problem(&rules, 1), Some(Situation::OnlyAbove));
+        assert!(Situation::OnlyAbove.works_above() && Situation::NoDirectx11.works_above());
+        assert!(!Situation::Protected.works_above() && !Situation::PcProtected.works_above());
         let other = anyhow::anyhow!("x");
         assert_eq!(final_problem(&other, 1), None);
         assert_eq!(final_problem(&other, TRIES), Some(Situation::Failed));

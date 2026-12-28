@@ -24,7 +24,7 @@ use windows::Win32::System::Threading::{
 use windows::core::{PWSTR, s, w};
 
 use crate::PanelWriter;
-use crate::anti_cheat::{active_service, find_in_game, is_trace};
+use crate::anti_cheat::{active_service, find_in_game, is_only_above, is_trace};
 
 const LOAD_TIMEOUT_MS: u32 = 10_000;
 
@@ -55,6 +55,8 @@ pub enum Unsupported {
     Bits32,
     /// Um jogo que acabou de abrir pode carregar o DirectX depois de alguns segundos.
     NoDirectX11,
+    /// As regras do jogo proíbem programas mexendo nele.
+    OnlyAbove,
 }
 
 impl std::fmt::Display for Unsupported {
@@ -62,6 +64,7 @@ impl std::fmt::Display for Unsupported {
         out.write_str(match self {
             Self::Bits32 => "Jogo de 32 bits ainda não é aceito.",
             Self::NoDirectX11 => "Este jogo não está usando DirectX 11.",
+            Self::OnlyAbove => "Este jogo só aceita o overlay por cima da janela.",
         })
     }
 }
@@ -89,15 +92,19 @@ pub fn attach(pid: u32, dll: &Path) -> Result<PanelWriter> {
     if !dll.is_file() {
         bail!("não achei {}", dll.display());
     }
+    // Primeiro só o caminho: num jogo protegido, nem pede acesso à memória.
+    let process = open(pid, PROCESS_QUERY_LIMITED_INFORMATION)?;
+    let exe = exe_path(HANDLE(process.as_raw_handle()))?;
+    if is_only_above(&exe) {
+        bail!(Unsupported::OnlyAbove);
+    }
     if let Some(found) = anti_cheat_on_pc()? {
         bail!(Protected {
             found,
             in_game: false
         });
     }
-    // Primeiro só o caminho: num jogo protegido, nem pede acesso à memória.
-    let process = open(pid, PROCESS_QUERY_LIMITED_INFORMATION)?;
-    if let Some(found) = find_in_game(&exe_path(HANDLE(process.as_raw_handle()))?) {
+    if let Some(found) = find_in_game(&exe) {
         bail!(Protected {
             found,
             in_game: true
