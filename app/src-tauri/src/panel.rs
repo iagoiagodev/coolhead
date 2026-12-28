@@ -497,6 +497,15 @@ impl Panel {
         (library.kind(path) == AppKind::Game).then(|| library.name(path))
     }
 
+    /// Os jogos que a pessoa já escolheu na tela do overlay.
+    pub fn chosen_games(&self) -> Vec<(PathBuf, String)> {
+        let shared = self.lock();
+        let games = shared.saved.games.iter();
+        games
+            .map(|game| (game.path.clone(), game.name.clone()))
+            .collect()
+    }
+
     pub fn window(&self) -> Option<Arc<AppWindow>> {
         let shared = self.lock();
         shared

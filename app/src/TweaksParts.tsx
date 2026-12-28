@@ -24,6 +24,7 @@ export function Dialog(props: {
   children: ReactNode;
   cancel: string;
   action: string;
+  disabled?: boolean;
   close: () => void;
   act: () => void;
 }) {
@@ -41,7 +42,7 @@ export function Dialog(props: {
         <button ref={safe} type="button" className="button large" onClick={props.close}>
           {props.cancel}
         </button>
-        <button type="button" className="button main large" onClick={props.act}>
+        <button type="button" className="button main large" disabled={props.disabled} onClick={props.act}>
           {props.action}
         </button>
       </footer>

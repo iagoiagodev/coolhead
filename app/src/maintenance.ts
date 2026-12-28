@@ -44,7 +44,8 @@ export type WindowsPage =
   | "location"
   | "advertising"
   | "taskbar"
-  | "graphics";
+  | "graphics"
+  | "notifications";
 
 export const CLEAN_TEXTS: Record<CleanGroup, { name: string; about: string }> = {
   temp: { name: "Arquivos temporários", about: "Só os que ninguém usa há mais de 7 dias" },

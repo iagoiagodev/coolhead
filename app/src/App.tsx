@@ -218,7 +218,12 @@ export function App() {
           {page === "testes" && (
             <TestsPage bench={bench} sensors={sensors} fahrenheit={settings.fahrenheit} />
           )}
-          {page === "otimizar" && <TweaksPage />}
+          {page === "otimizar" && (
+            <TweaksPage
+              sessions={sessions}
+              hotkey={recordKey?.state === "active" ? recordKey.hotkey : null}
+            />
+          )}
           {page === "pc" && (
             <ThisPc sensors={sensors} fahrenheit={settings.fahrenheit} openSensors={openSensors} />
           )}

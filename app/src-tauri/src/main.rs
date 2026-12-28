@@ -1,7 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod ai;
+mod comparison;
 mod floating;
+mod game_mode;
 mod icon;
 mod maintenance;
 mod panel;
@@ -19,6 +21,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use ai::Ai;
+use game_mode::GameMode;
 use maintenance::Maintenance;
 use panel::Panel;
 use pcmon_bench::Bench;
@@ -197,6 +200,15 @@ fn main() {
             maintenance::cleanup_info,
             maintenance::clean_files,
             maintenance::open_windows_settings,
+            game_mode::game_mode_info,
+            game_mode::game_mode_programs,
+            game_mode::set_game_mode,
+            game_mode::set_game_mode_game,
+            game_mode::set_game_mode_program,
+            game_mode::undo_game_mode,
+            comparison::comparison_info,
+            comparison::start_comparison,
+            comparison::cancel_comparison,
             updates::download_update,
             updates::install_update
         ])
@@ -222,7 +234,8 @@ fn main() {
             let presentmon = app
                 .path()
                 .resolve(format!("presentmon/{PRESENTMON}"), BaseDirectory::Resource)?;
-            app.manage(tweaks::open(app.handle())?);
+            let tweaks = tweaks::open(app.handle())?;
+            app.manage(Arc::clone(&tweaks));
             app.manage(maintenance::open(app.handle())?);
             let orders = sessions::orders();
             let (panel, overlay) = Panel::start(
@@ -237,7 +250,17 @@ fn main() {
             app.manage(Arc::clone(&bench));
             let ai = ai::open(app.handle(), Arc::clone(&bench))?;
             app.manage(Arc::clone(&ai));
-            let (list, watcher) = sessions::open(app.handle(), Arc::clone(&panel), orders)?;
+            let data = app.path().app_data_dir()?;
+            let (mode, playing) = game_mode::open(&data, Arc::clone(&panel));
+            app.manage(Arc::clone(&mode));
+            let comparisons = comparison::open(&data, Arc::clone(&mode), tweaks);
+            app.manage(Arc::clone(&comparisons));
+            let (list, watcher) = sessions::open(
+                app.handle(),
+                Arc::clone(&panel),
+                (mode, comparisons),
+                orders,
+            )?;
             app.manage(list);
             let sampling = Sampling {
                 app: handle,
@@ -250,7 +273,7 @@ fn main() {
                 closing: Arc::clone(&stop),
             };
             let sampling = std::thread::spawn(move || sampling.run());
-            running.lock().unwrap().extend([overlay, sampling]);
+            running.lock().unwrap().extend([overlay, playing, sampling]);
             Ok(())
         })
         .build(context)
@@ -259,6 +282,7 @@ fn main() {
             // Espera as threads: o PresentMon encerra direito e o overlay sai do jogo.
             if let RunEvent::Exit = event {
                 closing.store(true, Ordering::Relaxed);
+                app.state::<Arc<GameMode>>().close();
                 app.state::<Arc<Panel>>().wake();
                 app.state::<Arc<Bench>>().close();
                 app.state::<Arc<Tweaks>>().finish();

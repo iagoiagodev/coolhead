@@ -13,8 +13,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{HSTRING, w};
 
 use crate::ai::apps::{AiKind, Places};
-use crate::permission;
 use crate::tweaks::{HELPER, Pc};
+use crate::{game_mode, permission};
 
 const UNDO: &str = "--desfazer-ajustes";
 /// A cópia do app que pergunta sobre os ajustes, porque a pasta dele some.
@@ -32,6 +32,8 @@ pub fn clean() {
     let Some(data) = data_folder() else {
         return;
     };
+    // Só o plano de energia sobrevive ao app: os programas a pessoa abre como quiser.
+    game_mode::undo_left(&data);
     // Sem o aviso, a pessoa ainda tem o valor de antes guardado em `ajustes.json`.
     let _ = offer_undo(&data);
     let command = std::env::current_exe().map(|app| app.with_file_name("coolhead-mcp.exe"));

@@ -8,12 +8,14 @@ use std::time::{Duration, Instant};
 
 use pcmon_core::{
     FpsState, Game, PcSetup, RunningApp, Sampler, Session, SessionEnd, SessionStore, Snapshot,
-    load_settings, read_system_info, save_settings,
+    load_settings, read_system_info, same_program, save_settings,
 };
 use pcmon_overlay::FrameStats;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
+use crate::comparison::{Comparisons, TEST_S};
+use crate::game_mode::{GameMode, Named, OpenGame};
 use crate::panel::Panel;
 
 /// Menos que isso é abrir e fechar, não uma partida.
@@ -249,6 +251,22 @@ impl Sessions {
         self.shared.lock().unwrap()
     }
 
+    /// Os jogos das partidas guardadas, sem repetir.
+    pub fn known_games(&self) -> Vec<Named> {
+        let mut games: Vec<Named> = Vec::new();
+        for played in self.lock().played.iter().rev() {
+            if let Some(path) = &played.game.path
+                && !games.iter().any(|game| same_program(&game.path, path))
+            {
+                games.push(Named {
+                    path: path.clone(),
+                    name: played.game.name.clone(),
+                });
+            }
+        }
+        games
+    }
+
     fn order(&self, order: Order) {
         let _ = self.orders.lock().unwrap().send(order);
     }
@@ -352,6 +370,10 @@ pub struct Watcher {
     app: AppHandle,
     sessions: Arc<Sessions>,
     panel: Arc<Panel>,
+    mode: Arc<GameMode>,
+    comparisons: Arc<Comparisons>,
+    /// O lado do teste quando a gravação começou.
+    side: Option<bool>,
     orders: Receiver<Order>,
     store: SessionStore,
     pc: Arc<OnceLock<PcSetup>>,
@@ -366,6 +388,7 @@ pub struct Watcher {
 pub fn open(
     app: &AppHandle,
     panel: Arc<Panel>,
+    (mode, comparisons): (Arc<GameMode>, Arc<Comparisons>),
     (sender, orders): (Sender<Order>, Receiver<Order>),
 ) -> anyhow::Result<(Arc<Sessions>, Watcher)> {
     let folder = app.path().app_data_dir()?;
@@ -385,6 +408,9 @@ pub fn open(
         app: app.clone(),
         sessions: Arc::clone(&sessions),
         panel,
+        mode,
+        comparisons,
+        side: None,
         orders,
         store: SessionStore::open(folder.join("gravacoes"))?,
         pc,
@@ -434,9 +460,13 @@ impl Watcher {
 
     fn start(&mut self, limit_s: Option<f64>, sampler: &mut Sampler) {
         self.look();
-        let limit = limit_s.and_then(|limit| Duration::try_from_secs_f64(limit).ok());
         let pc = self.pc.get().cloned().unwrap_or_default();
         let current = self.open.iter().find(|o| Some(o.app.pid) == self.current);
+        // No antes e depois, todas duram o mesmo, também pelo atalho.
+        let testing = current.is_some_and(|open| self.comparisons.waits_for(&open.game()));
+        self.side = testing.then(|| self.comparisons.side()).flatten();
+        let limit_s = if testing { Some(TEST_S) } else { limit_s };
+        let limit = limit_s.and_then(|limit| Duration::try_from_secs_f64(limit).ok());
         let started = match current {
             Some(open) => sampler
                 .start_recording(open.game(), pc, open.app.pid, limit)
@@ -494,6 +524,14 @@ impl Watcher {
             }
         }
         self.close_exited();
+        let open = self.open.iter().map(|open| OpenGame {
+            pid: open.app.pid,
+            game: Named {
+                path: open.app.path.clone(),
+                name: open.name.clone(),
+            },
+        });
+        self.mode.set_open(open.collect());
         if let Some(finished) = sampler.take_finished() {
             self.recording = false;
             self.recorded(finished);
@@ -523,12 +561,15 @@ impl Watcher {
                 return;
             }
         };
+        let tested = self.comparisons.add(&session, self.side.take());
         let played = Played::from_recording(&session);
-        self.panel.flash(format!(
-            "Gravado: {}, média {:.0}",
-            short(played.duration_s),
-            session.summary.stats.average_fps
-        ));
+        self.panel.flash(tested.unwrap_or_else(|| {
+            format!(
+                "Gravado: {}, média {:.0}",
+                short(played.duration_s),
+                session.summary.stats.average_fps
+            )
+        }));
         if let Err(error) = self.store.save(&session) {
             self.sessions.lock().now.problem = Some(error.to_string());
         }
@@ -609,7 +650,7 @@ impl Watcher {
     }
 }
 
-fn now_ms() -> u64 {
+pub fn now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |time| time.as_millis() as u64)

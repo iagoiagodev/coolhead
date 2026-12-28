@@ -6,6 +6,7 @@
 mod ai_link;
 mod app_window;
 mod apps;
+mod control;
 mod cpu_driver;
 mod cpu_link;
 mod disk_health;
@@ -27,6 +28,7 @@ mod store;
 pub use ai_link::{AiAnswer, AiCall, AiClient, AiQuestion, AiTestPart, ai_pipe, ask_app, serve_ai};
 pub use app_window::{AppWindow, Area};
 pub use apps::{AppSample, AppsReader, RunningApp};
+pub use control::{PowerPlan, ask_to_close, has_window, on_mains, reopen};
 pub use cpu_driver::is_supported_cpu;
 pub use fps::slowest_fps;
 pub use hotkeys::{

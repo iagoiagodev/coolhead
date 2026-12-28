@@ -23,6 +23,10 @@ computador": clique em Mais informações e em Executar assim mesmo. Depois de i
 - **Otimizações:** nove ajustes do Windows para jogos, menu, barra, animações e rede. Cria um ponto de restauração
   antes, guarda o valor antigo e desfaz quando você quiser. O que o Windows só deixa mudar nas Configurações dele tem um
   botão que leva até lá.
+- **Modo Jogo:** quando um jogo escolhido abre, põe prioridade alta e o plano de alto desempenho e pede para fechar os
+  programas que você marcou. Desfaz tudo quando o jogo fecha. Vem desligado.
+- **Testar antes e depois:** três gravações de 1 minuto de cada jeito, no seu jogo. Se os números se misturam, diz
+  "Sem diferença".
 - **Inicialização e Limpeza:** desliga e religa o que abre junto com o Windows, sem desinstalar, e apaga arquivos
   temporários sem uso há mais de 7 dias, depois de mostrar a lista. A limpeza não dá para desfazer.
 - **Meu PC:** processador, placa-mãe, BIOS, memória, placa de vídeo e discos.

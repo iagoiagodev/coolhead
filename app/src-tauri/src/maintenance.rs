@@ -162,6 +162,7 @@ pub enum Page {
     Advertising,
     Taskbar,
     Graphics,
+    Notifications,
 }
 
 #[tauri::command]
@@ -175,6 +176,7 @@ pub async fn open_windows_settings(page: Page) -> Result<(), String> {
         Page::Advertising => "ms-settings:privacy-general",
         Page::Taskbar => "ms-settings:taskbar",
         Page::Graphics => "ms-settings:display-advancedgraphics",
+        Page::Notifications => "ms-settings:notifications",
     };
     tauri::async_runtime::spawn_blocking(move || permission::open(address.as_ref()))
         .await

@@ -13,6 +13,8 @@ import type { Outcome, PcSetup, Range, Run, Score } from "./bench";
 import type { AiApp, AiInfo } from "./ai";
 import type { Now, Played, SessionsInfo } from "./played";
 import type { Snapshot, SystemInfo } from "./types";
+import type { ComparisonInfo, Measure, Test } from "./comparison";
+import type { GameModeInfo, Program } from "./gameMode";
 import type { Found, StartupInfo } from "./maintenance";
 import type { Entry, TweaksInfo, TweakStatus } from "./tweaks";
 import type { BenchInfo, BenchPc } from "./useBench";
@@ -537,4 +539,88 @@ export function demoCleanup(): Found[] {
       items: [["C:\\Exemplo\\CrashDumps\\programa.dmp", 0.4 * 1024 ** 3]],
     },
   ];
+}
+
+/** `?modo=`: pronto, ligado, vazio, recuperado. */
+export function demoGameMode(state: string): GameModeInfo {
+  const GB = 1024 ** 3;
+  const program = (name: string, memory: number, close: boolean) => ({
+    path: `C:\\Exemplo\\${name}.exe`,
+    name,
+    close,
+    memory_bytes: memory * GB,
+  });
+  const programs = [
+    program("Navegador", 2.8, true),
+    program("Loja de jogos", 0.3, true),
+    program("Chat de voz", 0.6, false),
+  ];
+  const game = { path: "C:\\Exemplo\\jogo.exe", name: "Jogo de exemplo" };
+  const other = { path: "C:\\Exemplo\\corrida.exe", name: "Corrida de exemplo" };
+  const empty = state === "vazio";
+  return {
+    on: !empty,
+    priority: true,
+    power: true,
+    has_plan: true,
+    programs: empty ? [] : programs,
+    games: empty
+      ? []
+      : [
+          { ...game, on: true },
+          { ...other, on: false },
+        ],
+    active:
+      state === "ligado"
+        ? {
+            game,
+            since_ms: Date.now() - 1_260_000,
+            priority: "refused",
+            power: "on",
+            programs: [
+              { ...programs[0], state: "closed" },
+              { ...programs[1], state: "stayed" },
+            ],
+            ready: true,
+          }
+        : null,
+    working: false,
+    recovered: state === "recuperado",
+    problem: null,
+  };
+}
+export const demoPrograms = (): Program[] =>
+  demoGameMode("").programs.map((program) => ({ ...program, name: `${program.name} 2`, path: `${program.path}2` }));
+
+/** `?comparar=`: andamento, ajuste, pronto, igual. */
+export function demoComparison(state: string): ComparisonInfo {
+  const side = (fps: number[], low: number[], lowest: number[], heat: number[]): Measure[] =>
+    fps.map((average_fps, index) => ({
+      average_fps,
+      low_1pct_fps: low[index],
+      low_01pct_fps: lowest[index],
+      gpu_celsius: heat[index],
+    }));
+  const test: Test = {
+    id: Date.now() - 1_200_000,
+    subject: { kind: "game-mode" },
+    game: { path: "C:\\Exemplo\\jogo.exe", name: "Jogo de exemplo" },
+    with_first: false,
+    without: side([117, 118, 119], [82, 84, 86], [48, 52, 56], [67, 68, 69]),
+    with: side([126, 127, 128], [90, 92, 94], [50, 54, 58], [68, 69, 70]),
+  };
+  const same: Test = {
+    ...test,
+    id: test.id - 9_000_000,
+    subject: { kind: "tweaks", tweaks: ["gravacao"] },
+    without: side([116, 118, 120], [82, 84, 86], [48, 52, 56], [67, 68, 69]),
+    with: side([117, 119, 121], [81, 84, 87], [49, 53, 57], [68, 68, 68]),
+  };
+  const quiet: ComparisonInfo = { open: null, next: null, now: null, done: [], note: null };
+  if (state === "andamento") {
+    const open = { ...test, without: test.without.slice(0, 2), with: [] };
+    return { ...quiet, open, next: false, now: false, done: [same] };
+  }
+  if (state === "ajuste") return { ...quiet, open: { ...same, with: [] }, next: true, now: false };
+  return state === "pronto" ? { ...quiet, done: [test, same] } : quiet;
 }

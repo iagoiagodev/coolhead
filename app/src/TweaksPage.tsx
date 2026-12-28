@@ -1,7 +1,11 @@
 import { useState } from "react";
 import { capital } from "./bench";
+import { allOn, canTest, shortResult, subjectTitle, testNumber, type Subject, type Test } from "./comparison";
+import { Result, Running, StartTest } from "./ComparisonPage";
+import { GameModePage, TurnOnMode } from "./GameModePage";
 import { CleanupList, StartupList } from "./MaintenancePages";
 import type { StartupChange } from "./maintenance";
+import type { Hotkey } from "./panel";
 import { Cunha, Icon, Pills, type IconName } from "./parts";
 import {
   already,
@@ -22,7 +26,9 @@ import {
   type WindowsSetting,
 } from "./tweaks";
 import { Dialog, Notes, Problem } from "./TweaksParts";
+import { useComparison, useGameMode, type GameMode } from "./useGameMode";
 import { openWindows, useStartup, type Startup } from "./useMaintenance";
+import type { SessionList } from "./useSessions";
 import { useTweaks, type Chosen, type Tweaks } from "./useTweaks";
 
 const LEVELS = [
@@ -30,11 +36,17 @@ const LEVELS = [
   ["avancado", "Avançado"],
 ] as const;
 
-export function TweaksPage() {
+export function TweaksPage({ sessions, hotkey }: { sessions: SessionList; hotkey: Hotkey | null }) {
   const tweaks = useTweaks();
   const startup = useStartup();
   const { info, question } = tweaks;
   const [section, setSection] = useState<Section>("jogos");
+  const mode = useGameMode(section === "modo-jogo");
+  const comparison = useComparison();
+  /** O teste na tela, pelo número: ele continua o mesmo quando termina. */
+  const [shown, setShown] = useState<number | null>(null);
+  const [testing, setTesting] = useState<Subject | null>(null);
+  const [turningOn, setTurningOn] = useState(false);
   const [level, setLevel] = useState<Level>("recomendado");
   const [changes, setChanges] = useState(false);
   const [chosen, setChosen] = useState<Chosen>({});
@@ -53,9 +65,99 @@ export function TweaksPage() {
     if (await tweaks.apply(what, turnOnProtection)) setChosen({});
   };
 
+  const openTest = comparison.info?.open;
+  const running = shown != null && openTest?.id === shown ? openTest : null;
+  const result = (shown != null && comparison.info?.done.find((test) => test.id === shown)) || null;
+  const chooseAll = (list: TweakId[]) => {
+    setChosen(Object.fromEntries(list.map((id) => [id, null])));
+    setConfirming(true);
+  };
+  const back = () => setShown(null);
+  /** Os dois botões do resultado: o de voltar ao que era e o de ficar com o que foi testado. */
+  const choicesFor = ({ subject, game }: Test): [[string, () => void], [string, () => void]] => {
+    if (subject.kind === "game-mode") {
+      const on = mode.info?.on && mode.info.games.some((other) => other.on && other.path === game.path);
+      const named = { path: game.path ?? "", name: game.name };
+      return on
+        ? [["Desligar neste jogo", () => void mode.setGame(named, false).then(back)], ["Manter ligado", back]]
+        : [
+            ["Deixar desligado", back],
+            [
+              "Ligar neste jogo",
+              () => {
+                void mode.setGame(named, true);
+                if (!mode.info?.on) setTurningOn(true);
+                setSection("modo-jogo");
+                back();
+              },
+            ],
+          ];
+    }
+    const { tweaks: list } = subject;
+    const some = list.length > 1 ? "ajustes" : "ajuste";
+    return info && allOn(info, list)
+      ? [[`Desfazer ${some}`, () => void tweaks.undo(list)], ["Manter assim", back]]
+      : [["Deixar desligado", back], ["Ligar de novo", () => chooseAll(list)]];
+  };
+
   return (
     <div className="page tweaks">
-      {info && !changes && (
+      {info && running && (
+        <Running
+          comparison={comparison}
+          test={running}
+          sessions={sessions}
+          hotkey={hotkey}
+          back={back}
+          busy={tweaks.busy}
+          change={(on) => {
+            if (running.subject.kind !== "tweaks") return;
+            if (on) chooseAll(running.subject.tweaks);
+            else void tweaks.undo(running.subject.tweaks);
+          }}
+        />
+      )}
+      {info && result && (
+        <Result
+          key={result.id}
+          test={result}
+          back={back}
+          again={() => setTesting(result.subject)}
+          choices={choicesFor(result)}
+        />
+      )}
+      {(running || result) && tweaks.problem && <Problem text={tweaks.problem} />}
+      {testing && mode.info && (
+        <StartTest
+          subject={testing}
+          mode={mode.info}
+          hasOpen={!!openTest}
+          close={() => setTesting(null)}
+          start={(game) => {
+            setTesting(null);
+            setChosen({});
+            void comparison.start(testing, game).then((id) => {
+              if (id == null) return;
+              setChanges(false);
+              setShown(id);
+            });
+          }}
+        />
+      )}
+      {turningOn && <TurnOnMode mode={mode} close={() => setTurningOn(false)} />}
+      {info && !running && !result && comparison.problem && <Problem text={comparison.problem} />}
+      {info && !running && !result && openTest && (
+        <p className="notice going">
+          <Icon name="testes" />
+          <span>
+            Teste em andamento em {openTest.game.name}: {testNumber(openTest)} de 6
+          </span>
+          <button type="button" className="button" onClick={() => setShown(openTest.id)}>
+            Continuar
+          </button>
+        </p>
+      )}
+      {info && !changes && !running && !result && (
         <List
           tweaks={tweaks}
           startup={startup}
@@ -64,13 +166,26 @@ export function TweaksPage() {
           setSection={setSection}
           level={level}
           setLevel={setLevel}
+          mode={mode}
+          turnOn={() => setTurningOn(true)}
+          test={setTesting}
           chosen={ready}
           choose={setChosen}
           confirm={() => setConfirming(true)}
           openChanges={() => setChanges(true)}
         />
       )}
-      {info && changes && <Changes tweaks={tweaks} startup={startup} info={info} back={() => setChanges(false)} />}
+      {info && changes && !running && !result && (
+        <Changes
+          tweaks={tweaks}
+          startup={startup}
+          info={info}
+          back={() => setChanges(false)}
+          done={comparison.info?.done ?? []}
+          show={setShown}
+          test={setTesting}
+        />
+      )}
       {!info && (
         <>
           <header>
@@ -127,11 +242,18 @@ export function TweaksPage() {
   );
 }
 
-type Section = Group | "inicializacao" | "limpeza";
-const TOOLS = [
+type Tool = "modo-jogo" | "inicializacao" | "limpeza";
+type Section = Group | Tool;
+const TOOLS: [Tool, string, IconName][] = [
+  ["modo-jogo", "Modo Jogo", "otimizar"],
   ["inicializacao", "Inicialização", "ligar"],
   ["limpeza", "Limpeza", "limpar"],
-] as const;
+];
+const ABOUT: Record<Tool, string> = {
+  "modo-jogo": "O Modo Jogo só vale enquanto um jogo está aberto.",
+  inicializacao: "Programas que abrem junto com o Windows.",
+  limpeza: "Libera espaço no disco do Windows. Não aumenta o FPS.",
+};
 
 function List(props: {
   tweaks: Tweaks;
@@ -141,6 +263,9 @@ function List(props: {
   setSection: (section: Section) => void;
   level: Level;
   setLevel: (level: Level) => void;
+  mode: GameMode;
+  turnOn: () => void;
+  test: (subject: Subject) => void;
   chosen: Chosen;
   choose: (chosen: Chosen) => void;
   confirm: () => void;
@@ -148,10 +273,11 @@ function List(props: {
 }) {
   const { tweaks, info, chosen, choose, section, setSection, level } = props;
   const groups = groupsOf(level, info.items);
-  const tool = section === "inicializacao" || section === "limpeza" ? section : null;
+  const tool = TOOLS.find(([id]) => id === section)?.[0] ?? null;
   // Rede só existe no Avançado: trocar de nível leva ao primeiro grupo que tem.
   const current = tool ? null : (groups.find(({ id }) => id === section) ?? groups[0]);
   const total = Object.keys(chosen).length;
+  const testable = (Object.keys(chosen) as TweakId[]).filter(canTest);
   const toggle = (id: TweakId, value: number | null) => {
     const { [id]: old, ...others } = chosen;
     choose(old === undefined ? { ...chosen, [id]: value } : others);
@@ -174,11 +300,7 @@ function List(props: {
         <div>
           <h1>Otimizações</h1>
           <p>
-            {tool === "inicializacao"
-              ? "Programas que abrem junto com o Windows."
-              : tool === "limpeza"
-                ? "Libera espaço no disco do Windows. Não aumenta o FPS."
-                : "Ajustes do Windows. Todos podem ser desfeitos."}
+            {tool ? ABOUT[tool] : "Ajustes do Windows. Todos podem ser desfeitos."}
           </p>
         </div>
         <div className="tools">
@@ -202,6 +324,9 @@ function List(props: {
           {groups.map(({ id, name, icon }) => item(id, name, icon))}
           <small>Defender, Windows Update e firewall não são alterados.</small>
         </nav>
+        {tool === "modo-jogo" && (
+          <GameModePage mode={props.mode} turnOn={props.turnOn} test={() => props.test({ kind: "game-mode" })} />
+        )}
         {tool === "inicializacao" && <StartupList startup={props.startup} />}
         {tool === "limpeza" && <CleanupList />}
         {current && (
@@ -233,6 +358,15 @@ function List(props: {
                       ? "Nada escolhido"
                       : "Estes, o Windows só deixa mudar nas Configurações dele."}
               </p>
+              {testable.length > 0 && testable.length === total && !tweaks.busy && (
+                <button
+                  type="button"
+                  className="button large"
+                  onClick={() => props.test({ kind: "tweaks", tweaks: testable })}
+                >
+                  Testar antes e depois
+                </button>
+              )}
               {(total > 0 || current.items.length > 0) && (
                 <button
                   type="button"
@@ -405,10 +539,19 @@ function Confirm(props: { info: TweaksInfo; chosen: Chosen; close: () => void; a
   );
 }
 
-function Changes(props: { tweaks: Tweaks; startup: Startup; info: TweaksInfo; back: () => void }) {
-  const { tweaks, startup, info, back } = props;
+function Changes(props: {
+  tweaks: Tweaks;
+  startup: Startup;
+  info: TweaksInfo;
+  back: () => void;
+  done: Test[];
+  show: (id: number) => void;
+  test: (subject: Subject) => void;
+}) {
+  const { tweaks, startup, info, back, done } = props;
   const today = new Date();
   const on = info.items.filter((item) => item.on).map((item) => item.tweak);
+  const testable = info.items.filter((item) => item.on && !item.changed && canTest(item.tweak));
   const programs = startup.info?.changes ?? [];
   const switched = programs.filter((change) => change.until == null);
   const busy = tweaks.busy || startup.busy;
@@ -511,6 +654,46 @@ function Changes(props: { tweaks: Tweaks; startup: Startup; info: TweaksInfo; ba
             Ver ajustes
           </button>
         </div>
+      )}
+      {(testable.length > 0 || done.length > 0) && (
+        <section className="card tested">
+          <header>
+            <span>
+              <h2>Fez diferença?</h2>
+              <small>Grave o mesmo trecho do jogo com e sem os ajustes e compare.</small>
+            </span>
+            {testable.length > 0 && (
+              <button
+                type="button"
+                className="button"
+                onClick={() => props.test({ kind: "tweaks", tweaks: testable.map(({ tweak }) => tweak) })}
+              >
+                Testar antes e depois
+              </button>
+            )}
+          </header>
+          <ul>
+            {done.map((test) => (
+              <li key={test.id}>
+                <span>
+                  <b>{subjectTitle(test.subject)}</b>
+                  <small>
+                    {test.game.name}, {moment(test.id, today)}
+                  </small>
+                </span>
+                <span>{shortResult(test)}</span>
+                <button
+                  type="button"
+                  className="button"
+                  aria-label={`Ver: ${subjectTitle(test.subject)} em ${test.game.name}`}
+                  onClick={() => props.show(test.id)}
+                >
+                  Ver
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
       {info.restore_point != null && (
         <div className="card point">

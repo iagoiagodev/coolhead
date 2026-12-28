@@ -5,6 +5,11 @@ import { DEMO } from "./useBench";
 const SEEN_KEY = "coolhead-novidades";
 /** O que mudou em cada versão, em até quatro linhas. */
 const NEWS: Record<string, string[]> = {
+  "0.6.0": [
+    "Modo Jogo: prepara o PC quando o jogo abre e desfaz quando ele fecha.",
+    "Você escolhe em quais jogos ele liga e quais programas ele fecha.",
+    "Testar antes e depois: veja no seu jogo se um ajuste fez diferença.",
+  ],
   "0.5.0": [
     "Inicialização: escolha o que abre junto com o Windows.",
     "Limpeza: apaga arquivos temporários parados há mais de 7 dias.",

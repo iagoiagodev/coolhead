@@ -107,6 +107,19 @@ impl Tweaks {
         work(journal, &mut pc, *recovered)
     }
 
+    /// Se todos estão ligados ou todos desligados. `None`: misturados, ou mudando agora.
+    pub fn all_on(&self, list: &[Tweak]) -> Option<bool> {
+        let mut open = self.open.try_lock().ok()?;
+        let (journal, _) = open.as_mut()?;
+        let status = journal.status(&Pc::open()).ok()?;
+        let mut states = status
+            .iter()
+            .filter(|status| list.contains(&status.tweak))
+            .map(|status| (!status.changed).then_some(status.on));
+        let first = states.next()??;
+        states.all(|state| state == Some(first)).then_some(first)
+    }
+
     /// Ao fechar o app: espera um ajuste em andamento terminar e ficar no registro.
     pub fn finish(&self) {
         drop(self.open.lock());

@@ -233,7 +233,14 @@ O código fica em `crates/pcmon-tweaks`.
   pessoa. Os de todas as contas aparecem sem chave. O valor de antes fica guardado, mas não cria ponto de restauração.
 - Limpeza: só `%LocalAppData%\Temp` e os relatórios de erro da conta, parados há mais de 7 dias. Um item só sai inteiro.
   Atalho, junção, arquivo em uso ou que mudou depois da lista ficam onde estão.
-- Falta: o Modo Jogo e o "Testar antes e depois".
+
+0.6.0: Modo Jogo e Testar antes e depois.
+
+- Modo Jogo: prioridade alta, plano de alto desempenho (só na tomada) e programas escolhidos fechados com o pedido
+  normal. O estado anterior vai para o disco antes de cada mudança; ao fechar o jogo, o Coolhead ou na próxima abertura,
+  tudo volta. Se o jogo recusar a prioridade, avisa e não insiste. Não pausa programas.
+- Notificações: só um botão para a tela do Windows. Liberar memória ficou de fora: pede administrador e não provou efeito.
+- Testar antes e depois: três gravações de cada lado. Só mostra diferença quando os dois grupos não se misturam.
 
 Ficou de fora, e por quê:
 
@@ -444,7 +451,7 @@ muda de estado no topo quando há teste rodando ou peça quente. Tudo usa leitur
 6. Sobreposição em jogo: janela nossa e painel dentro do jogo (painel e janela ligados ao app; falta testar em partida).
 7. Benchmarks de CPU, memória, disco e GPU, com resultado salvo (feito). Sempre com aviso antes.
 8. Instalador e releases: [plano](INSTALADOR.md).
-9. Otimizações do Windows (ajustes, inicialização e limpeza feitos; faltam o Modo Jogo e a medição).
+9. Otimizações do Windows (feito; falta provar os ajustes da placa de vídeo).
 10. Conectar IA: leitura e pedido de teste (feito); ações depois da 9.
 
 As telas das etapas 4 a 7 dependem de desenho aprovado. O núcleo de cada uma pode ser feito antes.

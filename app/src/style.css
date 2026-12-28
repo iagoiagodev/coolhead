@@ -1765,6 +1765,7 @@ kbd {
   text-align: left;
 }
 .items [type="checkbox"]:not([role]),
+.pick [type="checkbox"],
 .choices [type="checkbox"]:not([role]) {
   display: block;
   width: 20px;
@@ -1775,11 +1776,13 @@ kbd {
   border-radius: 6px;
 }
 .items [type="checkbox"]:not([role]):checked,
+.pick [type="checkbox"]:checked,
 .choices [type="checkbox"]:not([role]):checked {
   border-color: var(--texto);
   background: var(--texto);
 }
 .items [type="checkbox"]:not([role]):checked::before,
+.pick [type="checkbox"]:checked::before,
 .choices [type="checkbox"]:not([role]):checked::before {
   display: block;
   width: 5px;
@@ -3987,6 +3990,351 @@ kbd {
 .files li > :last-child {
   flex: none;
 }
+/* Modo Jogo */
+.mode h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 24px;
+}
+.mode .card > p,
+.mode .state p {
+  color: var(--apoio);
+}
+.mode .state {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  min-height: 96px;
+  padding: 16px 28px;
+  border-radius: 28px;
+}
+.mode .state > div {
+  flex: 1;
+  min-width: 0;
+}
+.mode .state h2 {
+  font-size: 20px;
+  line-height: 26px;
+}
+.mode .state > label,
+.mode .state > .button {
+  flex: none;
+}
+.mode .pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+}
+.mode .pair > .card,
+.mode .games-on {
+  min-width: 0;
+  padding: 18px 28px 8px;
+  border-radius: 28px;
+}
+.mode header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 40px;
+}
+.mode header button {
+  height: 40px;
+  color: var(--texto);
+  font-weight: 600;
+}
+.mode header button:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.mode .card > p {
+  padding-bottom: 12px;
+}
+.mode ul {
+  margin: 0;
+  padding: 0;
+}
+.mode li {
+  min-height: 72px;
+}
+.mode li > span:first-child,
+.mode label > span:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.mode li b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 16px;
+  line-height: 22px;
+}
+.mode li small {
+  display: block;
+  line-height: 20px;
+}
+.mode li > label:last-child {
+  flex: 1;
+  width: auto;
+  text-align: left;
+}
+.mode li > .stop {
+  width: auto;
+  font-weight: 500;
+}
+.mode footer .button {
+  flex: none;
+}
+.pick {
+  overflow: auto;
+  max-height: 280px;
+}
+.pick label {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 48px;
+}
+.pick b {
+  overflow: hidden;
+  flex: 1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.which {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.which select {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--fenda);
+  color: var(--texto);
+  font: inherit;
+}
+/* Testar antes e depois */
+.tweaks > .with-back > div {
+  flex: 1;
+}
+.tweaks > .going {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.going > span {
+  flex: 1;
+}
+.versus {
+  display: grid;
+  grid-template-columns: 270px 1fr;
+  align-items: center;
+  gap: 48px;
+  padding: 24px 36px;
+  border-radius: 32px;
+}
+.versus .sum {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+.versus h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 24px;
+}
+.versus .gain {
+  color: var(--apoio);
+  font-size: 24px;
+  line-height: 30px;
+}
+.versus .gain b {
+  margin-right: 8px;
+  color: var(--texto);
+  font-size: 112px;
+  font-weight: 300;
+  letter-spacing: -0.06em;
+  line-height: 104px;
+}
+.versus.running .gain b {
+  font-size: 72px;
+  line-height: 76px;
+}
+.versus .same {
+  font-size: 52px;
+  letter-spacing: -0.04em;
+  line-height: 54px;
+}
+.versus .legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 24px;
+  padding-left: 170px;
+  color: var(--apoio);
+  font-size: 15px;
+}
+.legend span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.versus .lines {
+  min-width: 0;
+}
+.versus .lines li {
+  display: grid;
+  grid-template-columns: 152px 1fr 116px;
+  align-items: center;
+  gap: 18px;
+  min-height: 84px;
+}
+.versus .lines li + li {
+  border-top: 1px solid var(--linha);
+}
+.versus .lines b {
+  font-size: 16px;
+}
+.versus .lines li svg {
+  overflow: visible;
+  width: 100%;
+}
+.versus line {
+  stroke: var(--linha);
+  stroke-width: 2;
+}
+.versus circle.without {
+  fill: var(--cartao);
+  stroke: var(--apoio);
+  stroke-width: 2.2;
+}
+.versus circle.with {
+  fill: var(--destaque);
+}
+.versus .none {
+  color: var(--apoio);
+  font-size: 15px;
+}
+.versus .end {
+  text-align: right;
+}
+.versus .end small {
+  display: block;
+}
+.lines circle[style] {
+  animation: do-antes 460ms var(--suave) calc(var(--ordem) * 180ms + var(--vez) * 30ms + 200ms) backwards;
+}
+.lines .end {
+  animation: subir 160ms var(--suave) calc(var(--ordem, 0) * 180ms + 660ms) backwards;
+}
+@keyframes do-antes {
+  from {
+    cx: var(--antes);
+    cy: 18px;
+  }
+}
+.versus kbd {
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: var(--fundo);
+  font: inherit;
+  font-weight: 600;
+}
+.running ol {
+  display: grid;
+  gap: 24px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.running h3 {
+  margin: 0 0 8px;
+  color: var(--apoio);
+  font-size: 16px;
+  font-weight: 400;
+}
+.running [aria-current] h3 {
+  color: var(--texto);
+  font-weight: 600;
+}
+.running ol div {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+.running ol p {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 84px;
+  padding: 0 20px;
+  border: 2px dashed var(--linha);
+  border-radius: 20px;
+  color: var(--apoio);
+}
+.running ol .done {
+  border-color: transparent;
+  background: var(--fundo);
+  color: var(--texto);
+}
+.running .done b {
+  font-size: 24px;
+  line-height: 30px;
+}
+.tweaks > .decide {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.decide p {
+  flex: 1;
+  margin-right: 12px;
+  color: var(--apoio);
+  font-size: 15px;
+}
+.decide .button {
+  flex: none;
+}
+.tweaks > .tested {
+  padding: 20px 32px;
+}
+.tested header,
+.tested li {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+.tested h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 24px;
+}
+.tested header > span,
+.tested li > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.tested li {
+  min-height: 72px;
+  border-top: 1px solid var(--linha);
+}
+.tested ul {
+  margin: 0;
+  padding: 0;
+}
+.tested ul:not(:empty) {
+  margin-top: 16px;
+}
+.tested li .button {
+  width: 136px;
+}
 @media (max-width: 1099px) {
   .tweaks > .columns {
     gap: 24px;
@@ -4001,6 +4349,21 @@ kbd {
     padding: 4px 8px 8px;
   }
   .choices li {
+    gap: 12px;
+  }
+  .mode .pair {
+    grid-template-columns: 1fr;
+  }
+  .versus {
+    grid-template-columns: 210px 1fr;
+    gap: 24px;
+    padding: 24px;
+  }
+  .versus .legend {
+    padding-left: 0;
+  }
+  .versus .lines li {
+    grid-template-columns: 116px 1fr 104px;
     gap: 12px;
   }
 }

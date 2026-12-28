@@ -53,6 +53,27 @@ export const program = (path, name) =>
       }
 '@`);
 
+/**
+ * O FPS é o do programa que a pessoa está usando, e o Windows só deixa passar na frente quem acabou de receber
+ * uma tecla. Vale a pena de novo a cada vez que o Coolhead abre, porque ele abre na frente.
+ */
+export const front = () =>
+  powershell(`
+    Add-Type -Namespace Win -Name Front -MemberDefinition @'
+      [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string type, string title);
+      [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+      [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
+      [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, IntPtr extra);
+'@
+    foreach ($i in 1..40) {
+      $window = [Win.Front]::FindWindow('CoolheadAlvo', [NullString]::Value)
+      if ($window -ne 0 -and [Win.Front]::GetForegroundWindow() -eq $window) { 'na frente'; break }
+      [Win.Front]::keybd_event(0x12, 0, 0, 0)
+      [Win.Front]::keybd_event(0x12, 0, 2, 0)
+      if ($window -ne 0) { [void][Win.Front]::SetForegroundWindow($window) }
+      Start-Sleep -Milliseconds 250
+    }`) === "na frente";
+
 let page;
 /**
  * Abre o app e entra na tela dele. `first` passa pela tela de boas-vindas.

@@ -8,7 +8,7 @@ on:
         required: true
       de:
         description: Etiqueta do release antigo, com o serviço de antes
-        default: v0.4.0
+        default: v0.5.0
 permissions:
   # Rascunhos só aparecem para quem pode escrever.
   contents: write
@@ -126,6 +126,47 @@ jobs:
         if: always()
         with:
           name: leitura
+          path: resultado
+          retention-days: 7
+  # Modo Jogo e Testar antes e depois, com programas nossos no papel do jogo e dos outros.
+  jogo:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { parte: modo, maquina: windows-2025 }
+          - { parte: comparar, maquina: windows-2025 }
+          # O ponto de restauração não existe no Windows Server.
+          - { parte: ajuste, maquina: windows-11-arm }
+    runs-on: ${{ matrix.maquina }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Compilar o programa que desenha
+        run: cargo build --locked -p pcmon-ingame --example alvo
+      - name: Baixar o instalador
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release }}
+        run: gh release download "$env:TAG" --repo "$env:GITHUB_REPOSITORY" --pattern Coolhead-Setup.exe --dir baixado
+      - name: Instalar
+        run: |
+          $setup = Start-Process baixado/Coolhead-Setup.exe '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
+          $null = $setup.Handle
+          if (-not $setup.WaitForExit(420000)) { throw 'o instalador travou' }
+          if ($setup.ExitCode) { throw "o instalador saiu com $($setup.ExitCode)" }
+          Get-Process Coolhead -ErrorAction Ignore | Stop-Process -Force
+      - name: Ligar, desfazer e comparar
+        run: node installer/testar-jogo.mjs "$env:LOCALAPPDATA\Coolhead\current" resultado target/debug/examples/alvo.exe ${{ matrix.parte }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: jogo-${{ matrix.parte }}
           path: resultado
           retention-days: 7
   # Quem vem de uma versão publicada com o serviço antigo, antes de publicar esta.

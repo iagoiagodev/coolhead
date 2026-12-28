@@ -93,7 +93,7 @@ impl From<&SystemInfo> for PcSetup {
 }
 
 impl Game {
-    fn is_same(&self, other: &Self) -> bool {
+    pub fn is_same(&self, other: &Self) -> bool {
         match (&self.path, &other.path) {
             (Some(a), Some(b)) => key(a) == key(b),
             _ => self.name == other.name,

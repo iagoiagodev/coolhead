@@ -4,7 +4,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { call, check, click, finish, kill, open, picture, powershell, prepare, run, sleep, text, uninstall, until } from "./tela.mjs";
+import { call, check, click, finish, front, kill, open, picture, powershell, prepare, run, sleep, text, uninstall, until } from "./tela.mjs";
 
 const [, , app, out, target] = process.argv;
 const ALVO = resolve(target);
@@ -35,26 +35,6 @@ function draw() {
     for (const [, fps] of `${data}`.matchAll(/fps=([\d.]+)/g)) drawn.push({ at: Date.now(), fps: Number(fps) });
   });
 }
-/**
- * O FPS é o do programa que a pessoa está usando, e o Windows só deixa passar na frente quem acabou de receber
- * uma tecla. Vale a pena de novo a cada vez que o Coolhead abre, porque ele abre na frente.
- */
-const front = () =>
-  powershell(`
-    Add-Type -Namespace Win -Name Front -MemberDefinition @'
-      [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string type, string title);
-      [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
-      [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
-      [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, IntPtr extra);
-'@
-    foreach ($i in 1..40) {
-      $window = [Win.Front]::FindWindow('CoolheadAlvo', [NullString]::Value)
-      if ($window -ne 0 -and [Win.Front]::GetForegroundWindow() -eq $window) { 'na frente'; break }
-      [Win.Front]::keybd_event(0x12, 0, 0, 0)
-      [Win.Front]::keybd_event(0x12, 0, 2, 0)
-      if ($window -ne 0) { [void][Win.Front]::SetForegroundWindow($window) }
-      Start-Sleep -Milliseconds 250
-    }`) === "na frente";
 /** Abre o Coolhead como numa conta comum, com o programa de teste na frente. */
 async function start(first) {
   await open(first, true);

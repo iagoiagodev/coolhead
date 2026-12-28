@@ -79,7 +79,8 @@ A Sandbox [não existe no Windows Home](https://learn.microsoft.com/en-us/window
    ao desinstalar. `installer/testar-cuidados.mjs` faz o mesmo com a Inicialização e a Limpeza, com programas e arquivos
    nossos.
 3. `installer/testar-leitura.mjs`: app sem administrador, FPS comparado com o de um programa nosso, gravação, overlay,
-   discos, quedas, arquivos trocados e desinstalação.
+   discos, quedas, arquivos trocados e desinstalação. `installer/testar-jogo.mjs`: Modo Jogo e Testar antes e depois, com
+   programas nossos no papel do jogo e dos programas de fundo.
 4. `installer/testar-atualizacao.ps1 -Package`: vem de uma versão publicada com o serviço antigo, recusa e aceita o
    convite. Depois de publicar, o fluxo "Testar atualização" repete pelo caminho real.
 5. Windows 11 limpo, em máquina virtual ou outro PC, com a internet desligada.
