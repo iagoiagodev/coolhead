@@ -1,66 +1,72 @@
-//! Temperatura e consumo de processadores AMD Ryzen, pelo driver PawnIO.
-//!
-//! O app só conversa com o driver por device IO control e só lê. O módulo
-//! `AMDFamily17.bin` é o oficial, assinado pelo autor do PawnIO (ver `pawnio/ORIGEM.md`).
+//! Temperatura e consumo do processador, pelo driver PawnIO. Só leitura: dos módulos usados aqui,
+//! nenhuma função de escrita é chamada.
 
-use std::fs::{File, OpenOptions};
-use std::io::ErrorKind;
-use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::time::Instant;
 
-use anyhow::{Result, ensure};
+use anyhow::Result;
 use raw_cpuid::CpuId;
-use windows::Win32::Foundation::{HANDLE, HLOCAL, LocalFree, WAIT_ABANDONED, WAIT_OBJECT_0};
-use windows::Win32::Security::Authorization::{
-    ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
-};
-use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
-use windows::Win32::System::IO::DeviceIoControl;
-use windows::Win32::System::Threading::{CreateMutexW, ReleaseMutex, WaitForSingleObject};
-use windows::core::w;
 
 use crate::model::CpuDriverState;
+use crate::pawnio::{Module, SharedLock, Unavailable};
 
 /// Uma linha por limite: a temperatura e os modelos.
 const LIMITS: &str = include_str!("cpu_limits.txt");
-const DEVICE: &str = r"\\?\GLOBALROOT\Device\PawnIO";
-const MODULE: &[u8] = include_bytes!("../pawnio/AMDFamily17.bin");
+const AMD_MODULE: &[u8] = include_bytes!("../pawnio/AMDFamily17.bin");
+const INTEL_MODULE: &[u8] = include_bytes!("../pawnio/IntelMSR.bin");
 
-const IOCTL_LOAD_BINARY: u32 = ioctl(0x821);
-const IOCTL_EXECUTE: u32 = ioctl(0x841);
-/// O nome da função ocupa um campo fixo antes dos parâmetros.
-const NAME_BYTES: usize = 32;
-
-const MSR_POWER_UNIT: u64 = 0xC001_0299;
-const MSR_PACKAGE_ENERGY: u64 = 0xC001_029B;
+const AMD_POWER_UNIT: u64 = 0xC001_0299;
+const AMD_PACKAGE_ENERGY: u64 = 0xC001_029B;
 const SMN_TEMPERATURE: u64 = 0x0005_9800;
 
-/// `CTL_CODE` do Windows com METHOD_BUFFERED e FILE_ANY_ACCESS.
-const fn ioctl(function: u32) -> u32 {
-    (41394 << 16) | (function << 2)
+// Manual da Intel (SDM), volume 4.
+const INTEL_TEMPERATURE_TARGET: u64 = 0x1A2;
+const INTEL_PACKAGE_THERMAL: u64 = 0x1B1;
+const INTEL_POWER_UNIT: u64 = 0x606;
+const INTEL_PACKAGE_ENERGY: u64 = 0x611;
+
+/// Acima disto não é um processador de PC, é leitura errada.
+const POWER_MAX_W: f64 = 1000.0;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Cpu {
+    Amd,
+    Intel { model: u8 },
 }
 
 pub struct CpuDriver {
     state: CpuDriverState,
-    reader: Option<AmdReader>,
+    reader: Option<Reader>,
+}
+
+enum Reader {
+    Amd(AmdReader),
+    Intel(IntelReader<Module>),
 }
 
 impl CpuDriver {
     pub fn open() -> Self {
-        if !is_supported_cpu() {
+        let Some(cpu) = this_cpu() else {
             return Self::without_reader(CpuDriverState::UnsupportedCpu);
-        }
-        let device = match OpenOptions::new().read(true).write(true).open(DEVICE) {
-            Ok(device) => device,
-            Err(error) => {
-                return Self::without_reader(match error.kind() {
-                    ErrorKind::NotFound => CpuDriverState::NotInstalled,
-                    ErrorKind::PermissionDenied => CpuDriverState::NeedsService,
-                    _ => CpuDriverState::Failed,
+        };
+        let module = Module::open(match cpu {
+            Cpu::Amd => AMD_MODULE,
+            Cpu::Intel { .. } => INTEL_MODULE,
+        });
+        let module = match module {
+            Ok(module) => module,
+            Err(reason) => {
+                return Self::without_reader(match reason {
+                    Unavailable::NotInstalled => CpuDriverState::NotInstalled,
+                    Unavailable::NeedsAdministrator => CpuDriverState::NeedsService,
+                    Unavailable::Failed => CpuDriverState::Failed,
                 });
             }
         };
-        match AmdReader::new(device, tctl_offset(&cpu_name())) {
+        let reader = match cpu {
+            Cpu::Amd => AmdReader::new(module, tctl_offset(&cpu_name())).map(Reader::Amd),
+            Cpu::Intel { model } => IntelReader::new(module, model).map(Reader::Intel),
+        };
+        match reader {
             Ok(reader) => Self {
                 state: CpuDriverState::Ready,
                 reader: Some(reader),
@@ -81,23 +87,57 @@ impl CpuDriver {
     }
 
     pub fn temperature_c(&self) -> Option<f64> {
-        self.reader.as_ref()?.temperature_c()
+        match self.reader.as_ref()? {
+            Reader::Amd(reader) => reader.temperature_c(),
+            Reader::Intel(reader) => reader.temperature_c(),
+        }
+    }
+
+    /// O limite que o próprio processador informa. Só a Intel informa.
+    pub fn temperature_max_c(&self) -> Option<f64> {
+        match self.reader.as_ref()? {
+            Reader::Amd(_) => None,
+            Reader::Intel(reader) => Some(reader.limit_c),
+        }
     }
 
     /// Média desde a leitura anterior. A primeira chamada não tem com o que comparar.
     pub fn power_w(&mut self) -> Option<f64> {
-        self.reader.as_mut()?.power_w()
+        match self.reader.as_mut()? {
+            Reader::Amd(reader) => reader.power_w(),
+            Reader::Intel(reader) => reader.power_w(),
+        }
     }
 }
 
-/// AMD Ryzen e parentes, os que o módulo do PawnIO sabe ler. Nos outros, o PawnIO não serve.
+/// Os que os módulos do PawnIO sabem ler. Nos outros, a temperatura fica sem leitura.
 pub fn is_supported_cpu() -> bool {
+    this_cpu().is_some()
+}
+
+fn this_cpu() -> Option<Cpu> {
     let cpuid = CpuId::new();
-    let amd = cpuid
-        .get_vendor_info()
-        .is_some_and(|v| v.as_str() == "AuthenticAMD");
-    let family = cpuid.get_feature_info().map_or(0, |f| f.family_id());
-    amd && (0x17..=0x1A).contains(&family)
+    let vendor = cpuid.get_vendor_info()?;
+    let feature = cpuid.get_feature_info()?;
+    let package_sensor = cpuid
+        .get_thermal_power_info()
+        .is_some_and(|info| info.has_ptm());
+    known_cpu(
+        vendor.as_str(),
+        feature.family_id(),
+        feature.model_id(),
+        package_sensor,
+    )
+}
+
+fn known_cpu(vendor: &str, family: u8, model: u8, package_sensor: bool) -> Option<Cpu> {
+    match vendor {
+        // Ryzen e parentes.
+        "AuthenticAMD" if (0x17..=0x1A).contains(&family) => Some(Cpu::Amd),
+        // Core e parentes, de 2011 para cá: os que dizem ter um sensor do processador inteiro.
+        "GenuineIntel" if family == 6 && package_sensor => Some(Cpu::Intel { model }),
+        _ => None,
+    }
 }
 
 fn cpu_name() -> String {
@@ -106,7 +146,8 @@ fn cpu_name() -> String {
         .map_or_else(String::new, |brand| brand.as_str().to_string())
 }
 
-/// Temperatura máxima deste processador, segundo a AMD.
+/// Temperatura máxima deste processador, segundo a AMD. Na Intel, quem diz é o próprio
+/// processador, em [`CpuDriver::temperature_max_c`].
 pub fn temperature_max_c() -> Option<f64> {
     limit_of(&cpu_name())
 }
@@ -126,41 +167,114 @@ fn limit_of(name: &str) -> Option<f64> {
 }
 
 struct AmdReader {
-    device: File,
-    pci: PciLock,
+    module: Module,
+    pci: SharedLock,
     offset: f64,
     joules_per_unit: f64,
-    last_energy: Option<(Instant, u32)>,
+    energy: Energy,
 }
 
 impl AmdReader {
-    fn new(device: File, offset: f64) -> Result<Self> {
-        control(&device, IOCTL_LOAD_BINARY, MODULE, &mut [])?;
-        let unit = read(&device, "ioctl_read_msr", MSR_POWER_UNIT)?;
+    fn new(module: Module, offset: f64) -> Result<Self> {
+        let unit = module.read("ioctl_read_msr", &[AMD_POWER_UNIT])?;
         Ok(Self {
-            device,
-            pci: PciLock::new()?,
+            module,
+            pci: SharedLock::pci()?,
             offset,
             joules_per_unit: joules_per_unit(unit),
-            last_energy: None,
+            energy: Energy::default(),
         })
     }
 
     fn temperature_c(&self) -> Option<f64> {
         let raw = self
             .pci
-            .with(|| read(&self.device, "ioctl_read_smn", SMN_TEMPERATURE))?
+            .with(|| self.module.read("ioctl_read_smn", &[SMN_TEMPERATURE]))?
             .ok()?;
         Some(tctl(raw)? + self.offset)
     }
 
     fn power_w(&mut self) -> Option<f64> {
-        let energy = read(&self.device, "ioctl_read_msr", MSR_PACKAGE_ENERGY).ok()? as u32;
-        let now = Instant::now();
-        let (before, last) = self.last_energy.replace((now, energy))?;
+        let raw = self
+            .module
+            .read("ioctl_read_msr", &[AMD_PACKAGE_ENERGY])
+            .ok()?;
+        self.energy
+            .power_w(raw as u32, self.joules_per_unit, Instant::now())
+    }
+}
+
+/// Um registrador do processador. Nos testes, é um de mentira.
+trait Registers {
+    fn register(&self, address: u64) -> Result<u64>;
+}
+
+impl Registers for Module {
+    fn register(&self, address: u64) -> Result<u64> {
+        self.read("ioctl_read_msr", &[address])
+    }
+}
+
+struct IntelReader<R> {
+    registers: R,
+    /// O processador informa quantos graus faltam para este limite.
+    limit_c: f64,
+    joules_per_unit: Option<f64>,
+    energy: Energy,
+}
+
+impl<R: Registers> IntelReader<R> {
+    fn new(registers: R, model: u8) -> Result<Self> {
+        let limit = registers.register(INTEL_TEMPERATURE_TARGET)? >> 16 & 0xFF;
+        // Sem um limite plausível, a conta daria uma temperatura inventada.
+        anyhow::ensure!(
+            (60..=125).contains(&limit),
+            "limite de temperatura estranho"
+        );
+        let unit = registers.register(INTEL_POWER_UNIT).ok();
+        Ok(Self {
+            registers,
+            limit_c: limit as f64,
+            joules_per_unit: unit.map(|unit| intel_joules_per_unit(unit, model)),
+            energy: Energy::default(),
+        })
+    }
+
+    fn temperature_c(&self) -> Option<f64> {
+        let raw = self.registers.register(INTEL_PACKAGE_THERMAL).ok()?;
+        let temperature = self.limit_c - (raw >> 16 & 0x7F) as f64;
+        (temperature > 0.0).then_some(temperature)
+    }
+
+    fn power_w(&mut self) -> Option<f64> {
+        let raw = self.registers.register(INTEL_PACKAGE_ENERGY).ok()? as u32;
+        // Parado em zero: este modelo não conta energia.
+        (raw != 0).then_some(())?;
+        self.energy
+            .power_w(raw, self.joules_per_unit?, Instant::now())
+    }
+}
+
+/// Os Atom antigos (Silvermont e Airmont) contam de outro jeito.
+fn intel_joules_per_unit(register: u64, model: u8) -> f64 {
+    if matches!(model, 0x37 | 0x4A | 0x4C | 0x4D | 0x5A | 0x5D) {
+        1e-6 * 2f64.powi((register >> 8 & 0x1F) as i32)
+    } else {
+        joules_per_unit(register)
+    }
+}
+
+/// O processador só conta a energia gasta. O consumo é a diferença entre duas leituras.
+#[derive(Default)]
+struct Energy(Option<(Instant, u32)>);
+
+impl Energy {
+    fn power_w(&mut self, energy: u32, joules_per_unit: f64, now: Instant) -> Option<f64> {
+        let (before, last) = self.0.replace((now, energy))?;
         let seconds = now.duration_since(before).as_secs_f64();
-        (seconds > 0.0)
-            .then(|| f64::from(energy.wrapping_sub(last)) * self.joules_per_unit / seconds)
+        // O contador dá a volta quando enche.
+        let watts = f64::from(energy.wrapping_sub(last)) * joules_per_unit / seconds;
+        (seconds > 0.0 && watts <= POWER_MAX_W).then_some(watts)
     }
 }
 
@@ -189,102 +303,89 @@ fn tctl_offset(name: &str) -> f64 {
     }
 }
 
-fn read(device: &File, function: &str, address: u64) -> Result<u64> {
-    let mut output = [0; 8];
-    let written = control(
-        device,
-        IOCTL_EXECUTE,
-        &request(function, address),
-        &mut output,
-    )?;
-    ensure!(written == output.len(), "resposta incompleta do driver");
-    Ok(u64::from_le_bytes(output))
-}
-
-fn request(function: &str, address: u64) -> [u8; NAME_BYTES + 8] {
-    let mut input = [0; NAME_BYTES + 8];
-    input[..function.len()].copy_from_slice(function.as_bytes());
-    input[NAME_BYTES..].copy_from_slice(&address.to_le_bytes());
-    input
-}
-
-fn control(device: &File, code: u32, input: &[u8], output: &mut [u8]) -> Result<usize> {
-    let mut written = 0;
-    // SAFETY: os ponteiros e tamanhos vêm das próprias fatias, que vivem durante a
-    // chamada, e o arquivo foi aberto em modo síncrono.
-    unsafe {
-        DeviceIoControl(
-            HANDLE(device.as_raw_handle()),
-            code,
-            Some(input.as_ptr().cast()),
-            input.len() as u32,
-            (!output.is_empty()).then_some(output.as_mut_ptr().cast()),
-            output.len() as u32,
-            Some(&mut written),
-            None,
-        )?;
-    }
-    Ok(written as usize)
-}
-
-/// Trava combinada entre programas de monitoramento (HWMonitor, HWiNFO...), para que dois
-/// não usem o barramento PCI ao mesmo tempo e troquem as leituras.
-struct PciLock(OwnedHandle);
-
-impl PciLock {
-    fn new() -> Result<Self> {
-        let mut descriptor = PSECURITY_DESCRIPTOR::default();
-        // SAFETY: `descriptor` é alocado pelo Windows, usado só na criação e liberado em
-        // seguida. O handle devolvido é novo e só nosso.
-        unsafe {
-            // Aberta a todos, como fazem os outros programas que usam esta trava.
-            ConvertStringSecurityDescriptorToSecurityDescriptorW(
-                w!("D:(A;;GA;;;WD)"),
-                SDDL_REVISION_1,
-                &mut descriptor,
-                None,
-            )?;
-            let attributes = SECURITY_ATTRIBUTES {
-                nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
-                lpSecurityDescriptor: descriptor.0,
-                bInheritHandle: false.into(),
-            };
-            let mutex = CreateMutexW(Some(&attributes), false, w!(r"Global\Access_PCI"));
-            LocalFree(Some(HLOCAL(descriptor.0)));
-            Ok(Self(OwnedHandle::from_raw_handle(mutex?.0)))
-        }
-    }
-
-    /// `None` se outro programa segurar a trava por muito tempo.
-    fn with<T>(&self, action: impl FnOnce() -> T) -> Option<T> {
-        let mutex = HANDLE(self.0.as_raw_handle());
-        // SAFETY: o handle vive enquanto `self` existir.
-        let wait = unsafe { WaitForSingleObject(mutex, 50) };
-        if wait != WAIT_OBJECT_0 && wait != WAIT_ABANDONED {
-            return None;
-        }
-        let result = action();
-        // SAFETY: esta mesma thread acabou de obter a trava.
-        let _ = unsafe { ReleaseMutex(mutex) };
-        Some(result)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn ioctl_codes_match_the_driver_header() {
-        assert_eq!(IOCTL_LOAD_BINARY, 0xA1B2_2084);
-        assert_eq!(IOCTL_EXECUTE, 0xA1B2_2104);
+    struct FakeCpu(Vec<(u64, u64)>);
+
+    impl Registers for FakeCpu {
+        fn register(&self, address: u64) -> Result<u64> {
+            let found = self.0.iter().find(|(known, _)| *known == address);
+            found
+                .map(|(_, value)| *value)
+                .ok_or_else(|| anyhow::anyhow!("sem este registrador"))
+        }
     }
 
     #[test]
-    fn request_has_padded_name_then_address() {
-        let bytes = request("ioctl_read_smn", SMN_TEMPERATURE);
-        assert_eq!(&bytes[..15], b"ioctl_read_smn\0");
-        assert_eq!(bytes[32..], [0x00, 0x98, 0x05, 0, 0, 0, 0, 0]);
+    fn intel_counts_down_from_its_limit() {
+        let cpu = |thermal: u64| {
+            let registers = vec![
+                (INTEL_TEMPERATURE_TARGET, 100 << 16),
+                (INTEL_PACKAGE_THERMAL, thermal),
+            ];
+            IntelReader::new(FakeCpu(registers), 0x9E).unwrap()
+        };
+        assert_eq!(cpu(45 << 16 | 0x8000_0000).temperature_c(), Some(55.0));
+        assert_eq!(cpu(0).temperature_c(), Some(100.0));
+        // Abaixo de zero é leitura errada.
+        assert_eq!(cpu(127 << 16).temperature_c(), None);
+        assert_eq!(cpu(0).limit_c, 100.0);
+    }
+
+    #[test]
+    fn intel_without_a_plausible_limit_is_not_read() {
+        for limit in [0, 40, 255] {
+            let registers = vec![(INTEL_TEMPERATURE_TARGET, limit << 16)];
+            assert!(IntelReader::new(FakeCpu(registers), 0x9E).is_err());
+        }
+        assert!(IntelReader::new(FakeCpu(vec![]), 0x9E).is_err());
+    }
+
+    #[test]
+    fn intel_without_power_still_has_a_temperature() {
+        let limit = (INTEL_TEMPERATURE_TARGET, 100 << 16);
+        let thermal = (INTEL_PACKAGE_THERMAL, 60 << 16);
+        let mut cpu = IntelReader::new(FakeCpu(vec![limit, thermal]), 0x9E).unwrap();
+        assert_eq!(cpu.temperature_c(), Some(40.0));
+        assert_eq!((cpu.power_w(), cpu.power_w()), (None, None));
+
+        // Um contador parado em zero não vira 0 W.
+        let registers = vec![
+            limit,
+            (INTEL_POWER_UNIT, 0xA0E03),
+            (INTEL_PACKAGE_ENERGY, 0),
+        ];
+        let mut cpu = IntelReader::new(FakeCpu(registers), 0x9E).unwrap();
+        assert_eq!((cpu.power_w(), cpu.power_w()), (None, None));
+        assert_eq!(cpu.temperature_c(), None);
+    }
+
+    #[test]
+    fn power_is_the_energy_between_two_readings() {
+        let start = Instant::now();
+        let after = |ms| start + std::time::Duration::from_millis(ms);
+        let mut energy = Energy::default();
+        assert_eq!(energy.power_w(u32::MAX - 99, 0.5, start), None);
+        // O contador deu a volta.
+        assert_eq!(energy.power_w(100, 0.5, after(1000)), Some(100.0));
+        assert_eq!(energy.power_w(100, 0.5, after(1000)), None);
+        assert_eq!(energy.power_w(100_000, 0.5, after(2000)), None);
+    }
+
+    #[test]
+    fn only_known_processors_are_read() {
+        let intel = "GenuineIntel";
+        assert_eq!(known_cpu("AuthenticAMD", 0x19, 0x21, false), Some(Cpu::Amd));
+        assert_eq!(known_cpu("AuthenticAMD", 0x15, 0x02, true), None);
+        assert_eq!(
+            known_cpu(intel, 6, 0x9E, true),
+            Some(Cpu::Intel { model: 0x9E })
+        );
+        assert_eq!(known_cpu(intel, 6, 0x17, false), None);
+        assert_eq!(known_cpu(intel, 15, 4, true), None);
+        assert_eq!(known_cpu("Outro", 6, 0x9E, true), None);
     }
 
     #[test]
@@ -298,6 +399,8 @@ mod tests {
     #[test]
     fn energy_unit_comes_from_bits_8_to_12() {
         assert_eq!(joules_per_unit(0xA1003), 1.0 / 65536.0);
+        assert_eq!(intel_joules_per_unit(0xA0E03, 0x9E), 1.0 / 16384.0);
+        assert_eq!(intel_joules_per_unit(0x505, 0x37), 32e-6);
     }
 
     #[test]

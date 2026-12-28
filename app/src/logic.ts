@@ -1,5 +1,5 @@
 // Regras do que a tela diz. Sem React, para dar para testar.
-import type { DiskHealth, GpuVendor, Snapshot } from "./types";
+import type { BoardReading, BoardSample, DiskHealth, GpuVendor, Snapshot } from "./types";
 
 export type Reading = number | null;
 
@@ -12,7 +12,7 @@ export interface Point {
   memUse: Reading;
 }
 
-export type Unit = "temp" | "pct" | "watts" | "gb" | "mhz" | "rpm" | "fps" | "ms" | "mbs";
+export type Unit = "temp" | "pct" | "watts" | "gb" | "mhz" | "rpm" | "volts" | "fps" | "ms" | "mbs";
 export interface Row {
   id: string;
   label: string;
@@ -41,8 +41,17 @@ const CPU_REASON = {
   ready: undefined,
   not_installed: "falta o driver PawnIO",
   needs_service: "ligue a leitura",
-  unsupported_cpu: "só lê AMD Ryzen",
+  unsupported_cpu: "modelo sem leitura",
   failed: "driver sem resposta",
+};
+const BOARD_REASON: Record<BoardSample["state"], string> = {
+  ready: "nenhum sensor respondeu",
+  not_installed: "falta o driver PawnIO",
+  needs_service: "ligue a leitura",
+  portable: "o Coolhead não lê em notebook",
+  unknown_chip: "chip não reconhecido",
+  locked: "bloqueada pela placa-mãe",
+  failed: "o chip não respondeu",
 };
 const FPS_REASON = {
   off: "desligado",
@@ -60,6 +69,7 @@ const DISK_REASON: Record<DiskHealth["state"], string> = {
 };
 const diskReason = (health: DiskHealth | null) =>
   health ? DISK_REASON[health.state] : "esperando o disco";
+const sentence = (text: string) => text[0].toUpperCase() + text.slice(1);
 const failure = (failing: boolean) =>
   failing ? "Pode falhar. Copie seus arquivos" : "Sem aviso de falha";
 
@@ -108,6 +118,30 @@ const gpuRows = (gpu: Gpu | undefined, id: string): Row[] => [
   { id: `${id}.fan`, label: "Ventoinha", unit: "pct", value: gpu?.fan_pct ?? null },
   { id: `${id}.rpm`, label: "Giro da ventoinha", unit: "rpm", value: gpu?.fan_rpm ?? null },
 ];
+
+function boardRows({ state, temperatures, fans, voltages }: BoardSample): Row[] {
+  // Notebook: não é uma leitura que falta, é uma que não existe.
+  if (state === "portable") return [];
+  const rows = (kind: string, unit: Unit, label: string, list: BoardReading[]) =>
+    list.map(({ name, value }): Row => ({ id: `board.${kind}.${name}`, label: label + name, unit, value }));
+  const all = [
+    ...rows("fan", "rpm", "", fans),
+    ...rows("temp", "temp", "Temperatura ", temperatures),
+    ...rows("volts", "volts", "Tensão ", voltages),
+  ];
+  if (all.length) return all;
+  return [{ id: "board", label: "Sensores", unit: "rpm", value: null, reason: BOARD_REASON[state] }];
+}
+
+/** O que Meu PC conta sobre os sensores da placa-mãe. */
+export function boardFacts(data: Snapshot | null): [string, string][] {
+  if (!data) return [];
+  const { state, chip } = data.board;
+  const facts: [string, string][] = [["Sensores", chip ?? sentence(BOARD_REASON[state])]];
+  if (chip && state === "ready") facts.push(["Leitura", "Ainda não testada numa placa-mãe real"]);
+  else if (chip) facts.push(["Leitura", sentence(BOARD_REASON[state])]);
+  return facts;
+}
 
 /**
  * Tira o que este PC não tem: um sensor que nunca respondeu e não tem um motivo para mostrar.
@@ -178,6 +212,7 @@ export function readings(data: Snapshot): Group[] {
         { id: "cpu.clock", label: "Velocidade", unit: "mhz", value: data.cpu.clock_mhz },
       ],
     },
+    { title: "Placa-mãe", rows: boardRows(data.board) },
     {
       title: "Memória",
       rows: [{ id: "mem.used", label: "Em uso", unit: "gb", value: gb(data.memory.used_bytes) }],
@@ -303,11 +338,12 @@ const SUFFIX: Record<Unit, string> = {
   gb: " GB",
   mhz: " MHz",
   rpm: " RPM",
+  volts: " V",
   fps: "",
   ms: " ms",
   mbs: " MB/s",
 };
-const DECIMALS: Partial<Record<Unit, number>> = { gb: 1, ms: 1, mbs: 1 };
+const DECIMALS: Partial<Record<Unit, number>> = { gb: 1, ms: 1, mbs: 1, volts: 2 };
 
 export const degrees = (celsius: number, fahrenheit: boolean) =>
   Math.round(fahrenheit ? celsius * 1.8 + 32 : celsius);
@@ -345,7 +381,7 @@ const CPU_MISSING: Record<Snapshot["cpu"]["driver"], Status> = {
   ready: missing("O processador não respondeu."),
   needs_service: { ...missing("O Windows só mostra a temperatura com a sua permissão."), canTurnOn: true },
   not_installed: { ...missing("Falta o driver que lê o processador."), canTurnOn: true },
-  unsupported_cpu: missing("Por enquanto, só processadores AMD Ryzen."),
+  unsupported_cpu: missing("O Coolhead ainda não lê este modelo."),
   failed: missing("O driver PawnIO não respondeu."),
 };
 const VENDORS: Partial<Record<GpuVendor, string>> = { nvidia: "NVIDIA", amd: "AMD", intel: "Intel" };
@@ -396,11 +432,12 @@ export function partStatus(
   return { state: "ok", word: "Normal" };
 }
 
-/** O FPS ou os discos esperam o serviço. O processador tem o próprio botão. */
+/** O FPS, a placa-mãe ou os discos esperam o serviço. O processador tem o próprio botão. */
 export function needsService(data: Snapshot, points: Point[]) {
   if (data.timestamp_ms - (points[0]?.t ?? data.timestamp_ms) < SERVICE_START_MS) return false;
   return (
     data.fps_state === "needs_permission" ||
+    data.board.state === "needs_service" ||
     data.disks.some((disk) => disk.health?.state === "needs_service")
   );
 }
@@ -416,7 +453,7 @@ export function diskFacts(
   const { health } = disk;
   if (health?.state !== "ready") {
     const reason = diskReason(health);
-    return [["Saúde", reason[0].toUpperCase() + reason.slice(1)]];
+    return [["Saúde", sentence(reason)]];
   }
   const facts: [string, string | null][] = [
     ["Saúde", health.failing == null ? null : failure(health.failing)],

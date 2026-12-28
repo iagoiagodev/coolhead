@@ -4,6 +4,7 @@ import { demoHour, example } from "./demo.ts";
 import {
   answering,
   countToday,
+  boardFacts,
   diskFacts,
   diskLabel,
   format,
@@ -208,6 +209,31 @@ test("a saúde do disco diz o motivo quando falta", () => {
   assert.deepEqual(diskFacts(data, 0, false), [["Saúde", "Ligue a leitura"]]);
   data.disks[0].health = null;
   assert.equal(row("temp")!.reason, "esperando o disco");
+});
+
+test("a placa-mãe mostra o que respondeu ou o motivo", () => {
+  const data = example({ t: 60_000 });
+  const rows = () =>
+    visible(readings(data), {}).find((group) => group.title === "Placa-mãe")?.rows ?? [];
+  const texts = () => rows().map((row) => `${row.label}: ${format(row.value, row.unit)}`);
+  assert.deepEqual(texts(), [
+    "Ventoinha 1: 780 RPM",
+    "Ventoinha 2: 1130 RPM",
+    "Temperatura Sensor 1: 36 °C",
+    "Tensão 3,3 V: 3,31 V",
+  ]);
+  assert.deepEqual(boardFacts(data)[0], ["Sensores", "Chip de exemplo"]);
+
+  // Parada é zero de verdade. Sem leitura não é.
+  data.board.fans = [{ name: "Ventoinha 1", value: 0 }, { name: "Ventoinha 2", value: null }];
+  data.board.temperatures = data.board.voltages = [];
+  assert.equal(texts()[0], "Ventoinha 1: 0 RPM");
+  data.board = { state: "locked", chip: "Chip", temperatures: [], fans: [], voltages: [] };
+  assert.deepEqual(rows().map((row) => [row.value, row.reason]), [[null, "bloqueada pela placa-mãe"]]);
+  assert.deepEqual(boardFacts(data)[1], ["Leitura", "Bloqueada pela placa-mãe"]);
+  data.board = { ...data.board, state: "portable", chip: null };
+  assert.deepEqual(rows(), []);
+  assert.deepEqual(boardFacts(null), []);
 });
 
 test("só oferece ligar a leitura quando falta e depois de esperar o serviço", () => {

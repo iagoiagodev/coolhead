@@ -41,7 +41,7 @@ Cuidados:
 - O app pede administrador ao abrir, antes de qualquer janela (`app/src-tauri/src/admin.rs`). O manifesto continua
   `asInvoker`, porque o Velopack e o Inno abrem o app sem a permissão. Recusado, ele abre sem ela e não repete o pedido.
 - Aberto como administrador, ele roda `coolhead-sensores ligar`, que instala o serviço, o PresentMon dele e, em AMD
-  Ryzen, o PawnIO (se faltar ou for antigo). Faz isso de novo sempre que o serviço faltar, menos se a pessoa desmarcou.
+  Ryzen ou Intel que o Coolhead sabe ler, o PawnIO (se faltar ou for antigo). Faz isso de novo sempre que o serviço faltar, menos se a pessoa desmarcou.
 - Numa conta comum, o sim vem de outra conta. O app não pode rodar nela, com outras configurações: ele devolve o lugar
   e continua na conta da pessoa, sem a permissão. Ali, só o serviço e os ajustes pedem administrador.
 - O app fica numa pasta que a própria pessoa pode mudar, então um programa ruim já rodando na conta dela poderia trocá-lo
@@ -65,7 +65,7 @@ Cuidados:
 | Visual C++ | Dispensado: `+crt-static` em `.cargo/config.toml`. `montar.ps1` para se um programa ainda pedir. |
 | PresentMon | MIT. Já está no projeto, com a licença. |
 | PawnIO | Instalador oficial, sem mudar nada: binário proprietário, [redistribuição permitida; o autor recomenda mandar baixar em pawnio.eu](https://github.com/namazso/PawnIO.Modules/wiki/Using-PawnIO-Modules). Se já houver versão igual ou mais nova, não mexer. Silencioso: `-install -silent`. |
-| Licenças | PresentMon, Figtree, hudhook, MinHook, módulos do PawnIO e o próprio Velopack (MIT). |
+| Licenças | PresentMon, Figtree, hudhook, MinHook, módulos do PawnIO, tabelas do LibreHardwareMonitor (MPL-2.0) e o próprio Velopack (MIT). |
 | RTSS | Não entra. |
 
 O uso de um serviço para ler o PawnIO sem administrador é a

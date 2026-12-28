@@ -1,5 +1,5 @@
 // Dados de EXEMPLO, só para os testes e para ver a tela no navegador com `npm run dev`
-// (`?estado=ok|atencao|quente|semleitura|semplaca|duasplacas|carregando|comecando`). O app de verdade nunca usa isto.
+// (`?estado=ok|atencao|quente|semleitura|semplaca|duasplacas|intel|carregando|comecando`). O app de verdade nunca usa isto.
 import type {
   Metric,
   OpenWindow,
@@ -82,6 +82,19 @@ export function example(options: Options): Snapshot {
       },
     ],
     networks: [{ name: "Rede", received_bytes_per_s: 1e6, sent_bytes_per_s: 1e5 }],
+    board:
+      cpuTemp == null
+        ? { state: "needs_service", chip: null, temperatures: [], fans: [], voltages: [] }
+        : {
+            state: "ready",
+            chip: "Chip de exemplo",
+            temperatures: [{ name: "Sensor 1", value: 36 }],
+            fans: [
+              { name: "Ventoinha 1", value: 780 },
+              { name: "Ventoinha 2", value: 1130 },
+            ],
+            voltages: [{ name: "3,3 V", value: 3.31 }],
+          },
     fps_state: "needs_permission",
     fps: null,
   };
@@ -487,6 +500,10 @@ export const EXAMPLE_INFO: SystemInfo = {
 };
 
 export function demoInfo(state: string | null): SystemInfo {
+  if (state === "intel") {
+    const cpu = { ...EXAMPLE_INFO.cpu, name: "Intel de exemplo", vendor: "GenuineIntel", socket: null };
+    return { ...EXAMPLE_INFO, cpu };
+  }
   if (state !== "duasplacas") return EXAMPLE_INFO;
   const [card] = EXAMPLE_INFO.gpus;
   return {

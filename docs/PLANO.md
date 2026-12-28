@@ -6,7 +6,7 @@
 |---|---|---|
 | Núcleo | `crates/pcmon-core` | Lê sensores e informações do PC. Não sabe nada de tela. |
 | Terminal | `crates/pcmon-cli` | Protótipo e diagnóstico: `info`, `watch`, JSON e CSV. |
-| Serviço dos sensores | `crates/pcmon-service` | `coolhead-sensores.exe`: lê a CPU, os discos e o FPS para o app abrir sem administrador. |
+| Serviço dos sensores | `crates/pcmon-service` | `coolhead-sensores.exe`: lê a CPU, a placa-mãe, os discos e o FPS para o app abrir sem administrador. |
 | Conexão com IA | `crates/pcmon-mcp` | `coolhead-mcp.exe`: a IA abre este programa, que repassa as perguntas ao app aberto. |
 | Janela | `app` | Tauri 2 (Rust) com React e TypeScript. Segue o design aprovado. |
 
@@ -31,8 +31,8 @@ Regra: sensor sem leitura é `None`/`null`, nunca zero nem estimativa escondida.
 | FPS e tempo de quadro | Intel PresentMon (MIT) | Uma vez, para instalar o serviço | Igual ao ritmo do programa de teste em máquina virtual; falta testar com placa de vídeo e jogo ao vivo |
 | Temperatura e saúde dos discos | `DeviceIoControl` do Windows, só leitura (NVMe e SATA) | Uma vez, para instalar o serviço | Conversão testada com dados de exemplo; falta comparar com outro programa |
 | CPU AMD Ryzen: temperatura e consumo | Driver de kernel (PawnIO) | Uma vez, para instalar o serviço | Lê como administrador (80 °C e 71 W no Ryzen 5 5600); serviço instalado ainda sem teste; falta comparar com o HWMonitor |
-| CPU Intel: temperatura e consumo | Driver de kernel (PawnIO) | Sim, para instalar e para ler | A fazer |
-| Placa-mãe: ventoinhas, tensões, temperaturas | Driver de kernel (PawnIO) | Sim, para instalar e para ler | Aprovado, a fazer |
+| CPU Intel: temperatura, limite e consumo | Driver de kernel (PawnIO) | Uma vez, para instalar o serviço | Ainda não testado em hardware real |
+| Placa-mãe: ventoinhas, temperaturas e 3,3 V | Driver de kernel (PawnIO) | Uma vez, para instalar o serviço | Ainda não testado em hardware real |
 | RAM: latências (CL, tRCD...) | Driver de kernel (PawnIO) | Sim, para instalar e para ler | A investigar |
 
 Notas de medição:
@@ -69,6 +69,47 @@ Código em `crates/pcmon-core/src/gpu/`. Só leitura: nenhuma função que muda 
 Outras fontes: [DXCore](https://learn.microsoft.com/windows/win32/dxcore/dxcore-adapter-property-types) (integrada ou não),
 [NVML](https://docs.nvidia.com/deploy/nvml-api/) (`nvmlDeviceGetFanSpeedRPM`).
 
+## Processador Intel
+
+Código em `crates/pcmon-core/src/cpu_driver.rs`, com o módulo oficial `IntelMSR`, que só lê uma lista fechada de registradores.
+
+- Só com o sensor do processador inteiro, que o próprio processador declara ("package thermal", no CPUID). Sem ele: modelo sem leitura.
+- Temperatura: limite do processador (TjMax) menos a distância que o sensor informa. O limite só vale entre 60 e 125 °C.
+- Consumo: diferença do contador de energia entre duas leituras. Contador parado ou valor impossível vira "sem leitura".
+- Velocidade: a dos contadores do Windows, igual em AMD e Intel.
+- Fontes: [manual da Intel, volume 4](https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html)
+  (`IA32_PACKAGE_THERM_STATUS`, `MSR_TEMPERATURE_TARGET`, `MSR_RAPL_POWER_UNIT`, `MSR_PKG_ENERGY_STATUS`) e
+  [IntelMSR.p](https://github.com/namazso/PawnIO.Modules/blob/0.2.12/IntelMSR.p).
+
+## Placa-mãe
+
+Código em `crates/pcmon-core/src/super_io.rs` (o chip) e `board.rs` (o driver), com o módulo oficial `LpcIO`.
+
+- Só chips Nuvoton e ITE reconhecidos pelo número. As tabelas vêm do
+  [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) (MPL-2.0), conferidas com a
+  documentação do Linux para [Nuvoton](https://docs.kernel.org/hwmon/nct6775.html) e [ITE](https://docs.kernel.org/hwmon/it87.html).
+- O chip exige escolher o que ler, então há escrita, mas só para isso: a senha de abrir e fechar a configuração, a parte
+  do chip, o endereço e a página, que volta ao valor de antes. O chip de mentira dos testes reclama de qualquer outra.
+- Fica como está o chip que a placa-mãe travou, desligou ou deixou em outra página. O LibreHardwareMonitor destrava; nós não.
+- Outros programas de monitoramento: a trava `Global\Access_ISABUS.HTP.Method`, pedida nos comentários de
+  [LpcIO.p](https://github.com/namazso/PawnIO.Modules/blob/0.2.12/LpcIO.p), protege cada leitura; o processador AMD usa
+  `Global\Access_PCI`. Espera no máximo 50 ms e, se não conseguir, a leitura falta. A própria placa-mãe pode usar o chip sem
+  essa trava.
+- Nomes genéricos, porque a ligação muda em cada placa-mãe. Ventoinha só aparece depois de girar; parada depois disso é 0 RPM.
+- Tensão: só 3,3 V e 3,3 V em espera, que têm o divisor dentro do chip. As outras têm divisor na placa-mãe e não aparecem.
+- Notebook não é lido: quem cuida das ventoinhas é outro chip, que pode usar os mesmos endereços.
+- Do serviço para o app: `\\.\pipe\CoolheadMais`, uma linha de JSON por segundo. Campo desconhecido é ignorado, então leitura
+  nova não precisa de outro pipe.
+
+### Conferir num PC real (precisa de administrador)
+
+1. Abrir o Coolhead, aceitar o pedido do Windows e esperar 10 s em Avançado.
+2. O grupo Placa-mãe mostra as ventoinhas que giram, entre 200 e 5000 RPM, e 3,3 V entre 3,1 e 3,5 V. Meu PC mostra o chip.
+3. Comparar com o HWiNFO ou com a BIOS: diferença de até 10% no RPM e de 2 °C na temperatura parada.
+4. Com o LibreHardwareMonitor aberto junto, os dois continuam lendo.
+5. Fechar e abrir recusando a permissão: os mesmos números, agora pelo serviço.
+6. Se aparecer um motivo no lugar dos números, anotar o texto e o modelo da placa-mãe.
+
 ## PawnIO: prós e contras
 
 Decisão (27/12/2026): usar o PawnIO, se não houver opção melhor. O SDK de monitoramento
@@ -89,12 +130,13 @@ WinRing0 e parecidos estão fora do projeto.
 ## Serviço dos sensores
 
 Objetivo: abrir sem administrador e já mostrar temperaturas, discos e FPS. O Windows só entrega isso a
-SYSTEM e administradores, então quem lê é um serviço. Vale para qualquer PC de 64 bits; o PawnIO só entra em AMD Ryzen.
+SYSTEM e administradores, então quem lê é um serviço. Vale para qualquer PC de 64 bits; o PawnIO só entra em AMD Ryzen e
+em Intel que o Coolhead sabe ler.
 
 - `coolhead-sensores ligar` copia o arquivo e o PresentMon para `Arquivos de Programas\Coolhead`, cria o serviço
   `CoolheadSensores` e inicia. O app faz isso ao abrir como administrador. `desligar` remove tudo.
 - O app chama `ligar` pelo botão "Ligar leitura" (ou "Atualizar leitura", com um serviço antigo), só se a pessoa clicar.
-- O serviço só envia números, por pipes locais: processador, discos e quadros por processo. Não recebe comando
+- O serviço só envia números, por pipes locais: processador, placa-mãe, discos e quadros por processo. Não recebe comando
   nenhum e recusa outro computador. Sem app conectado, não lê nada.
 - FPS: a própria conexão é o pedido. Com o primeiro app conectado o serviço abre o PresentMon, um só para todos, e
   encerra quando o último sai, quando o serviço para e quando ele cai.

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { THEMES, useMainGpu, useSystemInfo, type Mode, type Sensors, type Settings } from "./hooks";
-import { degrees, diskFacts, gpuNames, partStatus, trace, untested } from "./logic";
+import { boardFacts, degrees, diskFacts, gpuNames, partStatus, trace, untested } from "./logic";
 import { ConnectAi } from "./ConnectAi";
 import { HotkeySettings } from "./HotkeySettings";
 import { PanelSettings } from "./PanelSettings";
@@ -176,6 +176,9 @@ export function ThisPc(props: { sensors: Sensors; fahrenheit: boolean; openSenso
             ["Núcleos", join(info.cpu.cores)],
             ["Threads", join(info.cpu.threads)],
             ["Soquete", join(info.cpu.socket)],
+            ...(info.cpu.vendor === "GenuineIntel"
+              ? [["Leitura", "Ainda não testada num processador Intel real"] as [string, string]]
+              : []),
           ],
         ],
         ...info.gpus.map((gpu): [string, [string, string][]] => {
@@ -197,6 +200,7 @@ export function ThisPc(props: { sensors: Sensors; fahrenheit: boolean; openSenso
             ["Modelo", join(info.board?.product)],
             ["BIOS", join(info.bios?.version)],
             ["Windows", join(info.os)],
+            ...boardFacts(sensors.failed ? null : sensors.data),
           ],
         ],
         [

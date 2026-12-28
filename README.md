@@ -53,9 +53,15 @@ As imagens usam dados de exemplo.
 | Temperatura e saúde dos discos | Administrador e um disco que informe |
 | Placa de vídeo NVIDIA | Driver da NVIDIA |
 | Placa de vídeo AMD ou Intel | Driver do fabricante. **Ainda não testado em hardware real** |
-| Temperatura e consumo do processador | AMD Ryzen e administrador. Intel ainda não |
+| Temperatura e consumo do processador AMD | Ryzen e administrador |
+| Temperatura e consumo do processador Intel | Modelo com sensor do processador inteiro e administrador. **Ainda não testado em hardware real** |
+| Ventoinhas, temperaturas e 3,3 V da placa-mãe | Computador de mesa, chip Nuvoton ou ITE conhecido e administrador. **Ainda não testado em hardware real** |
 | FPS no overlay | Jogo em DirectX 11, de 64 bits |
 | FPS na tela do app, em Jogos e no overlay por cima da janela | Administrador |
+
+Na placa-mãe, o chip não diz o que está ligado em cada entrada. Por isso os nomes são "Ventoinha 1" e "Sensor 1", e uma
+entrada vazia pode mostrar uma temperatura sem sentido. Uma ventoinha aparece depois de girar pela primeira vez. As outras
+tensões não aparecem, porque a conta muda em cada placa-mãe.
 
 Precisa de Windows 10 (1809) ou 11, de 64 bits.
 
@@ -71,9 +77,10 @@ O que falta está no [plano](docs/PLANO.md).
 - Com a conexão de IA ligada, o que a IA lê vai para a empresa dela. A conexão não abre porta de rede, só
   aceita programas do seu usuário neste PC e não passa número de série, caminho de arquivo nem seu nome.
 - Um serviço nosso lê o que o Windows só mostra a administradores: FPS, com o
-  [PresentMon](https://github.com/GameTechDev/PresentMon) da Intel, saúde dos discos e temperatura do processador. Ele
-  só envia números ao app, não recebe comandos e fica parado com o app fechado.
-- A temperatura do processador usa o driver [PawnIO](https://pawnio.eu), instalado só em PCs com AMD Ryzen.
+  [PresentMon](https://github.com/GameTechDev/PresentMon) da Intel, saúde dos discos, processador e placa-mãe. Ele só
+  envia números ao app, não recebe comandos e fica parado com o app fechado.
+- O processador e a placa-mãe usam o driver [PawnIO](https://pawnio.eu), instalado só em PCs com AMD Ryzen ou com um
+  Intel que o Coolhead sabe ler. O Coolhead não muda ventoinha, tensão nem velocidade.
 - O serviço liga e se atualiza quando o Coolhead abre como administrador. Quem desmarca a leitura no instalador fica
   sem ele, até ligar pelo app.
 - Links, programas de IA e o que o Modo Jogo reabre abrem com a sua permissão comum, não como administrador.
@@ -94,7 +101,7 @@ npm install
 npm run tauri dev
 
 # só a tela, no navegador, com dados de exemplo
-npm run dev   # http://localhost:1420/?estado=ok (atencao, quente, semleitura, semplaca, carregando)
+npm run dev   # http://localhost:1420/?estado=ok (atencao, quente, semleitura, semplaca, duasplacas, intel, carregando)
 ```
 
 ```powershell
@@ -117,13 +124,14 @@ O instalador é montado por `installer\montar.ps1`. Detalhes em [docs/INSTALADOR
 
 ## Licença
 
-O código do Coolhead usa a licença [MIT](LICENSE). Os projetos abaixo seguem a própria licença.
+O código do Coolhead usa a licença [MIT](LICENSE), menos `crates/pcmon-core/src/super_io.rs`, que é MPL-2.0. Os projetos abaixo seguem a própria licença.
 
 ## Projetos usados
 
 [Intel PresentMon](https://github.com/GameTechDev/PresentMon) (MIT),
 [PawnIO](https://github.com/namazso/PawnIO) e o
-[módulo para AMD](crates/pcmon-core/pawnio/ORIGEM.md) (LGPL-2.1),
+[módulos para AMD, Intel e placa-mãe](crates/pcmon-core/pawnio/ORIGEM.md) (LGPL-2.1),
+[LibreHardwareMonitor](third_party/librehardwaremonitor/ORIGEM.md) (MPL-2.0), de onde vêm as tabelas dos chips de placa-mãe,
 [ADLX](https://github.com/GPUOpen-LibrariesAndSDKs/ADLX) da AMD (MIT),
 [Level Zero](https://github.com/oneapi-src/level-zero) da Intel (MIT),
 [Tauri](https://tauri.app), [Velopack](https://velopack.io) (MIT),

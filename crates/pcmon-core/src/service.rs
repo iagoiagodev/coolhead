@@ -15,11 +15,11 @@ use windows::Win32::System::Services::{
 use windows::core::w;
 
 use crate::fps_link::FrameServer;
-use crate::{cpu_link, disk_link, fps_link};
+use crate::{cpu_link, disk_link, fps_link, more_link};
 
 /// Aumente só quando o serviço mudar de verdade: cada número novo é um pedido de administrador
 /// para quem já usa. A 1 é a da 0.3.0, que não dizia a versão.
-pub const SERVICE_VERSION: u32 = 2;
+pub const SERVICE_VERSION: u32 = 3;
 pub const PRESENTMON: &str = "PresentMon-2.6.1-x64.exe";
 /// O PresentMon oficial, sem alteração, igual ao de `third_party/presentmon`.
 pub const PRESENTMON_HASH: &str =
@@ -33,6 +33,7 @@ impl Serving {
     pub fn start(folder: &Path) -> Result<Self> {
         cpu_link::serve()?;
         disk_link::serve()?;
+        more_link::serve()?;
         Ok(Self(fps_link::serve(folder.join(PRESENTMON))?))
     }
 

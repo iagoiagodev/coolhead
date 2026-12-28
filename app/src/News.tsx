@@ -5,6 +5,12 @@ import { DEMO } from "./useBench";
 const SEEN_KEY = "coolhead-novidades";
 /** O que mudou em cada versão, em até quatro linhas. */
 const NEWS: Record<string, string[]> = {
+  "0.10.0": [
+    "Placa-mãe: ventoinhas, temperaturas e 3,3 V, nos computadores de mesa com um chip que o Coolhead conhece.",
+    "Processador Intel: temperatura e consumo.",
+    "As duas leituras ainda não foram testadas em peças reais. Achou um número estranho? Conte para a gente.",
+    "Para ligar, aceite o pedido do Windows uma vez.",
+  ],
   "0.9.0": [
     "Placas AMD e Intel: temperatura, uso, memória, velocidade e consumo, quando o driver informa.",
     "Essa leitura ainda não foi testada numa placa AMD ou Intel real.",

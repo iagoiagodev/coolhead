@@ -1,4 +1,4 @@
-//! Leitura de sensores e informações do PC. O FPS e a temperatura da CPU precisam de
+//! Leitura de sensores e informações do PC. O FPS, a temperatura da CPU e a placa-mãe precisam de
 //! administrador ou do serviço do Coolhead. Sem isso, o resto continua funcionando.
 //!
 //! Regra do projeto: um sensor sem leitura é `None`, nunca zero.
@@ -6,6 +6,7 @@
 mod ai_link;
 mod app_window;
 mod apps;
+mod board;
 mod control;
 mod cpu_driver;
 mod cpu_link;
@@ -20,11 +21,14 @@ mod launch;
 mod library;
 mod link;
 mod model;
+mod more_link;
+mod pawnio;
 mod pdh;
 mod sampler;
 mod service;
 mod session;
 mod store;
+mod super_io;
 
 pub use ai_link::{AiAnswer, AiCall, AiClient, AiQuestion, AiTestPart, ai_pipe, ask_app, serve_ai};
 pub use app_window::{AppWindow, Area};

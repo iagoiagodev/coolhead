@@ -206,6 +206,26 @@ fn line(s: &Snapshot) -> String {
     if s.cpu.driver != CpuDriverState::Ready {
         text += &format!(" | driver da CPU: {:?}", s.cpu.driver);
     }
+    let board = &s.board;
+    text += &format!(
+        " | placa-mãe: {:?} {}",
+        board.state,
+        board.chip.as_deref().unwrap_or("")
+    );
+    for (readings, unit) in [
+        (&board.temperatures, " °C"),
+        (&board.fans, " RPM"),
+        (&board.voltages, " V"),
+    ] {
+        for reading in readings {
+            let value = reading.value.map(|v| format!("{v:.2}{unit}"));
+            text += &format!(
+                ", {} {}",
+                reading.name,
+                value.as_deref().unwrap_or("sem leitura")
+            );
+        }
+    }
     text
 }
 
@@ -287,6 +307,7 @@ mod tests {
             gpus: vec![],
             disks: vec![],
             networks: vec![],
+            board: Default::default(),
             fps_state: FpsState::Off,
             fps: None,
         };

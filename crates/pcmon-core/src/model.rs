@@ -1,6 +1,6 @@
 //! Formato dos dados entregues à interface. Espelhado em `app/src/types.ts`.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Snapshot {
@@ -11,6 +11,7 @@ pub struct Snapshot {
     pub gpus: Vec<GpuSample>,
     pub disks: Vec<DiskSample>,
     pub networks: Vec<NetworkSample>,
+    pub board: BoardSample,
     pub fps_state: FpsState,
     /// `None` também quando nenhum programa está desenhando quadros.
     pub fps: Option<FpsSample>,
@@ -23,7 +24,8 @@ pub struct CpuSample {
     pub threads: Vec<ThreadSample>,
     /// Vem do driver PawnIO, assim como o consumo. `driver` diz o motivo quando falta.
     pub temperature_c: Option<f64>,
-    /// Limite que a AMD publica para este modelo. `None` quando o modelo não está na lista.
+    /// Limite que a AMD publica para este modelo, ou que o processador Intel informa. `None` quando
+    /// ninguém diz.
     pub temperature_max_c: Option<f64>,
     pub power_w: Option<f64>,
     pub driver: CpuDriverState,
@@ -37,7 +39,7 @@ pub enum CpuDriverState {
     NotInstalled,
     /// O driver só aceita administradores e o serviço do Coolhead ainda não está ligado.
     NeedsService,
-    /// Por enquanto só AMD Ryzen é lido.
+    /// Nem AMD Ryzen, nem Intel com sensor do processador inteiro.
     UnsupportedCpu,
     Failed,
 }
@@ -166,6 +168,54 @@ pub enum DiskHealthState {
     NotReported,
     /// Desligado para poupar energia. Perguntar o acordaria.
     Asleep,
+    Failed,
+}
+
+/// O chip de sensores da placa-mãe. `state` diz o motivo quando falta.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BoardSample {
+    pub state: BoardState,
+    pub chip: Option<String>,
+    /// Só as entradas que respondem algo plausível. O chip não sabe o que está ligado em cada uma.
+    pub temperatures: Vec<BoardReading>,
+    /// Em RPM. Só as que já giraram.
+    pub fans: Vec<BoardReading>,
+    /// Só as que têm um divisor conhecido, dentro do próprio chip.
+    pub voltages: Vec<BoardReading>,
+}
+
+impl BoardSample {
+    pub(crate) fn without(state: BoardState) -> Self {
+        Self {
+            state,
+            ..Default::default()
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BoardReading {
+    pub name: String,
+    pub value: Option<f64>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BoardState {
+    Ready,
+    NotInstalled,
+    /// Só o serviço do Coolhead consegue ler.
+    #[default]
+    NeedsService,
+    /// Notebook ou tablet.
+    Portable,
+    UnknownChip,
+    /// A placa-mãe travou o chip, e o Coolhead não destrava.
+    Locked,
+    /// Também um motivo que só um serviço mais novo conhece.
+    #[serde(other)]
     Failed,
 }
 

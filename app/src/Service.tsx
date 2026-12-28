@@ -59,7 +59,7 @@ export function ServiceCard({ close }: { close: (refused: boolean) => void }) {
         <Cunha size={26} mouth="open" />
         Atualizar a leitura do PC
       </h2>
-      <p>Com ela, o Coolhead mostra o FPS e a saúde dos discos mesmo sem administrador.</p>
+      <p>Com ela, o Coolhead mostra o FPS, a placa-mãe e a saúde dos discos mesmo sem administrador.</p>
       <p role="status">
         {step === "pedindo"
           ? TURNING_ON

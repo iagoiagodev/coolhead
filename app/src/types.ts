@@ -11,7 +11,7 @@ export interface Snapshot {
     clock_mhz: Reading;
     threads: { index: number; usage_pct: Reading; clock_mhz: Reading }[];
     temperature_c: Reading;
-    /** Limite que a AMD publica para este modelo. */
+    /** O que a AMD publica para este modelo, ou o que o processador Intel informa. */
     temperature_max_c: Reading;
     power_w: Reading;
     driver: "ready" | "not_installed" | "needs_service" | "unsupported_cpu" | "failed";
@@ -48,6 +48,7 @@ export interface Snapshot {
     health: DiskHealth | null;
   }[];
   networks: { name: string; received_bytes_per_s: Reading; sent_bytes_per_s: Reading }[];
+  board: BoardSample;
   fps_state: "off" | "ready" | "needs_permission" | "failed";
   /** null também quando nenhum programa está desenhando quadros. */
   fps: {
@@ -57,6 +58,27 @@ export interface Snapshot {
     frame_time_ms: number;
     low_1pct_fps: Reading;
   } | null;
+}
+
+/** O chip de sensores da placa-mãe. Os nomes já vêm prontos, e são genéricos. */
+export interface BoardSample {
+  state:
+    | "ready"
+    | "not_installed"
+    | "needs_service"
+    | "portable"
+    | "unknown_chip"
+    | "locked"
+    | "failed";
+  chip: Text;
+  temperatures: BoardReading[];
+  /** Em RPM. */
+  fans: BoardReading[];
+  voltages: BoardReading[];
+}
+export interface BoardReading {
+  name: string;
+  value: Reading;
 }
 
 export interface DiskHealth {

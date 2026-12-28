@@ -54,7 +54,7 @@ export function Advanced({ sensors, fahrenheit }: { sensors: Sensors; fahrenheit
         ) : (
           <>
             {needsService(data, points) && !partStatus("cpu", data, points, failed).canTurnOn && (
-              <TurnOn note="O FPS e a saúde dos discos precisam da permissão do Windows." />
+              <TurnOn note="Parte dos sensores precisa da permissão do Windows." />
             )}
             <table>
               <thead>

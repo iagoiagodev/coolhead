@@ -129,6 +129,14 @@ async function overlay() {
   await call("pick_window", { id: null });
 }
 
+async function board() {
+  // A máquina virtual não tem chip de sensores: tem de dizer o motivo, sem número nenhum.
+  const { board, cpu } = await latest();
+  const numbers = [...board.temperatures, ...board.fans, ...board.voltages];
+  check("placa-mãe: motivo, sem número inventado", board.state !== "ready" && !numbers.length, JSON.stringify(board));
+  check("placa-mãe: o serviço respondeu", board.state !== "needs_service", `processador: ${JSON.stringify({ ...cpu, threads: undefined })}`);
+}
+
 async function disks() {
   const { disks } = await latest();
   // Um disco virtual pode não informar nada: o que não pode é virar zero.
@@ -181,7 +189,7 @@ async function refusals() {
     const { status: code } = spawnSync(`${app}\\coolhead-sensores.exe`, ["ligar"]);
     check("PresentMon trocado: o serviço recusa", code === 1, `código ${code}`);
   });
-  check("depois das recusas, o serviço continua", status() === "Running" && command().endsWith("servico 2"));
+  check("depois das recusas, o serviço continua", status() === "Running" && command().endsWith("servico 3"));
   check("e o FPS também", await until(measured, 40));
   const { status: code } = spawnSync(`${app}\\coolhead-sensores.exe`, ["ligar"]);
   check("ligar de novo com os arquivos certos", code === 0 && status() === "Running", `código ${code}`);
@@ -224,12 +232,13 @@ await finish(async () => {
   await until(() => parents().includes("Coolhead.exe"), 40);
   powershell("Get-Process Coolhead | ForEach-Object { [void]$_.CloseMainWindow() }");
   check("fechar o app administrador encerra o PresentMon e a sessão", await stopped(), names());
-  check("serviço na versão nova", status() === "Running" && command().endsWith("servico 2"), command());
+  check("serviço na versão nova", status() === "Running" && command().endsWith("servico 3"), command());
   check("PresentMon na pasta do serviço", existsSync(`${SERVICE}\\PresentMon-2.6.1-x64.exe`));
   await fps();
   await recording();
   await overlay();
   await disks();
+  await board();
   await endings();
   await refusals();
   await leaving();

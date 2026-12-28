@@ -9,20 +9,22 @@ use anyhow::{Context, Result, bail};
 use sysinfo::System;
 
 use crate::apps::{has_exited, open};
+use crate::board::BoardReader;
 use crate::cpu_driver::{CpuDriver, temperature_max_c};
 use crate::cpu_link::{CpuLink, Reading};
 use crate::disk_link::DiskLink;
 use crate::fps::FpsReader;
 use crate::gpu::GpuReader;
 use crate::model::{
-    CpuDriverState, CpuSample, DiskSample, FpsState, MemorySample, NetworkSample, Snapshot,
-    ThreadSample,
+    BoardSample, BoardState, CpuDriverState, CpuSample, DiskSample, FpsState, MemorySample,
+    NetworkSample, Snapshot, ThreadSample,
 };
+use crate::more_link::{More, MoreLink};
 use crate::pdh::{Counter, Query};
 use crate::session::{Game, PcSetup, Recording, RecordingStatus, Session};
 
 const TOTAL: &str = "_Total";
-const CPU_RETRY: Duration = Duration::from_secs(3);
+const DRIVER_RETRY: Duration = Duration::from_secs(3);
 
 pub struct Sampler {
     query: Query,
@@ -40,8 +42,11 @@ pub struct Sampler {
     /// Só quando o app não pode abrir o driver.
     cpu_link: Option<CpuLink>,
     /// Última procura pelo driver, enquanto ele falta: ele pode ser instalado com o app aberto.
-    cpu_checked: Instant,
+    driver_checked: Instant,
     cpu_max_c: Option<f64>,
+    board: BoardReader,
+    /// Só quando o app não pode abrir o driver.
+    more_link: Option<MoreLink>,
     disk_link: DiskLink,
     fps: Result<FpsReader, FpsState>,
     /// O jogo da gravação em andamento, para saber quando ele fecha.
@@ -57,6 +62,8 @@ impl Sampler {
     pub fn new(presentmon: Option<&Path>) -> Result<Self> {
         let query = Query::new()?;
         let cpu_driver = CpuDriver::open();
+        let cpu_state = cpu_driver.state();
+        let board = BoardReader::open();
         let mut sampler = Self {
             // Tempo ocupado. % Processor Utility infla o uso quando o turbo está ativo.
             cpu_usage: query.add(r"\Processor Information(*)\% Processor Time"),
@@ -70,10 +77,12 @@ impl Sampler {
             query,
             system: System::new()?,
             gpu: GpuReader::new(),
-            cpu_link: (cpu_driver.state() == CpuDriverState::NeedsService).then(CpuLink::new),
+            cpu_link: (cpu_state == CpuDriverState::NeedsService).then(CpuLink::new),
+            cpu_max_c: temperature_max_c().or(cpu_driver.temperature_max_c()),
             cpu_driver,
-            cpu_checked: Instant::now(),
-            cpu_max_c: temperature_max_c(),
+            driver_checked: Instant::now(),
+            more_link: needs_service(cpu_state, board.state()).then(MoreLink::new),
+            board,
             disk_link: DiskLink::new(),
             fps: presentmon.map_or(Err(FpsState::Off), |exe| {
                 FpsReader::start(exe).map_err(|_| FpsState::Failed)
@@ -94,9 +103,11 @@ impl Sampler {
             Ok(reader) => reader.sample(),
             Err(state) => (*state, None),
         };
+        self.find_driver();
+        let more = self.more_link.as_ref().and_then(MoreLink::latest);
         let snapshot = Snapshot {
             timestamp_ms: unix_ms(),
-            cpu: self.cpu(),
+            cpu: self.cpu(more.as_ref()),
             memory: MemorySample {
                 total_bytes: self.system.total_memory(),
                 used_bytes: self.system.used_memory(),
@@ -105,6 +116,7 @@ impl Sampler {
             gpus: self.gpu.sample(),
             disks: self.disks(),
             networks: self.networks(),
+            board: self.board(more),
             fps_state,
             fps,
         };
@@ -193,21 +205,35 @@ impl Sampler {
         }
     }
 
-    fn find_cpu_driver(&mut self) {
-        if self.cpu_driver.state() != CpuDriverState::NotInstalled
-            || self.cpu_checked.elapsed() < CPU_RETRY
-        {
+    fn find_driver(&mut self) {
+        let no_cpu = self.cpu_driver.state() == CpuDriverState::NotInstalled;
+        let no_board = self.board.state() == BoardState::NotInstalled;
+        if !(no_cpu || no_board) || self.driver_checked.elapsed() < DRIVER_RETRY {
             return;
         }
-        self.cpu_checked = Instant::now();
-        self.cpu_driver = CpuDriver::open();
-        if self.cpu_driver.state() == CpuDriverState::NeedsService {
+        self.driver_checked = Instant::now();
+        if no_cpu {
+            self.cpu_driver = CpuDriver::open();
+            self.cpu_max_c = self.cpu_max_c.or(self.cpu_driver.temperature_max_c());
+        }
+        if no_board {
+            self.board = BoardReader::open();
+        }
+        let cpu = self.cpu_driver.state();
+        if self.cpu_link.is_none() && cpu == CpuDriverState::NeedsService {
             self.cpu_link = Some(CpuLink::new());
+        }
+        if self.more_link.is_none() && needs_service(cpu, self.board.state()) {
+            self.more_link = Some(MoreLink::new());
         }
     }
 
-    fn cpu(&mut self) -> CpuSample {
-        self.find_cpu_driver();
+    fn board(&mut self, more: Option<More>) -> BoardSample {
+        more.and_then(|more| more.board)
+            .unwrap_or_else(|| self.board.sample())
+    }
+
+    fn cpu(&mut self, more: Option<&More>) -> CpuSample {
         let usage = self.query.values(self.cpu_usage);
         let performance = self.query.values(self.cpu_performance);
         let base = self.query.values(self.cpu_base_clock);
@@ -245,7 +271,7 @@ impl Sampler {
                 })
                 .collect(),
             temperature_c: chip.temperature_c,
-            temperature_max_c: self.cpu_max_c,
+            temperature_max_c: self.cpu_max_c.or(more.and_then(|more| more.cpu_max_c)),
             power_w: chip.power_w,
             driver: chip.state,
         }
@@ -279,6 +305,10 @@ impl Sampler {
             })
             .collect()
     }
+}
+
+fn needs_service(cpu: CpuDriverState, board: BoardState) -> bool {
+    cpu == CpuDriverState::NeedsService || board == BoardState::NeedsService
 }
 
 fn unix_ms() -> u64 {

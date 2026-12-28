@@ -40,7 +40,7 @@ await finish(async () => {
 
   // Mesmo recusado antes: com o app aberto como administrador, não há o que perguntar.
   await reopen(false);
-  check("aberto como administrador, atualiza o serviço sozinho", await until(() => /^Running.* servico 2$/.test(service()), 60), service());
+  check("aberto como administrador, atualiza o serviço sozinho", await until(() => /^Running.* servico 3$/.test(service()), 60), service());
   check("PresentMon ao lado do serviço", existsSync(PRESENTMON));
   check("sem convite", await until(async () => !(await text()).includes(CARD), 20));
   await reopen(true);

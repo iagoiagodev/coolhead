@@ -1,5 +1,5 @@
-//! Serviço "Coolhead Sensores": lê o processador, os discos e o FPS para o app abrir sem
-//! administrador.
+//! Serviço "Coolhead Sensores": lê o processador, a placa-mãe, os discos e o FPS para o app
+//! abrir sem administrador.
 //!
 //! `coolhead-sensores ligar` instala e inicia; `desligar` para e remove. Os dois pedem administrador.
 //! `remover` é para o desinstalador do app: mostra o pedido do Windows e chama `desligar`.
@@ -293,7 +293,7 @@ fn replace(
 /// O texto da lista de serviços do Windows, e voltar sozinho se cair.
 fn describe(service: &Handle) -> Result<()> {
     let mut text = HSTRING::from(
-        "Lê o processador, os discos e o FPS para o Coolhead. Só envia números e não recebe ordens.",
+        "Lê o processador, a placa-mãe, os discos e o FPS para o Coolhead. Só envia números e não recebe ordens.",
     )
     .to_vec();
     text.push(0);

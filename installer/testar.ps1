@@ -64,7 +64,7 @@ Add-Content "$Out\maquina.txt" "sem WebView2 antes de instalar: $without"
 $code = Invoke-Limited $Setup '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$Out\setup.log`"" 420
 Test-Step 'instala' ($code -eq 0) "código $code"
 Test-Step 'WebView2' ([bool](Get-WebView)) (Get-WebView)
-foreach ($file in 'Coolhead.exe', 'coolhead-sensores.exe', 'coolhead_ingame.dll', 'coolhead-mcp.exe', 'coolhead-ajustes.exe', 'PawnIO_setup.exe', 'presentmon', 'licencas\Bibliotecas.txt') {
+foreach ($file in 'Coolhead.exe', 'coolhead-sensores.exe', 'coolhead_ingame.dll', 'coolhead-mcp.exe', 'coolhead-ajustes.exe', 'PawnIO_setup.exe', 'presentmon', 'licencas\Bibliotecas.txt', 'licencas\LibreHardwareMonitor.txt') {
     Test-Step "arquivo $file" (Test-Path "$current\$file")
 }
 $entry = @(Get-Entry)
@@ -75,14 +75,15 @@ Test-Step 'guarda a escolha da leitura' ((Get-ItemProperty HKCU:\Software\Coolhe
 Start-Process "$current\Coolhead.exe"
 Test-Open 'instalado'
 $null = Wait-Until { (Get-Service CoolheadSensores -ErrorAction Ignore).Status -eq 'Running' -and -not (Get-ChildItem $service -File | Where-Object Name -notin 'coolhead-sensores.exe', 'PresentMon-2.6.1-x64.exe') } 60
-$amd = (Get-CimInstance Win32_Processor).Manufacturer -eq 'AuthenticAMD'
+$maker = @((Get-CimInstance Win32_Processor).Manufacturer)[0]
 $sensors = Get-Service CoolheadSensores -ErrorAction Ignore
 Test-Step 'serviço dos sensores liga sozinho' ($sensors -and $sensors.Status -eq 'Running') "$($sensors.Status)"
 foreach ($file in 'coolhead-sensores.exe', 'PresentMon-2.6.1-x64.exe') { Test-Step "arquivo do serviço $file" (Test-Path "$service\$file") }
 Test-Step 'nenhuma cópia de instalação sobrando' (-not (Get-ChildItem $service -File | Where-Object Name -notin 'coolhead-sensores.exe', 'PresentMon-2.6.1-x64.exe'))
 # O PawnIO só serve aos processadores que o Coolhead sabe ler.
 $driver = Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO'
-if ($amd) { Write-Host "AMD, com PawnIO: $driver" } else { Test-Step 'processador sem leitura: sem PawnIO' (-not $driver) }
+# Numa máquina virtual, um Intel pode não ter o sensor, e aí o driver não entra.
+if ($maker -in 'AuthenticAMD', 'GenuineIntel') { Write-Host "$maker, com PawnIO: $driver" } else { Test-Step 'processador sem leitura: sem PawnIO' (-not $driver) }
 
 # A ligação com a IA: responder ao cumprimento já prova que o programa roda aqui.
 $hello = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"teste","version":"1"}}}'

@@ -5,8 +5,8 @@ use std::collections::VecDeque;
 
 use pcmon_bench::{Outcome, Part, Score};
 use pcmon_core::{
-    AppKind, AppSample, CpuDriverState, DiskHealthState, GpuSample, GpuSource, GpuVendor, Range,
-    Snapshot, SystemInfo,
+    AppKind, AppSample, BoardReading, BoardSample, BoardState, CpuDriverState, DiskHealthState,
+    GpuSample, GpuSource, GpuVendor, Range, Snapshot, SystemInfo,
 };
 use serde_json::{Value, json};
 
@@ -224,11 +224,53 @@ impl Readings {
                 "usada_gb": gigabytes(Some(memory.used_bytes)),
                 "total_gb": gigabytes(Some(memory.total_bytes)),
             },
+            "placa_mae": board(&snapshot.board, privacy),
             "discos": disks,
             "fps": game,
             "ultimos_minutos_cobrem_segundos": self.points.len(),
         })))
     }
+}
+
+fn board(board: &BoardSample, privacy: &Privacy) -> Value {
+    let list = |readings: &[BoardReading], digits: i32| -> Vec<Value> {
+        let scale = 10f64.powi(digits);
+        readings
+            .iter()
+            .map(|reading| {
+                json!({
+                    "nome": privacy.safe(&reading.name),
+                    "valor": reading.value.map(|value| (value * scale).round() / scale),
+                })
+            })
+            .collect()
+    };
+    let mut answer = json!({
+        "chip_de_sensores": privacy.maybe(board.chip.as_ref()),
+        "temperaturas_c": list(&board.temperatures, 1),
+        "ventoinhas_rpm": list(&board.fans, 0),
+        "tensoes_v": list(&board.voltages, 2),
+        "observacao": "Os nomes são genéricos: o chip não diz o que está ligado em cada entrada, e uma \
+                       entrada vazia pode mostrar uma temperatura sem sentido.",
+    });
+    if board.state != BoardState::Ready {
+        answer["sem_leitura_porque"] = match board.state {
+            BoardState::NotInstalled => {
+                "Falta instalar o PawnIO, que o Coolhead usa para ler a placa-mãe."
+            }
+            BoardState::NeedsService => "Falta ligar a leitura pelo aplicativo do Coolhead.",
+            BoardState::Portable => "O Coolhead não lê a placa-mãe de notebooks.",
+            BoardState::UnknownChip => {
+                "O Coolhead não reconheceu o chip de sensores desta placa-mãe."
+            }
+            BoardState::Locked => {
+                "A placa-mãe bloqueia o chip de sensores, e o Coolhead não desbloqueia."
+            }
+            BoardState::Ready | BoardState::Failed => NO_READING,
+        }
+        .into();
+    }
+    answer
 }
 
 fn no_disk_reading(state: Option<DiskHealthState>) -> &'static str {
@@ -508,6 +550,7 @@ mod tests {
             }],
             disks: Vec::new(),
             networks: Vec::new(),
+            board: Default::default(),
             fps_state: Default::default(),
             fps: None,
         };
@@ -548,6 +591,20 @@ mod tests {
                 received_bytes_per_s: None,
                 sent_bytes_per_s: None,
             }],
+            board: BoardSample {
+                state: BoardState::Ready,
+                fans: vec![
+                    BoardReading {
+                        name: "Ventoinha 1".into(),
+                        value: Some(0.0),
+                    },
+                    BoardReading {
+                        name: "Ventoinha 2".into(),
+                        value: None,
+                    },
+                ],
+                ..Default::default()
+            },
             fps_state: Default::default(),
             fps: None,
         };
@@ -568,6 +625,9 @@ mod tests {
         assert_eq!(cpu["ultimos_minutos"]["temperatura_c"], Value::Null);
         assert_eq!(cpu["ultimos_minutos"]["uso_pct"]["media"], 20.0);
         assert_eq!(cpu["ultimos_minutos"]["uso_pct"]["maximo"], 30.0);
+        let fans = &sent["placa_mae"]["ventoinhas_rpm"];
+        assert_eq!(fans[0]["valor"], 0.0);
+        assert_eq!(fans[1]["valor"], Value::Null);
         readings.add(None);
         assert_eq!(readings.sensors(&privacy()), None);
     }

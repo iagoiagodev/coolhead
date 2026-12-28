@@ -450,6 +450,7 @@ mod tests {
             gpus: Vec::new(),
             disks: Vec::new(),
             networks: Vec::new(),
+            board: Default::default(),
             fps_state: FpsState::Off,
             fps: None,
         }
