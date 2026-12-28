@@ -25,7 +25,7 @@ Regra: sensor sem leitura é `None`/`null`, nunca zero nem estimativa escondida.
 | Discos: atividade, leitura, escrita | Contadores do Windows (PDH) | Não | Funciona |
 | Rede: download e upload | Contadores do Windows (PDH) | Não | Funciona |
 | CPU, placa-mãe, BIOS, pentes de RAM, discos | CPUID e WMI | Não | Funciona |
-| FPS e tempo de quadro | Intel PresentMon (MIT) | Uma vez, para instalar o serviço | O serviço mede e o app mostra; falta testar com jogo ao vivo |
+| FPS e tempo de quadro | Intel PresentMon (MIT) | Uma vez, para instalar o serviço | Igual ao ritmo do programa de teste em máquina virtual; falta testar com placa de vídeo e jogo ao vivo |
 | Temperatura e saúde dos discos | `DeviceIoControl` do Windows, só leitura (NVMe e SATA) | Uma vez, para instalar o serviço | Conversão testada com dados de exemplo; falta comparar com outro programa |
 | CPU AMD Ryzen: temperatura e consumo | Driver de kernel (PawnIO) | Uma vez, para instalar o serviço | Lê como administrador (80 °C e 71 W no Ryzen 5 5600); serviço instalado ainda sem teste; falta comparar com o HWMonitor |
 | CPU Intel: temperatura e consumo | Driver de kernel (PawnIO) | Sim, para instalar e para ler | A fazer |

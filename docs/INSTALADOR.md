@@ -3,9 +3,11 @@
 Objetivo: releases com um setup que funciona sem internet e instala tudo.
 Montar: `installer\montar.ps1` (sai em `target\instalador\Coolhead-Setup.exe`).
 
-Testado em 28/12/2026 com a versão 0.3.0 numa máquina limpa do GitHub Actions (Windows Server 2025, sem WebView2):
-instalar, ligar o serviço dos sensores com o PawnIO (em AMD), abrir, responder à IA, atualizar para 0.3.1 e desinstalar sem sobras. Repita com o fluxo
-"Testar instalador" (`installer/testar.ps1`), que aceita um release em rascunho.
+Testado em 28/12/2026 com a versão 0.4.0, duas vezes, em máquinas limpas do GitHub Actions (Windows Server 2025 sem
+WebView2, em AMD e Intel; Windows 11 ARM só para os ajustes). Passaram: instalar, FPS igual ao do nosso programa de teste
+(na tela, na gravação e no overlay), resposta dos discos, queda do app e do serviço, arquivo trocado, vir da 0.3.0 com o
+serviço antigo e desinstalar sem sobras. Essas máquinas não têm placa de vídeo nem disco físico: falta ver isso num PC real.
+Repita com o fluxo "Testar instalador", que aceita um release em rascunho.
 
 A busca de atualização também passou, com um servidor local imitando o GitHub: achar, baixar, trocar de versão e reabrir.
 
