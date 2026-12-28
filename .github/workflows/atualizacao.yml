@@ -1,0 +1,36 @@
+# Instala um release publicado e confere se ele se atualiza sozinho para o mais recente. Não publica nada.
+name: Testar atualização
+on:
+  workflow_dispatch:
+    inputs:
+      de:
+        description: Etiqueta do release antigo
+        required: true
+      para:
+        description: Versão esperada depois, sem o v
+        required: true
+permissions:
+  contents: read
+jobs:
+  atualizar:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Baixar o instalador antigo
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.de }}
+        run: gh release download "$env:TAG" --repo "$env:GITHUB_REPOSITORY" --pattern Coolhead-Setup.exe --dir baixado
+      - name: Instalar e esperar a atualização
+        env:
+          PARA: ${{ inputs.para }}
+        run: ./installer/testar-atualizacao.ps1 -Setup baixado/Coolhead-Setup.exe -Expected "$env:PARA" -Out resultado
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: atualizacao
+          path: resultado
+          retention-days: 7
