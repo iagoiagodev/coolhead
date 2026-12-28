@@ -1,8 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useState } from "react";
 import type { Now, SessionsInfo } from "./played";
 import { DEMO } from "./useBench";
+import { whileShown } from "./whileShown";
 
 /** As partidas guardadas e o que acontece agora. */
 export function useSessions() {
@@ -15,7 +15,7 @@ export function useSessions() {
       void import("./demo").then(({ demoSessions }) => setInfo(demoSessions(state)));
       return;
     }
-    const listener = listen<Now>("sessions", ({ payload }) =>
+    const listener = whileShown<Now>("sessions", (payload) =>
       setInfo((old) => old && { ...old, now: payload }),
     );
     return () => void listener.then((stop) => stop());

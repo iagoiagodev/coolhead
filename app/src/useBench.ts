@@ -1,7 +1,7 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useState } from "react";
 import type { BenchView, Outcome, PcSetup, TestPart } from "./bench";
+import { whileShown } from "./whileShown";
 
 export const DEMO = import.meta.env.DEV && !isTauri();
 
@@ -42,7 +42,7 @@ export function useBench(wantPc: boolean) {
       });
       return;
     }
-    const listener = listen<BenchView>("bench", ({ payload }) => {
+    const listener = whileShown<BenchView>("bench", (payload) => {
       setInfo((old) => old && { ...old, view: payload });
       if (!payload.run) void load();
     });

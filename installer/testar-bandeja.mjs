@@ -26,7 +26,10 @@ async function minimized(what) {
   check(what, seen.state === "bandeja" && seen.icon.startsWith("sim") && seen.ids === id, say(seen));
 }
 async function returned(what, state = "normal") {
-  const seen = await becomes(state);
+  await becomes(state);
+  // O segundo Coolhead dá o recado ao primeiro e leva um instante para sair.
+  await until(() => look().ids === id, 10);
+  const seen = look();
   check(what, seen.state === state && seen.ids === id && (state !== "normal" || seen.place === place), say(seen));
   await until(() => look().front, 5);
   check("  e vem para a frente", look().front);

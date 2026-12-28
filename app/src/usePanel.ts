@@ -1,5 +1,4 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   setLayout,
@@ -11,6 +10,7 @@ import {
   type PanelGame,
   type PanelInfo,
 } from "./panel";
+import { whileShown } from "./whileShown";
 
 const DEMO = import.meta.env.DEV && !isTauri();
 
@@ -32,7 +32,7 @@ export function usePanel(fahrenheit: boolean) {
     const receive = (next: PanelInfo) => {
       if (pending.current === 0) setInfo(next);
     };
-    const listener = listen<PanelInfo>("panel", ({ payload }) => receive(payload));
+    const listener = whileShown<PanelInfo>("panel", receive);
     // Sem os nomes deste teclado, ficam os do brasileiro.
     void invoke<Record<number, string>>("key_names")
       .then(setLayout, () => {})

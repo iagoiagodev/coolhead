@@ -38,10 +38,11 @@ const FIRST: u32 = WM_APP + 4;
 /// Enter ou espaço com o ícone escolhido pelo teclado. O `windows` não traz este número.
 const NIN_KEYSELECT: u32 = NIN_SELECT | NINF_KEY;
 
-const RETRY: usize = 1;
-const RETRY_MS: u32 = 2_000;
-/// Depois disto sem ícone, a janela volta para a barra de tarefas.
-const RETRIES: u32 = 5;
+/// Um Explorer que acabou de abrir pode perder o ícone sem avisar, então ele é conferido sempre.
+const WATCH: usize = 1;
+const WATCH_MS: u32 = 3_000;
+/// Depois destas conferências sem ícone, a janela volta para a barra de tarefas.
+const PATIENCE: u32 = 4;
 
 const OPEN: u32 = 1;
 const OVERLAY: u32 = 2;
@@ -83,7 +84,7 @@ struct Icon {
     taskbar: u32,
     picture: Cell<HICON>,
     named: Cell<bool>,
-    retries: Cell<u32>,
+    missing: Cell<u32>,
 }
 
 thread_local! {
@@ -113,12 +114,14 @@ pub fn start(app: AppHandle, panel: Arc<Panel>, data: PathBuf) -> (Arc<Tray>, Jo
             taskbar: unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) },
             picture: Cell::default(),
             named: Cell::new(true),
-            retries: Cell::new(0),
+            missing: Cell::new(0),
         };
         icon.accept_messages();
         CURRENT.with(|current| {
             let icon = current.get_or_init(|| icon);
             icon.ensure();
+            // SAFETY: a janela é desta thread.
+            unsafe { SetTimer(Some(window), WATCH, WATCH_MS, None) };
         });
         let mut message = MSG::default();
         // SAFETY: a mensagem vive durante o laço, que é da thread dona da janela.
@@ -206,10 +209,9 @@ impl Icon {
             WM_DISPLAYCHANGE | WM_DPICHANGED => {
                 self.ensure();
             }
-            WM_TIMER if w.0 == RETRY => self.retry(),
+            WM_TIMER if w.0 == WATCH => self.watch(),
             _ if message == self.taskbar => {
-                self.retries.set(0);
-                self.retry();
+                self.ensure();
             }
             _ => return false,
         }
@@ -255,18 +257,12 @@ impl Icon {
         tell(NIM_DELETE, &identity(self.window, self.named.get()));
     }
 
-    /// O Explorer pode demorar a aceitar o ícone logo depois de voltar.
-    fn retry(&self) {
-        // SAFETY: a janela é desta thread.
-        let _ = unsafe { KillTimer(Some(self.window), RETRY) };
-        if self.ensure() {
-            return;
+    fn watch(&self) {
+        if tell(NIM_MODIFY, &identity(self.window, self.named.get())) || self.ensure() {
+            return self.missing.set(0);
         }
-        self.retries.set(self.retries.get() + 1);
-        if self.retries.get() < RETRIES {
-            // SAFETY: igual acima.
-            unsafe { SetTimer(Some(self.window), RETRY, RETRY_MS, None) };
-        } else {
+        self.missing.set(self.missing.get() + 1);
+        if self.missing.get() == PATIENCE {
             show_in_taskbar(&self.app);
         }
     }
