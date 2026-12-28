@@ -1,4 +1,4 @@
-// Testar antes e depois: a regra e os textos. Sem React, para dar para testar.
+// Testar FPS no jogo, com e sem a mudança: a regra e os textos. Sem React, para dar para testar.
 // Os tipos são o espelho de app/src-tauri/src/comparison.rs. `null` significa "sem leitura".
 import { count, TEXTS, type TweakId, type TweaksInfo } from "./tweaks.ts";
 

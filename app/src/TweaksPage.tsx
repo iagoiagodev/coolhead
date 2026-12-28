@@ -441,7 +441,7 @@ function List(props: {
                   className="button large"
                   onClick={() => props.test({ kind: "tweaks", tweaks: testable })}
                 >
-                  Testar no jogo
+                  Testar FPS no jogo
                 </button>
               )}
               <button
@@ -731,7 +731,7 @@ function Changes(props: {
           <header>
             <span>
               <h2>Fez diferença?</h2>
-              <small>Grave o mesmo trecho do jogo com e sem os ajustes e compare.</small>
+              <small>Meça o FPS no mesmo trecho do jogo, com e sem os ajustes, e compare.</small>
             </span>
             {testable.length > 0 && (
               <button
@@ -739,7 +739,7 @@ function Changes(props: {
                 className="button"
                 onClick={() => props.test({ kind: "tweaks", tweaks: testable.map(({ tweak }) => tweak) })}
               >
-                Testar antes e depois
+                Testar FPS no jogo
               </button>
             )}
           </header>

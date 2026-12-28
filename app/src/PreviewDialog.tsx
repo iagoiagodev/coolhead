@@ -58,7 +58,7 @@ export function PreviewDialog(props: {
                     : LOCKED,
                 ]
               : []),
-            ["escudo", "Ver aqui não muda nada no PC."],
+            ["escudo", "É só uma prévia: não muda nada no PC e não mede o FPS."],
           ]}
         />
       </div>

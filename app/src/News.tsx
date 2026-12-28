@@ -5,6 +5,12 @@ import { DEMO } from "./useBench";
 const SEEN_KEY = "coolhead-novidades";
 /** O que mudou em cada versão, em até quatro linhas. */
 const NEWS: Record<string, string[]> = {
+  "0.7.2": [
+    "Testar FPS no jogo: é o novo nome de Testar antes e depois, que mede de verdade.",
+    "Ver antes e depois é só a prévia: mostra como fica, sem mudar nada.",
+    "Marque ajustes em vários grupos e aplique tudo de uma vez.",
+    "Conectar IA: um só botão para ligar e uma só chave para desligar.",
+  ],
   "0.7.1": [
     "Conectar IA: um só botão para ligar e uma só chave para desligar.",
     "Marque ajustes em vários grupos e aplique tudo de uma vez.",

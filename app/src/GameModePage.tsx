@@ -162,7 +162,7 @@ export function GameModePage(props: { mode: GameMode; turnOn: () => void; test: 
             quando o Coolhead abrir de novo.
           </p>
           <button type="button" className="button main" disabled={nothing || !info.games.length} onClick={props.test}>
-            Testar com e sem
+            Testar FPS no jogo
           </button>
         </footer>
       </div>

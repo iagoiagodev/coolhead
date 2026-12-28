@@ -21,12 +21,13 @@ computador": clique em Mais informações e em Executar assim mesmo. Depois de i
 - **Conectar IA:** o Claude, o ChatGPT, o Codex, o OpenBot e outros programas com MCP leem as temperaturas, os
   programas abertos e os testes, e podem pedir um teste. O teste só começa com o seu sim. Desligado por padrão.
 - **Otimizações:** quatorze ajustes do Windows para jogos, privacidade, menu, barra, animações e rede. Marque em vários
-  grupos e aplique tudo junto. "Ver antes e depois" mostra como fica antes de mudar. Cria um ponto de restauração, guarda
-  o valor antigo e desfaz quando você quiser. As fontes de cada ajuste estão no [plano](docs/PLANO.md).
+  grupos e aplique tudo junto. "Ver antes e depois" é só uma prévia: mostra como fica, sem mudar nada. Ao
+  aplicar, cria um ponto de restauração, guarda o valor antigo e desfaz quando você quiser. As fontes de cada ajuste estão
+  no [plano](docs/PLANO.md).
 - **Modo Jogo:** quando um jogo escolhido abre, põe prioridade alta e o plano de alto desempenho e pede para fechar os
   programas que você marcou. Desfaz tudo quando o jogo fecha. Vem desligado.
-- **Testar antes e depois:** três gravações de 1 minuto de cada jeito, no seu jogo. Se os números se misturam, diz
-  "Sem diferença".
+- **Testar FPS no jogo:** mede com e sem a mudança, em três gravações de 1 minuto de cada jeito, no seu jogo.
+  Se os números se misturam, diz "Sem diferença".
 - **Inicialização e Limpeza:** desliga e religa o que abre junto com o Windows, sem desinstalar, e apaga arquivos
   temporários sem uso há mais de 7 dias, depois de mostrar a lista. A limpeza não dá para desfazer.
 - **Meu PC:** processador, placa-mãe, BIOS, memória, placa de vídeo e discos.

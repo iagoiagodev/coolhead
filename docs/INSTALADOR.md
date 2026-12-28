@@ -7,12 +7,12 @@ Testado em 28/12/2026 com a versão 0.7.1, duas vezes, em máquinas limpas do Gi
 
 - **Windows Server 2025, sem WebView2:** instalar, FPS igual ao do nosso programa de teste (na tela, na gravação e no
   overlay), resposta dos discos, queda do app e do serviço, arquivo trocado, vir da versão anterior com o serviço
-  antigo, desinstalar sem sobras, Modo Jogo (ligar, desfazer, queda no meio, desinstalar) e Testar antes e depois.
+  antigo, desinstalar sem sobras, Modo Jogo (ligar, desfazer, queda no meio, desinstalar) e Testar FPS no jogo.
 - **Windows Server 2025, pedido de administrador:** aceito, recusado, dois cliques, app já aberto sem a permissão, conta
   comum, conexão de IA (ligar e desligar pela tela, com foco e aviso), programa aberto pelo app, desinstalar e
   reinstalar. O sim foi dado pelo Windows, sem clique.
 - **Windows 11 ARM, com o app de x64 emulado:** aplicar os quatorze ajustes juntos, desfazer cada política sozinha,
-  Limpeza, Inicialização com a entrada de verdade no Windows e Testar antes e depois com um ajuste.
+  Limpeza, Inicialização com a entrada de verdade no Windows e Testar FPS no jogo com um ajuste.
 
 No Server, o teste dá à conta comum a permissão de trocar o plano de energia que o Windows 11 já dá. O jogo e os
 programas de fundo são nossos. Falta ver num PC real: placa de vídeo, disco físico, jogo de verdade e anti-cheat, e uma pessoa
@@ -97,7 +97,7 @@ A Sandbox [não existe no Windows Home](https://learn.microsoft.com/en-us/window
    ao desinstalar. `installer/testar-cuidados.mjs` faz o mesmo com a Inicialização e a Limpeza, com programas e arquivos
    nossos.
 3. `installer/testar-leitura.mjs`: app sem administrador, FPS comparado com o de um programa nosso, gravação, overlay,
-   discos, quedas, arquivos trocados e desinstalação. `installer/testar-jogo.mjs`: Modo Jogo e Testar antes e depois, com
+   discos, quedas, arquivos trocados e desinstalação. `installer/testar-jogo.mjs`: Modo Jogo e Testar FPS no jogo, com
    programas nossos no papel do jogo e dos programas de fundo.
 4. `installer/testar-atualizacao.ps1 -Package`: vem de uma versão publicada com o serviço antigo, que continua
    sem a permissão e é trocado com ela. Depois de publicar, o fluxo "Testar atualização" repete pelo caminho real.

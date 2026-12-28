@@ -255,7 +255,8 @@ O código fica em `crates/pcmon-tweaks`.
   normal. O estado anterior vai para o disco antes de cada mudança; ao fechar o jogo, o Coolhead ou na próxima abertura,
   tudo volta. Se o jogo recusar a prioridade, avisa e não insiste. Não pausa programas.
 - Notificações: só um botão para a tela do Windows. Liberar memória ficou de fora: pede administrador e não provou efeito.
-- Testar antes e depois: três gravações de cada lado. Só mostra diferença quando os dois grupos não se misturam.
+- Testar FPS no jogo (chamava Testar antes e depois até a 0.7.1): três gravações de cada lado. Só mostra diferença quando
+  os dois grupos não se misturam.
 
 Ficou de fora, e por quê:
 

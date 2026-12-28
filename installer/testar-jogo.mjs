@@ -1,4 +1,4 @@
-// Modo Jogo e Testar antes e depois de verdade, com programas nossos no papel de jogo e de programa de fundo.
+// Modo Jogo e Testar FPS no jogo de verdade, com programas nossos no papel de jogo e de programa de fundo.
 // SÓ para máquina descartável: muda o plano de energia, fecha programas e desinstala.
 // node testar-jogo.mjs <pasta do app> <pasta do resultado> <alvo.exe> modo|comparar|ajuste
 import { execFileSync, spawn, spawnSync } from "node:child_process";
@@ -225,8 +225,8 @@ async function compareMode() {
   play();
   await until(async () => (await info()).games.some(({ name }) => name === "Alvo"), 30);
   usual = priority();
-  await click("Testar com e sem");
-  check("explica antes de começar", await shows("São 6 gravações de 1 minuto"));
+  await click("Testar FPS no jogo");
+  check("explica antes de começar", await shows("mede o FPS em 6 gravações de 1 minuto"));
   await click("Começar");
   check("começa pelo lado sem", await shows("Teste 1 de 6"));
   for (const number of [1, 2, 3, 4, 5, 6]) {
@@ -261,7 +261,7 @@ async function compareTweak() {
     row?.querySelector("input").click();
     return !!row;
   })()`), 20);
-  await click("Testar no jogo");
+  await click("Testar FPS no jogo");
   await click("Começar");
   check("começar não muda nada", (await shows("Teste 1 de 6")) && value() === "1");
   for (const number of [1, 2, 3, 4, 5, 6]) {

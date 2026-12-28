@@ -321,7 +321,7 @@ export function StartTest(props: {
   const closing = isMode ? mode.programs.filter((program) => program.close).map(({ name }) => name) : [];
   return (
     <Dialog
-      title="Testar antes e depois?"
+      title="Testar FPS no jogo?"
       close={close}
       cancel="Cancelar"
       action="Começar"
@@ -329,7 +329,7 @@ export function StartTest(props: {
       act={() => game && props.start(game)}
     >
       <p>
-        São 6 gravações de 1 minuto no mesmo trecho do jogo: 3 sem {isMode ? "o Modo Jogo" : "a mudança"} e 3 com.
+        O Coolhead mede o FPS em 6 gravações de 1 minuto, no mesmo trecho do jogo: 3 sem {isMode ? "o Modo Jogo" : "a mudança"} e 3 com.
       </p>
       {games.length ? (
         <label className="which">
