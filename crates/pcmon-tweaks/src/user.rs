@@ -3,7 +3,7 @@
 use std::ffi::c_void;
 
 use anyhow::{Result, bail};
-use windows::Media::Capture::AppCaptureManager;
+use windows::Media::Capture::{AppCaptureManager, AppCaptureSettings, IAppCaptureManagerStatics};
 use windows::Win32::Foundation::ERROR_FILE_NOT_FOUND;
 use windows::Win32::UI::Shell::{SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -11,6 +11,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SYSTEM_PARAMETERS_INFO_ACTION,
     SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
 };
+use windows::core::{Interface, Type, factory};
 use windows_registry::{CURRENT_USER, Key, LOCAL_MACHINE};
 
 use crate::{Tweak, Value};
@@ -26,6 +27,36 @@ const WINDOWED: &str = "SwapEffectUpgradeEnable";
 const FIRST_WINDOWS_11: u32 = 22000;
 const WINDOWS_11_22H2: u32 = 22621;
 const WINDOWS_11_23H2: u32 = 22631;
+
+/// Liga na hora com a parte do Windows que cuida das gravações. Ela se encerra
+/// depois de uns 5 minutos parada, e a ligação que `AppCaptureManager::` guarda
+/// passa a falhar para sempre com "servidor RPC não disponível".
+fn capture_manager() -> windows::core::Result<IAppCaptureManagerStatics> {
+    factory::<AppCaptureManager, IAppCaptureManagerStatics>()
+}
+
+fn capture_settings() -> windows::core::Result<AppCaptureSettings> {
+    let manager = capture_manager()?;
+    let mut settings = std::ptr::null_mut();
+    // SAFETY: `manager` está vivo durante a chamada, e o Windows só devolve
+    // sucesso com um objeto que passa a ser nosso.
+    unsafe {
+        (Interface::vtable(&manager).GetCurrentSettings)(Interface::as_raw(&manager), &mut settings)
+            .and_then(|| Type::from_abi(settings))
+    }
+}
+
+fn apply_capture_settings(settings: &AppCaptureSettings) -> windows::core::Result<()> {
+    let manager = capture_manager()?;
+    // SAFETY: os dois objetos estão vivos durante a chamada.
+    unsafe {
+        (Interface::vtable(&manager).ApplySettings)(
+            Interface::as_raw(&manager),
+            Interface::as_raw(settings),
+        )
+    }
+    .ok()
+}
 
 /// Os que são um 0 ou 1 no registro: pasta, nome e o primeiro Windows que tem.
 ///
@@ -52,7 +83,7 @@ pub fn read(tweak: Tweak) -> Result<Option<Value>> {
     }
     Ok(match tweak {
         // Edição do Windows sem gravação de jogos: a chamada nem existe.
-        Tweak::BackgroundRecording => AppCaptureManager::GetCurrentSettings()
+        Tweak::BackgroundRecording => capture_settings()
             .and_then(|settings| settings.IsHistoricalCaptureEnabled())
             .ok()
             .map(|on| Value::Number(on.into())),
@@ -92,9 +123,9 @@ pub fn write(tweak: Tweak, value: Value) -> Result<()> {
     }
     match (tweak, value) {
         (Tweak::BackgroundRecording, Value::Number(on @ 0..=1)) => {
-            let settings = AppCaptureManager::GetCurrentSettings()?;
+            let settings = capture_settings()?;
             settings.SetIsHistoricalCaptureEnabled(on == 1)?;
-            AppCaptureManager::ApplySettings(&settings)?;
+            apply_capture_settings(&settings)?;
         }
         (Tweak::MouseAcceleration, Value::Mouse(mut mouse)) => {
             mouse_info(
@@ -244,5 +275,15 @@ mod tests {
         for tweak in Tweak::ALL.into_iter().filter(|tweak| !tweak.needs_admin()) {
             println!("{tweak:?}: {:?}", read(tweak).unwrap());
         }
+    }
+
+    /// Só lê. Demora 6 minutos: o Windows encerra a parte das gravações aos 5.
+    #[test]
+    #[ignore = "demora 6 minutos"]
+    fn recording_still_answers_after_windows_closes_its_side() {
+        let before = read(Tweak::BackgroundRecording).unwrap();
+        assert!(before.is_some(), "este Windows não grava jogos");
+        std::thread::sleep(std::time::Duration::from_secs(360));
+        assert_eq!(read(Tweak::BackgroundRecording).unwrap(), before);
     }
 }

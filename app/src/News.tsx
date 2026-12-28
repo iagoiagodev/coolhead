@@ -9,6 +9,7 @@ const NEWS: Record<string, string[]> = {
     "Modo Jogo: prepara o PC quando o jogo abre e desfaz quando ele fecha.",
     "Você escolhe em quais jogos ele liga e quais programas ele fecha.",
     "Testar antes e depois: veja no seu jogo se um ajuste fez diferença.",
+    "Correção: Gravação em segundo plano sumia dos ajustes depois de 5 minutos.",
   ],
   "0.5.0": [
     "Inicialização: escolha o que abre junto com o Windows.",
