@@ -23,7 +23,7 @@ export const TYPES = `
       [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
       [DllImport("user32.dll", SetLastError = true)] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
       [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, IntPtr extra);
-      public static IntPtr Main() { return FindWindow("Tauri Window", "Coolhead"); }
+      public static IntPtr Window() { return FindWindow("Tauri Window", "Coolhead"); }
       public static IntPtr Tray() { return FindWindow("CoolheadBandeja", null); }
       /// O nome é o que o app dá ao ícone. Sem ele, vale a janela e o número.
       public static string Icon() {
@@ -48,7 +48,7 @@ const ask = (command) => powershell(TYPES + command);
 export const look = () =>
   JSON.parse(
     ask(`
-    $window = [Corner]::Main()
+    $window = [Corner]::Window()
     $rect = New-Object Corner+Rect
     [void][Corner]::GetWindowRect($window, [ref]$rect)
     $state = if ($window -eq 0) { 'sem janela' } elseif (-not [Corner]::IsWindowVisible($window)) { 'bandeja' }
@@ -63,9 +63,9 @@ export async function becomes(state, seconds = 20) {
   await until(() => (seen = look()).state === state, seconds);
   return seen;
 }
-export const move = () => ask("[void][Corner]::MoveWindow([Corner]::Main(), 20, 20, 980, 660, $true)");
+export const move = () => ask("[void][Corner]::MoveWindow([Corner]::Window(), 20, 20, 980, 660, $true)");
 /** O que o clique no botão da barra de tarefas manda. */
-export const taskbar = () => ask("[void][Corner]::PostMessage([Corner]::Main(), 0x112, [IntPtr]0xF020, [IntPtr]::Zero)");
+export const taskbar = () => ask("[void][Corner]::PostMessage([Corner]::Window(), 0x112, [IntPtr]0xF020, [IntPtr]::Zero)");
 export const poke = (what, x = 400, y = 400) =>
   `[Corner]::PostMessage([Corner]::Tray(), ${CALLED}, [IntPtr]${x + y * 65536}, [IntPtr]${what})`;
 export const icon = (what) => ask(poke(what));
