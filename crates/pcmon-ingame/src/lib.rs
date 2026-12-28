@@ -2,12 +2,17 @@
 //! não lê a memória do jogo, não captura teclas e não acessa arquivos nem rede.
 
 mod draw;
+mod hook;
 mod layout;
+mod probe;
+mod vulkan;
 
 use std::ffi::c_void;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::time::{Duration, Instant};
 
 use hudhook::hooks::dx11::ImguiDx11Hooks;
+use hudhook::hooks::dx12::ImguiDx12Hooks;
 use hudhook::imgui::{Context, Ui};
 use hudhook::windows::Win32::Foundation::{HINSTANCE, HMODULE};
 use hudhook::windows::Win32::System::LibraryLoader::{
@@ -17,6 +22,8 @@ use hudhook::windows::Win32::System::SystemServices::DLL_PROCESS_ATTACH;
 use hudhook::windows::core::PCWSTR;
 use hudhook::{Hudhook, ImguiRenderLoop, RenderContext, eject};
 use pcmon_overlay::{FrameStats, PanelReader, PanelState, View, view};
+use probe::DxgiProbe;
+use vulkan::Vulkan;
 
 /// Trocar os números a cada quadro deixaria impossível de ler.
 const REFRESH: Duration = Duration::from_millis(500);
@@ -30,6 +37,20 @@ struct Panel {
     view: View,
     updated: Option<Instant>,
     reset_at: Option<Instant>,
+}
+
+impl Panel {
+    fn open() -> anyhow::Result<Self> {
+        Ok(Self {
+            reader: PanelReader::open()?,
+            fonts: draw::Fonts::default(),
+            stats: FrameStats::default(),
+            state: None,
+            view: View::default(),
+            updated: None,
+            reset_at: None,
+        })
+    }
 }
 
 impl ImguiRenderLoop for Panel {
@@ -82,30 +103,105 @@ impl ImguiRenderLoop for Panel {
     }
 }
 
-/// Espera o Coolhead fechar o painel e pede para a DLL sair. Fica fora do desenho porque um jogo que
-/// carrega o DirectX 11 sem desenhar com ele nunca chama [`Panel::render`].
-fn leave_when_closed() {
-    let mut module = HMODULE::default();
-    // SAFETY: o endereço é desta DLL. A referência extra segura a DLL até esta thread acabar, porque
-    // o resto pode sair antes; `FreeLibraryAndExitThread` solta e encerra num passo só.
-    unsafe {
-        if GetModuleHandleExW(
-            GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
-            PCWSTR(leave_when_closed as *const () as *const u16),
-            &mut module,
-        )
-        .is_err()
-        {
-            return;
+/// Quando mais de um tipo aparece, espera um pouco para ver todos antes de escolher.
+const LOOK: Duration = Duration::from_millis(500);
+
+#[derive(Clone, Copy, PartialEq)]
+enum Graphics {
+    Dx11,
+    Dx12,
+}
+
+enum Found {
+    Dxgi(Graphics),
+    Vulkan(Box<Vulkan>),
+}
+
+/// Olha com o que o jogo desenha. `None`: o painel fechou antes de aparecer um quadro.
+fn look(reader: &PanelReader) -> Option<Found> {
+    let mut vulkan = None;
+    let mut vulkan_tried = false;
+    let dxgi = DxgiProbe::start();
+    let mut seen_at: Option<Instant> = None;
+    while !reader.is_closed() {
+        // O jogo pode carregar o Vulkan só depois.
+        if !vulkan_tried && Vulkan::is_loaded() {
+            vulkan_tried = true;
+            vulkan = Vulkan::start();
         }
-        if let Ok(reader) = PanelReader::open() {
-            while !reader.is_closed() {
-                std::thread::sleep(CHECK_CLOSED);
+        let dx12 = dxgi.as_ref().is_some_and(DxgiProbe::saw_dx12);
+        let dx11 = dxgi.as_ref().is_some_and(DxgiProbe::saw_dx11);
+        let in_vulkan = vulkan.as_ref().is_some_and(Vulkan::saw_frames);
+        if dx12 || dx11 || in_vulkan {
+            let seen_at = *seen_at.get_or_insert_with(Instant::now);
+            if seen_at.elapsed() >= LOOK {
+                // A placa pode mostrar o Vulkan por uma tela do DirectX: o Vulkan ganha.
+                return Some(match vulkan {
+                    Some(vulkan) if in_vulkan => Found::Vulkan(Box::new(vulkan)),
+                    _ if dx12 => Found::Dxgi(Graphics::Dx12),
+                    _ => Found::Dxgi(Graphics::Dx11),
+                });
             }
         }
-        eject();
-        FreeLibraryAndExitThread(module, 0);
+        std::thread::sleep(Duration::from_millis(50));
     }
+    None
+}
+
+fn wait_closed(reader: &PanelReader) {
+    while !reader.is_closed() {
+        std::thread::sleep(CHECK_CLOSED);
+    }
+}
+
+/// Fica no jogo até o Coolhead fechar o painel. Se algo falhar, o jogo segue sem painel.
+fn stay(module: HMODULE) {
+    // Sem o Coolhead do outro lado, não mexe em nada.
+    let (Ok(reader), Ok(panel)) = (PanelReader::open(), Panel::open()) else {
+        return;
+    };
+    if !hook::start() {
+        return;
+    }
+    // Os desvios de olhar saem antes de os de desenhar entrarem.
+    let found = look(&reader);
+    let graphics = match found {
+        None => return hook::stop(),
+        Some(Found::Vulkan(vulkan)) => {
+            vulkan.draw(panel);
+            wait_closed(&reader);
+            vulkan.leave();
+            return hook::stop();
+        }
+        Some(Found::Dxgi(graphics)) => graphics,
+    };
+    // A hudhook solta esta segunda referência quando sai, no próximo quadro do jogo.
+    if hold(module).is_none() {
+        return hook::stop();
+    }
+    // Ela para com pânico quando não consegue montar a tela provisória.
+    let applied = catch_unwind(AssertUnwindSafe(|| {
+        let builder = Hudhook::builder().with_hmodule(HINSTANCE(module.0));
+        let builder = match graphics {
+            Graphics::Dx11 => builder.with::<ImguiDx11Hooks>(panel),
+            Graphics::Dx12 => builder.with::<ImguiDx12Hooks>(panel),
+        };
+        builder.build().apply().is_ok()
+    }));
+    if matches!(applied, Ok(true)) {
+        wait_closed(&reader);
+        eject();
+    }
+}
+
+/// Mais uma referência a esta DLL, para ela não sair antes da hora.
+fn hold(module: HMODULE) -> Option<HMODULE> {
+    let mut held = HMODULE::default();
+    let address = PCWSTR(module.0.cast_const().cast());
+    // SAFETY: o endereço é do começo desta DLL, que está carregada.
+    unsafe { GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, address, &mut held) }
+        .ok()?;
+    Some(held)
 }
 
 /// O Windows chama ao carregar a DLL. O trabalho vai para outra thread porque aqui quase nada é
@@ -115,27 +211,11 @@ extern "system" fn DllMain(module: HINSTANCE, reason: u32, _: *mut c_void) -> i3
     if reason == DLL_PROCESS_ATTACH {
         let module = module.0 as usize;
         std::thread::spawn(move || {
-            // Sem o Coolhead do outro lado, não mexe em nada.
-            let Ok(reader) = PanelReader::open() else {
-                return;
-            };
-            let panel = Panel {
-                reader,
-                fonts: draw::Fonts::default(),
-                stats: FrameStats::default(),
-                state: None,
-                view: View::default(),
-                updated: None,
-                reset_at: None,
-            };
-            let hooks = Hudhook::builder()
-                .with::<ImguiDx11Hooks>(panel)
-                .with_hmodule(HINSTANCE(module as *mut c_void))
-                .build();
-            // Se falhar, o jogo segue sem painel.
-            if hooks.apply().is_ok() {
-                leave_when_closed();
-            }
+            let module = HMODULE(module as *mut c_void);
+            stay(module);
+            // SAFETY: solta a referência de quem carregou a DLL e encerra esta thread num passo só.
+            // Quem ainda desenha segura a própria.
+            unsafe { FreeLibraryAndExitThread(module, 0) };
         });
     }
     1

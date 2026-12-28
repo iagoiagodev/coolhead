@@ -31,9 +31,9 @@ const TICK: Duration = Duration::from_secs(1);
 const CHECK_ANTI_CHEAT: Duration = Duration::from_secs(5);
 const RETRY: Duration = Duration::from_secs(3);
 const TRIES: u32 = 3;
-/// Um jogo pode levar meio minuto até carregar o DirectX.
-const TRIES_DIRECTX: u32 = 10;
-/// Com o jogo na frente e sem desenhar nada até aqui, ele não desenha com o DirectX 11.
+/// Um jogo pode levar meio minuto até carregar o DirectX ou o Vulkan.
+const TRIES_GRAPHICS: u32 = 10;
+/// Com o jogo na frente e sem desenhar nada até aqui, ele não desenha de um jeito que sabemos acompanhar.
 const DRAWING_LIMIT: Duration = Duration::from_secs(15);
 /// Por quanto tempo a tela mostra "Zerado há 3 s".
 const RESET_NOTE: Duration = Duration::from_secs(8);
@@ -139,7 +139,7 @@ enum Situation {
     Protected,
     /// Anti-cheat ativo no PC, talvez de outro jogo.
     PcProtected,
-    NoDirectx11,
+    NoGraphics,
     Bits32,
     /// As regras do jogo só deixam o overlay por cima.
     OnlyAbove,
@@ -149,7 +149,7 @@ enum Situation {
 impl Situation {
     /// Por dentro não dá, mas por cima da janela, sem entrar no jogo, sim.
     fn works_above(self) -> bool {
-        matches!(self, Self::NoDirectx11 | Self::Bits32 | Self::OnlyAbove)
+        matches!(self, Self::NoGraphics | Self::Bits32 | Self::OnlyAbove)
     }
 }
 
@@ -910,7 +910,7 @@ impl Worker {
                 attached.waited += elapsed.min(TICK * 2);
             }
             if attached.waited >= DRAWING_LIMIT {
-                problem = problem.or(Some(Situation::NoDirectx11));
+                problem = problem.or(Some(Situation::NoGraphics));
             }
         }
         if problem.is_some()
@@ -1041,9 +1041,7 @@ fn final_problem(error: &anyhow::Error, count: u32) -> Option<Situation> {
     match error.downcast_ref::<Unsupported>() {
         Some(Unsupported::Bits32) => Some(Situation::Bits32),
         Some(Unsupported::OnlyAbove) => Some(Situation::OnlyAbove),
-        Some(Unsupported::NoDirectX11) => {
-            (count >= TRIES_DIRECTX).then_some(Situation::NoDirectx11)
-        }
+        Some(Unsupported::NoGraphics) => (count >= TRIES_GRAPHICS).then_some(Situation::NoGraphics),
         None => (count >= TRIES).then_some(Situation::Failed),
     }
 }
@@ -1432,15 +1430,15 @@ mod tests {
             final_problem(&protected(false), 1),
             Some(Situation::PcProtected)
         );
-        let directx = Unsupported::NoDirectX11.into();
-        assert_eq!(final_problem(&directx, 1), None);
+        let graphics = Unsupported::NoGraphics.into();
+        assert_eq!(final_problem(&graphics, 1), None);
         assert_eq!(
-            final_problem(&directx, TRIES_DIRECTX),
-            Some(Situation::NoDirectx11)
+            final_problem(&graphics, TRIES_GRAPHICS),
+            Some(Situation::NoGraphics)
         );
         let rules = Unsupported::OnlyAbove.into();
         assert_eq!(final_problem(&rules, 1), Some(Situation::OnlyAbove));
-        assert!(Situation::OnlyAbove.works_above() && Situation::NoDirectx11.works_above());
+        assert!(Situation::OnlyAbove.works_above() && Situation::NoGraphics.works_above());
         assert!(!Situation::Protected.works_above() && !Situation::PcProtected.works_above());
         let other = anyhow::anyhow!("x");
         assert_eq!(final_problem(&other, 1), None);

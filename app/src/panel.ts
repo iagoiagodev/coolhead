@@ -71,7 +71,7 @@ export type Situation =
   | "showing"
   | "protected"
   | "pc_protected"
-  | "no_directx11"
+  | "no_graphics"
   | "bits32"
   | "only_above"
   | "failed";
@@ -161,11 +161,11 @@ export function notice({ situation, game }: PanelStatus): Notice {
         tone: "atencao",
         text: `Há um anti-cheat ativo no PC. O overlay não liga em ${name}`,
       };
-    case "no_directx11":
+    case "no_graphics":
       return {
         icon: "semleitura",
         tone: "atencao",
-        text: `${name} não usa DirectX 11. O overlay vai por cima da janela`,
+        text: `${name} não usa DirectX 11, DirectX 12 nem Vulkan. O overlay vai por cima da janela`,
       };
     case "bits32":
       return {
@@ -210,7 +210,7 @@ export function gameNotice(game: PanelGame, status: PanelStatus, window: PanelIn
     opening: { text: "Entrando..." },
     protected: { icon: "escudo", tone: "atencao", text: "Tem anti-cheat" },
     pc_protected: { icon: "escudo", tone: "atencao", text: "Anti-cheat ativo no PC" },
-    no_directx11: { icon: "semleitura", tone: "atencao", text: "Não usa DirectX 11" },
+    no_graphics: { icon: "semleitura", tone: "atencao", text: "Sem DirectX 11, 12 ou Vulkan" },
     bits32: { icon: "semleitura", tone: "atencao", text: "É um jogo de 32 bits" },
     only_above: { text: "Só por cima da janela" },
     failed: { icon: "atencao", tone: "atencao", text: "Não abriu" },

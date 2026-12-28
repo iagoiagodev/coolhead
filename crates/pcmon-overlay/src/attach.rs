@@ -26,6 +26,8 @@ use windows::core::{PWSTR, s, w};
 use crate::PanelWriter;
 use crate::anti_cheat::{active_service, find_in_game, is_only_above, is_trace};
 
+/// O que o painel sabe acompanhar. Qual deles o jogo usa, a DLL descobre lá dentro.
+const GRAPHICS: [&str; 3] = ["d3d11.dll", "d3d12.dll", "vulkan-1.dll"];
 const LOAD_TIMEOUT_MS: u32 = 10_000;
 
 /// Recusa por anti-cheat. Não adianta tentar de novo.
@@ -53,8 +55,8 @@ impl std::error::Error for Protected {}
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unsupported {
     Bits32,
-    /// Um jogo que acabou de abrir pode carregar o DirectX depois de alguns segundos.
-    NoDirectX11,
+    /// Um jogo que acabou de abrir pode carregar o DirectX ou o Vulkan depois de alguns segundos.
+    NoGraphics,
     /// As regras do jogo proíbem programas mexendo nele.
     OnlyAbove,
 }
@@ -63,7 +65,7 @@ impl std::fmt::Display for Unsupported {
     fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         out.write_str(match self {
             Self::Bits32 => "Jogo de 32 bits ainda não é aceito.",
-            Self::NoDirectX11 => "Este jogo não está usando DirectX 11.",
+            Self::NoGraphics => "Este jogo não está usando DirectX 11, DirectX 12 nem Vulkan.",
             Self::OnlyAbove => "Este jogo só aceita o overlay por cima da janela.",
         })
     }
@@ -86,7 +88,7 @@ pub fn anti_cheat_on_pc() -> Result<Option<String>> {
 
 /// Põe o painel dentro do jogo. Solte o [`PanelWriter`] para tirar.
 ///
-/// Só DirectX 11 de 64 bits por enquanto. Recusa qualquer sinal de anti-cheat, no jogo ou no PC.
+/// Só DirectX 11, DirectX 12 e Vulkan, em 64 bits. Recusa qualquer sinal de anti-cheat, no jogo ou no PC.
 pub fn attach(pid: u32, dll: &Path) -> Result<PanelWriter> {
     let dll = std::path::absolute(dll)?;
     if !dll.is_file() {
@@ -120,11 +122,12 @@ pub fn attach(pid: u32, dll: &Path) -> Result<PanelWriter> {
     if !is_64_bit(HANDLE(process.as_raw_handle()))? {
         bail!(Unsupported::Bits32);
     }
-    if !modules
-        .iter()
-        .any(|name| name.eq_ignore_ascii_case("d3d11.dll"))
-    {
-        bail!(Unsupported::NoDirectX11);
+    if !modules.iter().any(|name| {
+        GRAPHICS
+            .iter()
+            .any(|known| name.eq_ignore_ascii_case(known))
+    }) {
+        bail!(Unsupported::NoGraphics);
     }
 
     let process = open(

@@ -10,15 +10,20 @@ name = "coolhead_ingame"
 crate-type = ["cdylib"]
 
 [dependencies]
-hudhook = { version = "0.9.3", default-features = false, features = ["dx11"] }
+anyhow = "1.0.105"
+ash = { version = "0.38.0", default-features = false, features = ["std"] }
+hudhook = { version = "0.9.3", default-features = false, features = ["dx11", "dx12"] }
 pcmon-overlay = { path = "../pcmon-overlay" }
 
 [dev-dependencies]
+ash = { version = "0.38.0", default-features = false, features = ["loaded"] }
 serde_json = "1.0.157"
 windows = { version = "0.62.2", features = [
     "Win32_Foundation",
     "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Direct3D12",
     "Win32_Graphics_Dxgi_Common",
+    "Win32_Security",
     "Win32_System_LibraryLoader",
     "Win32_UI_WindowsAndMessaging",
 ] }

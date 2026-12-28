@@ -1,0 +1,66 @@
+# Testa o overlay dentro de programas nossos (DirectX 11, DirectX 12 e Vulkan), numa máquina descartável e
+# com o desenho pelo processador. Não publica nada.
+name: Testar overlay
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  painel:
+    strategy:
+      fail-fast: false
+      matrix:
+        jogo: [dx11, dx12, vulkan, vulkan-srgb, vulkan-conferido]
+    runs-on: windows-2025
+    timeout-minutes: 40
+    env:
+      MESA: https://github.com/pal1000/mesa-dist-win/releases/download/26.3.3/mesa3d-26.3.3-release-msvc.7z
+      MESA_SHA256: 13e1eac06eae95235d9fc539479e76249aae620073db2a9f3724c25a4d92f48c
+      VULKAN: https://sdk.lunarg.com/sdk/download/1.4.370.0/windows
+      VULKAN_SHA256: c6da9e9a9cd77302e93fa4d1c5e1bbe7587abad80108d5dbebebe0d9ee9dd82f
+      VULKAN_SDK_SHA256: 05b984f7279c82b5e4cee9db326ade1f759230fa07a37f5f1f486f158f3a4102
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compilar
+        run: |
+          cargo build --locked -p pcmon-ingame --lib --examples
+          if ($LASTEXITCODE) { exit 1 }
+          cargo test --locked -p pcmon-ingame --no-run
+      - name: Instalar o Vulkan pelo processador
+        if: startsWith(matrix.jogo, 'vulkan')
+        run: |
+          function Get-Checked($url, $sha256, $file) {
+            curl.exe -sSfL --retry 3 -o $file $url
+            if ((Get-FileHash $file).Hash -ne $sha256) { throw "$file não é o esperado" }
+          }
+          New-Item -ItemType Directory baixado | Out-Null
+          Get-Checked $env:MESA $env:MESA_SHA256 baixado/mesa.7z
+          7z x baixado/mesa.7z -obaixado/mesa | Out-Null
+          Get-Checked "$env:VULKAN/vulkan-runtime-components.zip" $env:VULKAN_SHA256 baixado/vulkan.zip
+          Expand-Archive baixado/vulkan.zip baixado/vulkan
+          $loader = Get-ChildItem baixado/vulkan -Recurse -Filter vulkan-1.dll | Where-Object FullName -Match 'x64'
+          Copy-Item $loader.FullName target/debug/examples
+          # Variáveis não servem: o Vulkan as ignora para administrador.
+          $driver = Get-ChildItem baixado/mesa -Recurse -Filter 'lvp_icd*.json' | Where-Object FullName -Match 'x64'
+          $driver.FullName
+          New-Item 'HKLM:\SOFTWARE\Khronos\Vulkan\Drivers' -Force | Out-Null
+          New-ItemProperty 'HKLM:\SOFTWARE\Khronos\Vulkan\Drivers' $driver.FullName -Value 0 -PropertyType DWord | Out-Null
+          if ('${{ matrix.jogo }}' -eq 'vulkan-srgb') { 'COOLHEAD_SRGB=1' >> $env:GITHUB_ENV }
+          if ('${{ matrix.jogo }}' -eq 'vulkan-conferido') {
+            Get-Checked "$env:VULKAN/vulkansdk-windows-X64-1.4.370.0.exe" $env:VULKAN_SDK_SHA256 baixado/sdk.exe
+            $sdk = Start-Process baixado/sdk.exe '--accept-licenses', '--default-answer', '--confirm-command', 'install' -PassThru -Wait
+            if ($sdk.ExitCode) { throw "o SDK saiu com $($sdk.ExitCode)" }
+            'VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation' >> $env:GITHUB_ENV
+          }
+      - name: Testar
+        run: |
+          $env:COOLHEAD_PRINT = "$PWD\resultado.bmp"
+          $game = '${{ matrix.jogo }}'.Split('-')[0]
+          cargo test --locked -p pcmon-ingame -- --ignored --test-threads 1 --nocapture "${game}::"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.jogo }}
+          path: resultado.bmp
+          retention-days: 7
