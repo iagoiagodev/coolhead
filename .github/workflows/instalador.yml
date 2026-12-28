@@ -6,6 +6,9 @@ on:
       release:
         description: Etiqueta do release com o Coolhead-Setup.exe
         required: true
+      de:
+        description: Etiqueta do release antigo, com o serviço de antes
+        default: v0.3.0
 permissions:
   # Rascunhos só aparecem para quem pode escrever.
   contents: write
@@ -59,5 +62,69 @@ jobs:
         if: always()
         with:
           name: ajustes
+          path: resultado
+          retention-days: 7
+  # O serviço sem administrador: FPS de um programa nosso, discos, arquivo trocado e desinstalação.
+  leitura:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Compilar o programa que desenha
+        run: cargo build --locked -p pcmon-ingame --example alvo
+      - name: Baixar o instalador
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release }}
+        run: gh release download "$env:TAG" --repo "$env:GITHUB_REPOSITORY" --pattern Coolhead-Setup.exe --dir baixado
+      - name: Instalar
+        run: |
+          $setup = Start-Process baixado/Coolhead-Setup.exe '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
+          $null = $setup.Handle
+          if (-not $setup.WaitForExit(420000)) { throw 'o instalador travou' }
+          if ($setup.ExitCode) { throw "o instalador saiu com $($setup.ExitCode)" }
+          Get-Process Coolhead -ErrorAction Ignore | Stop-Process -Force
+      - name: Medir, cair, recusar e desinstalar
+        run: node installer/testar-leitura.mjs "$env:LOCALAPPDATA\Coolhead\current" resultado target/debug/examples/alvo.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: leitura
+          path: resultado
+          retention-days: 7
+  # Quem vem de uma versão publicada com o serviço antigo, antes de publicar esta.
+  vindo-de-antes:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Baixar a versão antiga e o pacote novo
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release }}
+          DE: ${{ inputs.de }}
+        run: |
+          gh release download "$env:DE" --repo "$env:GITHUB_REPOSITORY" --pattern Coolhead-Setup.exe --dir antigo
+          gh release download "$env:TAG" --repo "$env:GITHUB_REPOSITORY" --pattern "*-full.nupkg" --dir novo
+      - name: Atualizar o app e depois o serviço
+        env:
+          TAG: ${{ inputs.release }}
+        run: |
+          $package = (Get-ChildItem novo/*-full.nupkg | Select-Object -First 1).FullName
+          ./installer/testar-atualizacao.ps1 -Setup antigo/Coolhead-Setup.exe -Expected $env:TAG.TrimStart('v') -Package $package -Out resultado
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vindo-de-antes
           path: resultado
           retention-days: 7

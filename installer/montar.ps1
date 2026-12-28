@@ -41,8 +41,15 @@ if (-not $SkipBuild) {
     $remap = foreach ($pair in "$cargo=cargo", "$short=cargo", "$root=coolhead", "$env:USERPROFILE=home") { "'--remap-path-prefix=$pair'" }
     [IO.File]::WriteAllText($flags, "[target.x86_64-pc-windows-msvc]`nrustflags = [$($remap -join ', ')]`n")
     $env:CFLAGS = "/d1trimfile:$short\ /d1trimfile:$cargo\"
-    Invoke-Tool "cargo build --config `"$flags`" --release --locked -j $Jobs -p pcmon-app -p pcmon-service -p pcmon-ingame -p pcmon-mcp -p pcmon-tweaks --features tauri/custom-protocol"
+    $build = "cargo build --config `"$flags`" --release --locked -j $Jobs"
+    # O app leva o SHA-256 do serviço e só instala esse arquivo: o serviço sai primeiro.
+    Invoke-Tool "$build -p pcmon-service"
+    $env:COOLHEAD_SERVICE_HASH = (Get-FileHash "$bin\coolhead-sensores.exe").Hash
+    Invoke-Tool "$build -p pcmon-app -p pcmon-ingame -p pcmon-mcp -p pcmon-tweaks --features tauri/custom-protocol"
+    Remove-Item Env:COOLHEAD_SERVICE_HASH
 }
+$service = (Get-FileHash "$bin\coolhead-sensores.exe").Hash
+if (-not [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$bin\pcmon-app.exe")).Contains($service)) { throw 'o app não conhece o serviço deste pacote' }
 foreach ($exe in 'pcmon-app.exe', 'coolhead-sensores.exe', 'coolhead_ingame.dll', 'coolhead-mcp.exe', 'coolhead-ajustes.exe') {
     $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$bin\$exe"))
     if ($text -match '(?i)[a-z]:[\\/]+Users[\\/]+(?!Public)\w') { throw "$exe leva o caminho da pasta de quem compilou" }

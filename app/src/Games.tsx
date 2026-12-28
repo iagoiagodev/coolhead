@@ -14,6 +14,7 @@ import { format } from "./logic";
 import { hotkeyNames, type Hotkey } from "./panel";
 import { Cunha, Icon, Pills, type IconName } from "./parts";
 import { Portrait } from "./Tests";
+import { TurnOn } from "./TurnOn";
 import type { SessionList } from "./useSessions";
 
 const LIMITS = [
@@ -169,8 +170,10 @@ function NowCard(props: Props & { info: SessionsInfo; open: (key: string) => voi
           tone="atencao"
           state="Falta permissão"
           title={name}
-          note="O Windows só libera a leitura do FPS com permissão de administrador. Feche e abra o Coolhead como administrador para ver o FPS."
-        />
+          note="O Windows só libera a leitura do FPS com a sua permissão, uma vez."
+        >
+          <TurnOn />
+        </Card>
       );
     }
     return (

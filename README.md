@@ -16,8 +16,8 @@ computador": clique em Mais informações e em Executar assim mesmo. Depois de i
 - **Modo Avançado:** uso, clock, temperatura, consumo, memória, discos e rede, com mínimo, máximo e gráfico.
 - **Testes:** processador, placa de vídeo, memória e disco, com histórico e comparação com o teste
   anterior. Os pontos só valem dentro do Coolhead.
-- **Jogos:** grava a partida e mostra FPS, resumo e recordes, com atalhos de teclado. O FPS precisa do Coolhead
-  aberto como administrador.
+- **Jogos:** grava a partida e mostra FPS, resumo e recordes, com atalhos de teclado. O FPS precisa de uma
+  permissão do Windows, uma vez.
 - **Conectar IA:** o Claude, o ChatGPT, o Codex, o OpenBot e outros programas com MCP leem as temperaturas, os
   programas abertos e os testes, e podem pedir um teste. O teste só começa com o seu sim. Desligado por padrão.
 - **Otimizações:** liga o Modo de Jogo e a otimização de jogos em janela, desliga a gravação em segundo plano e a
@@ -40,10 +40,11 @@ As imagens usam dados de exemplo.
 | Leitura | Precisa de |
 |---|---|
 | Uso, memória, discos, rede e peças | Nada |
+| Temperatura e saúde dos discos | Uma permissão do Windows, uma vez, e um disco que informe |
 | Placa de vídeo | NVIDIA. AMD e Intel ainda não |
 | Temperatura e consumo do processador | AMD Ryzen e uma permissão do Windows, uma vez. Intel ainda não |
 | FPS no overlay | Jogo em DirectX 11, de 64 bits |
-| FPS na tela do app | Abrir como administrador, por enquanto |
+| FPS na tela do app, em Jogos e no overlay por cima da janela | Uma permissão do Windows, uma vez |
 
 Precisa de Windows 10 (1809) ou 11, de 64 bits.
 
@@ -54,11 +55,15 @@ O que falta está no [plano](docs/PLANO.md).
 - As leituras ficam no seu PC. O app só acessa a internet para procurar atualização neste repositório.
 - Com a conexão de IA ligada, o que a IA lê vai para a empresa dela. A conexão não abre porta de rede, só
   aceita programas do seu usuário neste PC e não passa número de série, caminho de arquivo nem seu nome.
-- A temperatura do processador usa o driver [PawnIO](https://pawnio.eu). Um serviço nosso lê e só envia
-  os números ao app; ele não recebe comandos e fica parado com o app fechado.
+- Um serviço nosso lê o que o Windows só mostra a administradores: FPS, com o
+  [PresentMon](https://github.com/GameTechDev/PresentMon) da Intel, saúde dos discos e temperatura do processador. Ele
+  só envia números ao app, não recebe comandos e fica parado com o app fechado.
+- A temperatura do processador usa o driver [PawnIO](https://pawnio.eu), instalado só em PCs com AMD Ryzen.
+- O app se atualiza sozinho, mas o serviço não: quando ele muda, o Coolhead pergunta antes. Se você recusar, tudo
+  continua como estava.
 - Os ajustes do Windows só mudam depois da sua confirmação. O programa que pede administrador abre na hora,
   aceita só ordens de uma lista fechada e fecha. Defender, firewall e Windows Update nunca são alterados.
-- Desinstalar não desfaz os ajustes: use Desfazer tudo antes.
+- Ao desinstalar, o Coolhead sai das configurações das IAs e pergunta se você quer desfazer os ajustes.
 - Alguns anti-cheats podem não aceitar drivers desse tipo. Sem ele, o resto do app funciona.
 
 ## Desenvolvimento

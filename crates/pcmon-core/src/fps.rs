@@ -1,6 +1,7 @@
 //! FPS e tempo de quadro, medidos pelo Intel PresentMon em um processo separado.
 //!
-//! O PresentMon precisa de administrador ou do grupo "Performance Log Users".
+//! O PresentMon precisa de administrador ou do grupo "Performance Log Users". Sem isso, quem o
+//! abre é o serviço do Coolhead (`fps_link`).
 //! Ele só escuta eventos do Windows: não entra no processo do jogo.
 
 use std::collections::{HashMap, VecDeque};
@@ -23,6 +24,7 @@ use windows::Win32::System::JobObjects::{
 use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 
+use crate::fps_link::FrameLink;
 use crate::model::{FpsSample, FpsState};
 use crate::session::Recording;
 
@@ -35,19 +37,25 @@ const LOW_MIN_FRAMES: usize = 100;
 /// Sem quadros novos por esse tempo, o programa parou de desenhar.
 const STALE: Duration = Duration::from_secs(2);
 
-pub struct FpsReader {
+/// O PresentMon rodando. Ao soltar, ele encerra direito.
+pub(crate) struct PresentMon {
     exe: PathBuf,
+    session: &'static str,
     child: Child,
-    tracker: Arc<Mutex<Tracker>>,
+    frames: Option<JoinHandle<()>>,
     errors: Option<JoinHandle<String>>,
-    state: FpsState,
-    /// Se o nosso app fechar de repente, o Windows encerra o PresentMon junto.
+    /// Se o nosso programa fechar de repente, o Windows encerra o PresentMon junto.
     _job: OwnedHandle,
 }
 
-impl FpsReader {
-    pub fn start(exe: &Path) -> Result<Self> {
-        let mut child = command(exe)
+impl PresentMon {
+    /// `session` separa quem mede: dois com o mesmo nome derrubariam um ao outro.
+    pub fn start(
+        exe: &Path,
+        session: &'static str,
+        mut add: impl FnMut(Frame) + Send + 'static,
+    ) -> Result<Self> {
+        let mut child = command(exe, session)
             .args(["--output_stdout", "--no_console_stats", "--no_track_input"])
             .args(["--stop_existing_session", "--exclude", "dwm.exe"])
             .stdout(Stdio::piped())
@@ -64,13 +72,11 @@ impl FpsReader {
 
         let stdout = child.stdout.take().context("saída do PresentMon")?;
         let mut stderr = child.stderr.take().context("erros do PresentMon")?;
-        let tracker = Arc::new(Mutex::new(Tracker::default()));
-        let shared = Arc::clone(&tracker);
-        std::thread::spawn(move || {
+        let frames = std::thread::spawn(move || {
             let mut parser = Parser::default();
             for line in lines(BufReader::new(stdout)) {
                 if let Some(frame) = parser.line(&line) {
-                    lock(&shared).add(frame, Instant::now());
+                    add(frame);
                 }
             }
         });
@@ -83,25 +89,110 @@ impl FpsReader {
 
         Ok(Self {
             exe: exe.to_owned(),
+            session,
             child,
-            tracker,
+            frames: Some(frames),
             errors: Some(errors),
-            state: FpsState::Ready,
             _job: job,
         })
     }
 
+    /// O motivo, uma única vez, se o PresentMon saiu sozinho.
+    pub fn exited(&mut self) -> Option<FpsState> {
+        self.child.try_wait().ok()??;
+        let errors = self.errors.take()?.join().unwrap_or_default();
+        Some(state_after_exit(&errors))
+    }
+}
+
+impl Drop for PresentMon {
+    fn drop(&mut self) {
+        // Encerrar pelo próprio PresentMon fecha também a sessão de eventos do Windows.
+        if matches!(self.child.try_wait(), Ok(None)) {
+            end_session(&self.exe, self.session);
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        // Depois daqui não chega mais quadro nenhum.
+        if let Some(frames) = self.frames.take() {
+            let _ = frames.join();
+        }
+    }
+}
+
+/// Fecha a sessão de eventos com este nome, até a que sobrou de uma queda.
+pub(crate) fn end_session(exe: &Path, session: &str) {
+    let _ = command(exe, session)
+        .arg("--terminate_existing_session")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
+/// O FPS para o app: do PresentMon daqui, ou do serviço quando falta permissão.
+pub struct FpsReader {
+    source: Source,
+    tracker: Arc<Mutex<Tracker>>,
+    state: FpsState,
+    needed: bool,
+    /// O último programa medido.
+    name: Option<(u32, String)>,
+}
+
+enum Source {
+    Here(PresentMon),
+    Service(FrameLink),
+}
+
+impl FpsReader {
+    pub fn start(exe: &Path) -> Result<Self> {
+        let tracker = Arc::new(Mutex::new(Tracker::default()));
+        let shared = Arc::clone(&tracker);
+        let presentmon = PresentMon::start(exe, SESSION, move |frame| {
+            lock(&shared).add(frame, Instant::now());
+        })?;
+        Ok(Self {
+            source: Source::Here(presentmon),
+            tracker,
+            state: FpsState::Ready,
+            needed: true,
+            name: None,
+        })
+    }
+
     pub fn sample(&mut self) -> (FpsState, Option<FpsSample>) {
-        if let Ok(Some(_)) = self.child.try_wait()
-            && let Some(errors) = self.errors.take()
-        {
-            self.state = state_after_exit(&errors.join().unwrap_or_default());
+        match &mut self.source {
+            Source::Here(presentmon) => match presentmon.exited() {
+                Some(FpsState::NeedsPermission) => {
+                    self.state = FpsState::NeedsPermission;
+                    self.source = Source::Service(FrameLink::new(&self.tracker, self.needed));
+                }
+                Some(state) => self.state = state,
+                None => {}
+            },
+            Source::Service(link) => self.state = link.state(),
         }
         if self.state != FpsState::Ready {
             return (self.state, None);
         }
         let sample = lock(&self.tracker).sample(foreground_pid(), Instant::now());
-        (self.state, sample)
+        (self.state, sample.and_then(|sample| self.named(sample)))
+    }
+
+    fn named(&mut self, sample: FpsSample) -> Option<FpsSample> {
+        if self.name.as_ref().is_none_or(|(pid, _)| *pid != sample.pid) {
+            self.name = Some((sample.pid, program_name(sample.pid)?));
+        }
+        let (_, app) = self.name.clone()?;
+        Some(FpsSample { app, ..sample })
+    }
+
+    /// Sem ninguém precisando do FPS, larga o serviço, e ele encerra o PresentMon.
+    pub fn set_needed(&mut self, needed: bool) {
+        self.needed = needed;
+        if let Source::Service(link) = &self.source {
+            link.set_needed(needed);
+        }
     }
 
     /// Quadros de um programa depois de `after_ms`, no relógio do PresentMon: (instante, duração).
@@ -130,31 +221,16 @@ impl FpsReader {
     }
 }
 
-impl Drop for FpsReader {
-    fn drop(&mut self) {
-        // Encerrar pelo próprio PresentMon fecha também a sessão de eventos do Windows.
-        if self.errors.is_some() && matches!(self.child.try_wait(), Ok(None)) {
-            let _ = command(&self.exe)
-                .arg("--terminate_existing_session")
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status();
-        }
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
-fn command(exe: &Path) -> Command {
+fn command(exe: &Path, session: &str) -> Command {
     let mut command = Command::new(exe);
     command
-        .args(["--session_name", SESSION])
+        .args(["--session_name", session])
         .stdin(Stdio::null())
         .creation_flags(CREATE_NO_WINDOW.0);
     command
 }
 
-fn lock(tracker: &Mutex<Tracker>) -> MutexGuard<'_, Tracker> {
+pub(crate) fn lock(tracker: &Mutex<Tracker>) -> MutexGuard<'_, Tracker> {
     tracker.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -192,6 +268,19 @@ fn foreground_pid() -> u32 {
     pid
 }
 
+/// `None` se o programa já fechou.
+fn program_name(pid: u32) -> Option<String> {
+    // Vale para qualquer programa, até um que o Windows não deixa abrir.
+    let mut system = sysinfo::System::new().ok()?;
+    let pid = sysinfo::Pid::from_u32(pid);
+    system.refresh_processes_specifics(
+        sysinfo::ProcessesToUpdate::Some(&[pid]),
+        false,
+        sysinfo::ProcessRefreshKind::nothing(),
+    );
+    Some(system.process(pid)?.name().to_string_lossy().into_owned())
+}
+
 /// Linhas da saída do PresentMon. Nome de programa com acento pode não ser UTF-8 válido.
 fn lines(output: impl BufRead) -> impl Iterator<Item = String> {
     output
@@ -200,11 +289,10 @@ fn lines(output: impl BufRead) -> impl Iterator<Item = String> {
         .map(|line| String::from_utf8_lossy(&line).trim_end().to_owned())
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Frame {
-    pub app: String,
     pub pid: u32,
-    pub swap_chain: String,
+    pub swap_chain: u64,
     pub time_ms: f64,
     pub frame_ms: f64,
 }
@@ -212,16 +300,15 @@ pub(crate) struct Frame {
 /// As colunas são achadas pelo nome, porque mudam entre versões do PresentMon.
 #[derive(Default)]
 struct Parser {
-    columns: Option<[usize; 5]>,
+    columns: Option<[usize; 4]>,
 }
 
 impl Parser {
     fn line(&mut self, line: &str) -> Option<Frame> {
         let fields: Vec<_> = line.split(',').collect();
-        let Some([app, pid, chain, time, between]) = self.columns else {
+        let Some([pid, chain, time, between]) = self.columns else {
             let find = |name: &str| fields.iter().position(|field| *field == name);
             self.columns = Some([
-                find("Application")?,
                 find("ProcessID")?,
                 find("SwapChainAddress")?,
                 find("TimeInMs")?,
@@ -231,9 +318,8 @@ impl Parser {
         };
         let number = |index: usize| fields.get(index)?.parse::<f64>().ok();
         Some(Frame {
-            app: fields.get(app)?.to_string(),
             pid: fields.get(pid)?.parse().ok()?,
-            swap_chain: fields.get(chain)?.to_string(),
+            swap_chain: hex(fields.get(chain)?)?,
             time_ms: number(time)?,
             // O primeiro quadro vem como "NA": ainda não há intervalo para medir.
             frame_ms: number(between).filter(|ms| *ms > 0.0)?,
@@ -241,8 +327,12 @@ impl Parser {
     }
 }
 
+/// "0x1BA6DC82C58"
+fn hex(text: &str) -> Option<u64> {
+    u64::from_str_radix(text.strip_prefix("0x")?, 16).ok()
+}
+
 struct Chain {
-    app: String,
     /// (instante, duração), em ms.
     frames: VecDeque<(f64, f64)>,
     last_seen: Instant,
@@ -262,9 +352,9 @@ impl Chain {
 }
 
 #[derive(Default)]
-struct Tracker {
+pub(crate) struct Tracker {
     /// Um programa pode desenhar em mais de uma superfície.
-    chains: HashMap<(u32, String), Chain>,
+    chains: HashMap<(u32, u64), Chain>,
     current: Option<u32>,
     /// Quando o relógio do PresentMon marcava zero. O quadro que chegou com menos atraso dá a
     /// melhor estimativa.
@@ -273,7 +363,12 @@ struct Tracker {
 }
 
 impl Tracker {
-    fn add(&mut self, frame: Frame, now: Instant) {
+    /// Quanto o relógio dos quadros marcaria agora. `None` antes do primeiro.
+    pub fn time_ms(&self, now: Instant) -> Option<f64> {
+        Some(now.duration_since(self.clock?).as_secs_f64() * 1000.0)
+    }
+
+    pub fn add(&mut self, frame: Frame, now: Instant) {
         let zero = now.checked_sub(Duration::from_secs_f64(frame.time_ms.max(0.0) / 1000.0));
         self.clock = [self.clock, zero].into_iter().flatten().min();
         if let Some(recording) = &mut self.recording {
@@ -283,7 +378,6 @@ impl Tracker {
             .chains
             .entry((frame.pid, frame.swap_chain))
             .or_insert_with(|| Chain {
-                app: frame.app,
                 frames: VecDeque::new(),
                 last_seen: now,
             });
@@ -313,7 +407,8 @@ impl Tracker {
         let (chain, recent) = self.busiest(pid)?;
         let frame_time_ms = recent.iter().sum::<f64>() / recent.len() as f64;
         Some(FpsSample {
-            app: chain.app.clone(),
+            // O rastreador só conhece números.
+            app: String::new(),
             pid,
             fps: 1000.0 / frame_time_ms,
             frame_time_ms,
@@ -330,7 +425,7 @@ impl Tracker {
             .max_by_key(|(_, recent)| recent.len())
     }
 
-    fn frames_after(&self, pid: u32, after_ms: f64) -> Vec<(f64, f64)> {
+    pub fn frames_after(&self, pid: u32, after_ms: f64) -> Vec<(f64, f64)> {
         self.busiest(pid).map_or_else(Vec::new, |(chain, _)| {
             let known = chain.frames.partition_point(|(time, _)| *time <= after_ms);
             chain.frames.range(known..).copied().collect()
@@ -355,11 +450,10 @@ mod tests {
     /// Saída real do PresentMon 2.6.1 para a gravação oficial `Tests/Gold/test_case_2.etl`.
     const REAL_OUTPUT: &[u8] = include_bytes!("../tests/presentmon-2.6.1-test-case-2.txt");
 
-    fn frame(pid: u32, chain: &str, time_ms: f64, frame_ms: f64) -> Frame {
+    fn frame(pid: u32, chain: u64, time_ms: f64, frame_ms: f64) -> Frame {
         Frame {
-            app: format!("{pid}.exe"),
             pid,
-            swap_chain: chain.into(),
+            swap_chain: chain,
             time_ms,
             frame_ms,
         }
@@ -374,9 +468,8 @@ mod tests {
         assert_eq!(
             frames[0],
             Frame {
-                app: "Presenter.exe".into(),
                 pid: 10016,
-                swap_chain: "0x1BA6DC82C58".into(),
+                swap_chain: 0x1BA_6DC8_2C58,
                 time_ms: 537.2459,
                 frame_ms: 7.0252,
             }
@@ -405,12 +498,20 @@ mod tests {
         for index in 0..200 {
             let ms = if index < 2 { 50.0 } else { 10.0 };
             time += ms;
-            tracker.add(frame(1, "a", time, ms), now);
+            tracker.add(frame(1, 1, time, ms), now);
         }
         let sample = tracker.sample(1, now).unwrap();
         assert!((sample.fps - 100.0).abs() < 0.001);
         assert!((sample.frame_time_ms - 10.0).abs() < 0.001);
         assert!((sample.low_1pct_fps.unwrap() - 20.0).abs() < 0.001);
+    }
+
+    #[test]
+    fn a_program_is_named_by_its_number() {
+        let own = std::env::current_exe().unwrap();
+        let own = own.file_name().unwrap().to_string_lossy().into_owned();
+        assert_eq!(program_name(std::process::id()), Some(own));
+        assert_eq!(program_name(u32::MAX), None);
     }
 
     #[test]
@@ -422,8 +523,8 @@ mod tests {
     #[test]
     fn keeps_the_game_when_focus_leaves_and_drops_it_when_it_stops() {
         let (mut tracker, start) = (Tracker::default(), Instant::now());
-        tracker.add(frame(1, "a", 10.0, 10.0), start);
-        tracker.add(frame(2, "b", 10.0, 20.0), start);
+        tracker.add(frame(1, 1, 10.0, 10.0), start);
+        tracker.add(frame(2, 1, 10.0, 20.0), start);
         assert_eq!(tracker.sample(9, start), None);
         assert_eq!(tracker.sample(1, start).unwrap().pid, 1);
         assert_eq!(tracker.sample(9, start).unwrap().pid, 1);
@@ -434,9 +535,9 @@ mod tests {
     #[test]
     fn busiest_surface_wins() {
         let (mut tracker, now) = (Tracker::default(), Instant::now());
-        tracker.add(frame(1, "menu", 100.0, 100.0), now);
-        tracker.add(frame(1, "jogo", 90.0, 10.0), now);
-        tracker.add(frame(1, "jogo", 100.0, 10.0), now);
+        tracker.add(frame(1, 1, 100.0, 100.0), now);
+        tracker.add(frame(1, 2, 90.0, 10.0), now);
+        tracker.add(frame(1, 2, 100.0, 10.0), now);
         assert!((tracker.sample(1, now).unwrap().fps - 100.0).abs() < 0.001);
         assert_eq!(tracker.frames_after(1, 90.0), [(100.0, 10.0)]);
         assert_eq!(tracker.frames_after(1, f64::NEG_INFINITY).len(), 2);

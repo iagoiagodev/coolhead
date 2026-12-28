@@ -1,17 +1,42 @@
 //! Pede permissão de administrador ao Windows: serviço dos sensores e ajustes.
 
+use std::fs::{File, OpenOptions};
 use std::io::{Error, ErrorKind, Result};
+use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::Path;
 use std::process::Command;
 
+use pcmon_core::{SERVICE_VERSION, has_hash, installed_service};
+use serde::Serialize;
 use windows::Win32::Foundation::{ERROR_CANCELLED, HANDLE};
+use windows::Win32::Storage::FileSystem::FILE_SHARE_READ;
 use windows::Win32::System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject};
 use windows::Win32::UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
 use windows::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOWNORMAL};
 use windows::core::{HSTRING, PCWSTR, w};
 
 const SERVICE_FILE: &str = "coolhead-sensores.exe";
+/// SHA-256 do serviço do mesmo pacote, posto por `installer/montar.ps1`. Falta em desenvolvimento.
+const SERVICE_HASH: Option<&str> = option_env!("COOLHEAD_SERVICE_HASH");
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ServiceState {
+    Missing,
+    /// Funciona, mas o deste pacote lê mais coisas.
+    Old,
+    Current,
+}
+
+/// O Velopack troca o app, mas não o serviço. Um serviço mais novo que o app também serve.
+pub fn service_state() -> ServiceState {
+    match installed_service() {
+        None => ServiceState::Missing,
+        Some(version) if version < SERVICE_VERSION => ServiceState::Old,
+        Some(_) => ServiceState::Current,
+    }
+}
 
 /// Ao desinstalar o app. O serviço fica em Arquivos de Programas, e quem pede a permissão é ele:
 /// o Velopack só espera o app por um minuto, e a pessoa pode demorar a responder.
@@ -25,8 +50,24 @@ pub fn remove_service() {
     }
 }
 
-/// `false` quando o usuário recusa o pedido.
+/// Enquanto o arquivo fica aberto assim, ninguém troca nem apaga.
+fn hold(program: &Path) -> Result<File> {
+    OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ.0)
+        .open(program)
+}
+
+/// Instala, liga ou atualiza o serviço. `false` quando o usuário recusa o pedido.
 pub fn turn_on_service() -> Result<bool> {
+    let file = hold(&std::env::current_exe()?.with_file_name(SERVICE_FILE))?;
+    if let Some(hash) = SERVICE_HASH
+        && !has_hash(&file, hash)?
+    {
+        return Err(Error::other(format!(
+            "o arquivo {SERVICE_FILE} não é o original. Instale o Coolhead de novo"
+        )));
+    }
     match run_as_admin(SERVICE_FILE, "ligar")? {
         None => Ok(false),
         Some(0) => Ok(true),

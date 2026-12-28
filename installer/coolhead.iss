@@ -1,5 +1,5 @@
 ﻿; Setup completo, para PC sem internet. Quem instala e atualiza o app é o Velopack; este arquivo leva
-; o que o app precisa. Roda como usuário comum: só a leitura do processador pede administrador.
+; o que o app precisa. Roda como usuário comum: só o serviço que lê o PC pede administrador.
 ; Não cria entrada de desinstalação, porque o Velopack já cria a dele. Montado por montar.ps1.
 
 [Setup]
@@ -24,7 +24,7 @@ Compression=lzma2/fast
 Name: "pt"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
 
 [Tasks]
-Name: "cpu"; Description: "Ler temperatura e consumo do processador (o Windows vai pedir permissão)"; Check: IsAmd
+Name: "leitura"; Description: "Ler FPS, saúde dos discos e temperatura do processador (o Windows vai pedir permissão)"
 
 [Files]
 ; Já são comprimidos.
@@ -37,14 +37,6 @@ Filename: "{localappdata}\Coolhead\current\Coolhead.exe"; Description: "Abrir o 
 [Code]
 var
   Failed: Boolean;
-
-function IsAmd: Boolean;
-var
-  Vendor: String;
-begin
-  Result := RegQueryStringValue(HKLM, 'HARDWARE\DESCRIPTION\System\CentralProcessor\0', 'VendorIdentifier', Vendor)
-    and (Vendor = 'AuthenticAMD');
-end;
 
 function HasWebView(Root: Integer): Boolean;
 var
@@ -93,11 +85,11 @@ begin
     Exit;
   end;
 
-  if WizardIsTaskSelected('cpu') then begin
-    WizardForm.StatusLabel.Caption := 'Ligando a leitura do processador...';
+  if WizardIsTaskSelected('leitura') then begin
+    WizardForm.StatusLabel.Caption := 'Ligando a leitura do PC...';
     if not ShellExec('runas', ExpandConstant('{localappdata}\Coolhead\current\coolhead-sensores.exe'), 'ligar', '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then begin
-      Log(Format('Leitura do processador desligada (código %d).', [Code]));
-      SuppressibleMsgBox('O Coolhead está instalado, mas sem a temperatura do processador. Para ligar depois, abra o Coolhead e clique em "Ligar leitura".', mbInformation, MB_OK, IDOK);
+      Log(Format('Leitura do PC desligada (código %d).', [Code]));
+      SuppressibleMsgBox('O Coolhead está instalado, mas sem o FPS, a saúde dos discos e a temperatura do processador. Para ligar depois, abra o Coolhead no Avançado e clique em "Ligar leitura".', mbInformation, MB_OK, IDOK);
     end;
   end;
 end;

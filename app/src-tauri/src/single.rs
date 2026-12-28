@@ -30,7 +30,7 @@ pub struct Single {
 }
 
 /// `None` quando já há um Coolhead aberto: ele vem para a frente e este deve fechar. Aberto como
-/// administrador, este toma o lugar do comum, senão a pessoa continuaria sem o FPS.
+/// administrador, este toma o lugar do comum, senão a pessoa continuaria sem o que pediu.
 pub fn enter(app: &str) -> Option<Single> {
     let show = HSTRING::from(format!(r"Local\{app}-mostrar"));
     let close = HSTRING::from(format!(r"Local\{app}-fechar"));

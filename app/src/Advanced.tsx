@@ -2,6 +2,7 @@ import { Fragment, type ReactNode } from "react";
 import { useSize, useSlide, type Sensors } from "./hooks";
 import {
   format,
+  needsService,
   partStatus,
   readings,
   trace,
@@ -50,44 +51,51 @@ export function Advanced({ sensors, fahrenheit }: { sensors: Sensors; fahrenheit
         {!data || failed ? (
           <p>{failed ? "Os sensores pararam de responder. Tentando de novo." : "Lendo os sensores..."}</p>
         ) : (
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">Sensor</th>
-                <th scope="col">Agora</th>
-                <th scope="col">Mín.</th>
-                <th scope="col">Máx.</th>
-              </tr>
-            </thead>
-            <tbody>
-              {readings(data).map((group) => (
-                <Fragment key={group.title}>
-                  <tr>
-                    <th scope="rowgroup" colSpan={4}>
-                      {group.title}
-                    </th>
-                  </tr>
-                  {group.rows.map((row) => {
-                    const range = ranges[row.id];
-                    return (
-                      <tr key={row.id}>
-                        <td>{row.label}</td>
-                        <td>{format(row.value, row.unit, fahrenheit)}</td>
-                        {range ? (
-                          <>
-                            <td>{format(range.min, row.unit, fahrenheit, true)}</td>
-                            <td>{format(range.max, row.unit, fahrenheit, true)}</td>
-                          </>
-                        ) : (
-                          <td colSpan={2}>{row.reason ?? "sem leitura"}</td>
-                        )}
-                      </tr>
-                    );
-                  })}
-                </Fragment>
-              ))}
-            </tbody>
-          </table>
+          <>
+            {needsService(data, points) && !partStatus("cpu", data, points, failed).canTurnOn && (
+              <TurnOn note="O FPS e a saúde dos discos precisam da sua permissão uma vez." />
+            )}
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Sensor</th>
+                  <th scope="col">Agora</th>
+                  <th scope="col">Mín.</th>
+                  <th scope="col">Máx.</th>
+                </tr>
+              </thead>
+              <tbody>
+                {readings(data).map((group) => (
+                  <Fragment key={group.title}>
+                    <tr>
+                      <th scope="rowgroup" colSpan={4}>
+                        {group.title}
+                      </th>
+                    </tr>
+                    {group.rows.map((row) => {
+                      const range = ranges[row.id];
+                      return (
+                        <tr key={row.id}>
+                          <td>{row.label}</td>
+                          {row.text == null && <td>{format(row.value, row.unit, fahrenheit)}</td>}
+                          {row.text != null ? (
+                            <td colSpan={3}>{row.text}</td>
+                          ) : range ? (
+                            <>
+                              <td>{format(range.min, row.unit, fahrenheit, true)}</td>
+                              <td>{format(range.max, row.unit, fahrenheit, true)}</td>
+                            </>
+                          ) : (
+                            <td colSpan={2}>{row.reason ?? "sem leitura"}</td>
+                          )}
+                        </tr>
+                      );
+                    })}
+                  </Fragment>
+                ))}
+              </tbody>
+            </table>
+          </>
         )}
       </section>
     </div>

@@ -152,7 +152,7 @@ pub(crate) struct Recording {
     has_limit: bool,
     ended: Option<(Instant, SessionEnd)>,
     /// (instante no relógio do PresentMon, duração), em ms, por superfície.
-    chains: HashMap<String, Vec<(f64, f64)>>,
+    chains: HashMap<u64, Vec<(f64, f64)>>,
     readings: Vec<SessionReading>,
     marks_s: Vec<f64>,
 }
@@ -184,7 +184,7 @@ impl Recording {
     pub fn add_frame(&mut self, frame: &Frame) {
         if frame.pid == self.pid {
             self.chains
-                .entry(frame.swap_chain.clone())
+                .entry(frame.swap_chain)
                 .or_default()
                 .push((frame.time_ms, frame.frame_ms));
         }
@@ -397,11 +397,10 @@ pub(crate) mod tests {
         }
     }
 
-    fn frame(pid: u32, chain: &str, time_ms: f64, frame_ms: f64) -> Frame {
+    fn frame(pid: u32, chain: u64, time_ms: f64, frame_ms: f64) -> Frame {
         Frame {
-            app: "jogo.exe".into(),
             pid,
-            swap_chain: chain.into(),
+            swap_chain: chain,
             time_ms,
             frame_ms,
         }
@@ -422,10 +421,10 @@ pub(crate) mod tests {
             } else {
                 10.0
             };
-            recording.add_frame(&frame(7, "jogo", time, ms));
+            recording.add_frame(&frame(7, 1, time, ms));
         }
-        recording.add_frame(&frame(7, "menu", 6_000.0, 500.0));
-        recording.add_frame(&frame(8, "outro", 6_000.0, 500.0));
+        recording.add_frame(&frame(7, 2, 6_000.0, 500.0));
+        recording.add_frame(&frame(8, 3, 6_000.0, 500.0));
         recording.mark(start + Duration::from_secs(20));
         for (second, temperature) in [(1, Some(60.0)), (2, None), (3, Some(70.0))] {
             recording.readings.push(SessionReading {
@@ -473,7 +472,7 @@ pub(crate) mod tests {
         let mut recording = Recording::new(1, game("a"), PcSetup::default(), 7, None, now);
         assert_eq!(recording.status(now).unwrap().limit_s, None);
         for index in 0..50u32 {
-            recording.add_frame(&frame(7, "a", f64::from(index) * 10.0, 10.0));
+            recording.add_frame(&frame(7, 1, f64::from(index) * 10.0, 10.0));
         }
         recording.update(now + Duration::from_secs(1), true);
         let session = recording.finish(Some(now)).unwrap();

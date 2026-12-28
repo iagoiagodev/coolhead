@@ -1,5 +1,5 @@
 // Regras do que a tela diz. Sem React, para dar para testar.
-import type { Snapshot } from "./types";
+import type { DiskHealth, Snapshot } from "./types";
 
 export type Reading = number | null;
 
@@ -18,6 +18,8 @@ export interface Row {
   label: string;
   unit: Unit;
   value: Reading;
+  /** No lugar dos números, quando a leitura não é um. */
+  text?: string;
   /** Por que não há leitura, quando o app sabe. */
   reason?: string;
 }
@@ -45,9 +47,21 @@ const CPU_REASON = {
 const FPS_REASON = {
   off: "desligado",
   ready: "nenhum jogo aberto",
-  needs_permission: "precisa de administrador",
+  needs_permission: "ligue a leitura",
   failed: "o medidor parou",
 };
+
+const DISK_REASON: Record<DiskHealth["state"], string> = {
+  ready: "o disco não informa",
+  not_reported: "o disco não informa",
+  needs_service: "ligue a leitura",
+  asleep: "disco dormindo",
+  failed: "o disco não respondeu",
+};
+const diskReason = (health: DiskHealth | null) =>
+  health ? DISK_REASON[health.state] : "esperando o disco";
+const failure = (failing: boolean) =>
+  failing ? "Pode falhar. Copie seus arquivos" : "Sem aviso de falha";
 
 export const gb = (bytes: Reading) => (bytes == null ? null : bytes / 1024 ** 3);
 export const mb = (bytes: Reading) => (bytes == null ? null : bytes / 1024 ** 2);
@@ -159,14 +173,37 @@ export function readings(data: Snapshot): Group[] {
     {
       title: "Discos",
       rows: [
-        ...data.disks.map(
-          (disk): Row => ({
-            id: `disk.${disk.name}`,
-            label: `Uso ${diskLabel(disk.name)}`,
-            unit: "pct",
-            value: disk.active_pct,
-          }),
-        ),
+        ...data.disks.flatMap(({ name, active_pct, health }): Row[] => {
+          const label = diskLabel(name);
+          const reason = diskReason(health);
+          const rows: Row[] = [
+            { id: `disk.${name}`, label: `Uso ${label}`, unit: "pct", value: active_pct },
+            {
+              id: `disk.${name}.temp`,
+              label: `Temperatura ${label}`,
+              unit: "temp",
+              value: health?.temperature_c ?? null,
+              reason,
+            },
+            {
+              id: `disk.${name}.used`,
+              label: `Vida usada ${label}`,
+              unit: "pct",
+              value: health?.used_pct ?? null,
+              reason,
+            },
+          ];
+          if (health?.failing != null) {
+            rows.push({
+              id: `disk.${name}.failing`,
+              label: `Saúde ${label}`,
+              unit: "pct",
+              value: null,
+              text: failure(health.failing),
+            });
+          }
+          return rows;
+        }),
         {
           id: "disk.read",
           label: "Leitura",
@@ -319,6 +356,43 @@ export function partStatus(
     return { state: "frio", word: part === "cpu" ? "Frio" : "Fria" };
   }
   return { state: "ok", word: "Normal" };
+}
+
+/** O FPS ou os discos esperam o serviço. O processador tem o próprio botão. */
+export function needsService(data: Snapshot, points: Point[]) {
+  if (data.timestamp_ms - (points[0]?.t ?? data.timestamp_ms) < SERVICE_START_MS) return false;
+  return (
+    data.fps_state === "needs_permission" ||
+    data.disks.some((disk) => disk.health?.state === "needs_service")
+  );
+}
+
+/** O que o disco conta sobre ele em Meu PC. */
+export function diskFacts(
+  data: Snapshot | null,
+  number: Reading,
+  fahrenheit: boolean,
+): [string, string][] {
+  const disk = data?.disks.find(({ name }) => number != null && name.split(" ")[0] === `${number}`);
+  if (!disk) return [];
+  const { health } = disk;
+  if (health?.state !== "ready") {
+    const reason = diskReason(health);
+    return [["Saúde", reason[0].toUpperCase() + reason.slice(1)]];
+  }
+  const facts: [string, string | null][] = [
+    ["Saúde", health.failing == null ? null : failure(health.failing)],
+    ["Temperatura", health.temperature_c == null ? null : format(health.temperature_c, "temp", fahrenheit)],
+    ["Vida usada", health.used_pct == null ? null : format(health.used_pct, "pct")],
+    ["Tempo ligado", health.power_on_hours == null ? null : `${health.power_on_hours.toLocaleString("pt-BR")} h`],
+    [
+      "Total gravado",
+      health.written_bytes == null
+        ? null
+        : `${(health.written_bytes / 1e12).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} TB`,
+    ],
+  ];
+  return facts.map(([label, value]) => [label, value ?? "O disco não informa"]);
 }
 
 /** A maior leitura guardada, dizendo de quanto tempo ela é. */

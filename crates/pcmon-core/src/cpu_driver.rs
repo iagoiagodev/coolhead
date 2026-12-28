@@ -47,12 +47,7 @@ pub struct CpuDriver {
 
 impl CpuDriver {
     pub fn open() -> Self {
-        let cpuid = CpuId::new();
-        let amd = cpuid
-            .get_vendor_info()
-            .is_some_and(|v| v.as_str() == "AuthenticAMD");
-        let family = cpuid.get_feature_info().map_or(0, |f| f.family_id());
-        if !amd || !(0x17..=0x1A).contains(&family) {
+        if !is_supported_cpu() {
             return Self::without_reader(CpuDriverState::UnsupportedCpu);
         }
         let device = match OpenOptions::new().read(true).write(true).open(DEVICE) {
@@ -93,6 +88,16 @@ impl CpuDriver {
     pub fn power_w(&mut self) -> Option<f64> {
         self.reader.as_mut()?.power_w()
     }
+}
+
+/// AMD Ryzen e parentes, os que o módulo do PawnIO sabe ler. Nos outros, o PawnIO não serve.
+pub fn is_supported_cpu() -> bool {
+    let cpuid = CpuId::new();
+    let amd = cpuid
+        .get_vendor_info()
+        .is_some_and(|v| v.as_str() == "AuthenticAMD");
+    let family = cpuid.get_feature_info().map_or(0, |f| f.family_id());
+    amd && (0x17..=0x1A).contains(&family)
 }
 
 fn cpu_name() -> String {

@@ -1,35 +1,15 @@
 // Usa a aba Otimizações do Coolhead instalado como uma pessoa usaria e confere no Windows o que mudou.
 // SÓ para máquina descartável com Windows 11: muda ajustes e cria ponto de restauração.
 // node testar-ajustes.mjs <pasta do app> <pasta do resultado>
-import { execFileSync, spawn } from "node:child_process";
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
+import { check, click, finish, kill, open, picture, powershell, prepare, run, shows, sleep, text, uninstall, until } from "./tela.mjs";
 
-if (!process.env.GITHUB_ACTIONS) throw Error("só roda numa máquina descartável do GitHub Actions");
 const [, , app, out] = process.argv;
 const RECORD = `${process.env.APPDATA}\\local.pcmon.desktop\\ajustes.json`;
-const PORT = 9222;
-let bad = 0;
-mkdirSync(out, { recursive: true });
-
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-function check(what, ok, detail = "") {
-  if (!ok) bad++;
-  const line = `${ok ? "ok   " : "FALHA"}  ${what}  ${detail}`;
-  console.log(line);
-  appendFileSync(`${out}/ajustes.txt`, `${line}\n`);
-}
-async function until(test, seconds) {
-  for (const end = Date.now() + seconds * 1000; Date.now() < end; await sleep(500)) {
-    const value = await test();
-    if (value) return value;
-  }
-  return null;
-}
+prepare(app, out, "ajustes.txt");
 
 // Lê sem passar pelo código do Coolhead.
-const powershell = (command) =>
-  execFileSync("powershell.exe", ["-NoProfile", "-Command", command], { encoding: "utf8" }).trim();
 const settings = () =>
   JSON.parse(
     powershell(`
@@ -49,72 +29,34 @@ const same = (what, expected) => {
 const points = () =>
   Number(powershell("@(Get-ComputerRestorePoint | Where-Object Description -like 'Coolhead*').Count"));
 
-let page;
-async function open(first) {
-  spawn(`${app}\\Coolhead.exe`, { detached: true, stdio: "ignore" }).unref();
-  const target = await until(async () => {
-    try {
-      const list = await (await fetch(`http://127.0.0.1:${PORT}/json`)).json();
-      return list.find((item) => item.type === "page" && item.url.includes("tauri.localhost"));
-    } catch {
-      return null;
-    }
-  }, 120);
-  if (!target) throw Error("a janela do Coolhead não abriu");
-  const socket = new WebSocket(target.webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => {
-    socket.onopen = resolve;
-    socket.onerror = reject;
-  });
-  const waiting = new Map();
-  let last = 0;
-  socket.onmessage = ({ data }) => {
-    const { id, result } = JSON.parse(data);
-    waiting.get(id)?.(result);
-    waiting.delete(id);
-  };
-  page = (method, params = {}) =>
-    new Promise((resolve) => {
-      waiting.set(++last, resolve);
-      socket.send(JSON.stringify({ id: last, method, params }));
-    });
-  if (first) await click("Abrir o Coolhead");
-  await click("Otimizações");
-  if (!(await until(() => run(`!!document.querySelector(".choices li")`), 60))) throw Error("a lista não apareceu");
-}
-const run = async (expression) =>
-  (await page("Runtime.evaluate", { expression, returnByValue: true })).result?.value;
-async function click(text) {
-  const found = await until(
-    () =>
-      run(`(() => {
-        const button = [...document.querySelectorAll("button")]
-          .findLast((item) => item.textContent.trim().startsWith(${JSON.stringify(text)}) && !item.disabled);
-        button?.click();
-        return !!button;
-      })()`),
-    30,
-  );
-  if (!found) throw Error(`não achei o botão ${text}`);
-  await sleep(500);
-}
-const text = () => run("document.body.innerText");
-const shows = (what, seconds = 30) => until(async () => (await text()).includes(what), seconds);
-async function picture(name) {
-  const { data } = await page("Page.captureScreenshot", { format: "png" });
-  writeFileSync(`${out}/${name}.png`, Buffer.from(data, "base64"));
-}
 const undoable = () => run(`document.querySelectorAll(".choices .undo:enabled").length`);
 const choose = () =>
   run(`(() => { const all = document.querySelectorAll(".choices input"); all.forEach((item) => item.click()); return all.length; })()`);
-const kill = () => execFileSync("taskkill", ["/f", "/im", "Coolhead.exe"]);
+
+async function openTweaks(first) {
+  await open(first);
+  await click("Otimizações");
+  if (!(await until(() => run(`!!document.querySelector(".choices li")`), 60))) throw Error("a lista não apareceu");
+}
+
+/** Aperta um botão da caixa de aviso do Windows com este texto. */
+function answer(content, button) {
+  return powershell(`
+    Add-Type -Namespace Win -Name Box -MemberDefinition @'
+      [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string type, string title);
+      [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetDlgItemText(IntPtr box, int id, System.Text.StringBuilder text, int size);
+      [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr a, IntPtr b);
+'@
+    foreach ($i in 1..60) {
+      $box = [Win.Box]::FindWindowEx(0, 0, '#32770', 'Coolhead')
+      $text = New-Object Text.StringBuilder 2000
+      if ($box -ne 0) { [void][Win.Box]::GetDlgItemText($box, 0xFFFF, $text, 2000) }
+      if ("$text" -like '*${content}*') { [void][Win.Box]::PostMessage($box, 0x111, ${button}, 0); "$text"; break }
+      Start-Sleep -Milliseconds 500
+    }`);
+}
 
 async function main() {
-  // Abre a porta de teste da parte visual. O WebView2 ignora a variável de ambiente em programa de administrador.
-  powershell(`
-    $key = 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments'
-    New-Item $key -Force | Out-Null
-    Set-ItemProperty $key Coolhead.exe '--remote-debugging-port=${PORT}'`);
   // Num Windows novo a gravação já vem desligada: liga para ter o que mudar.
   powershell(`
     $key = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR'
@@ -123,7 +65,7 @@ async function main() {
   const before = settings();
   check("antes", true, JSON.stringify(before));
 
-  await open(true);
+  await openTweaks(true);
   const chosen = await choose();
   await sleep(300);
   await picture("1-lista");
@@ -169,22 +111,27 @@ async function main() {
   const record = readFileSync(RECORD, "utf8");
   writeFileSync(RECORD, record.replace(/"on"/g, '"pending"'));
   await sleep(3000);
-  await open();
+  await openTweaks();
   check("avisa que resolveu a queda", await shows("ficou pela metade"));
   await picture("7-recuperado");
   same("depois da queda, tudo como antes", before);
+
+  // Desinstalar com ajustes ligados: pergunta, e só desfaz com o sim.
+  await choose();
+  await sleep(300);
+  await click("Aplicar");
+  await click("Criar ponto e aplicar");
+  check("aplica antes de desinstalar", await until(async () => (await undoable()) === 4, 180));
+  kill();
+  await sleep(2000);
+  check("desinstala", uninstall() === "0");
+  const question = answer("Quer desfazer agora", 6);
+  check("ao desinstalar, pergunta dos ajustes", question.includes("Aceleração do mouse"), question);
+  check("conta que desfez", answer("tudo voltou ao que era antes", 1) !== "");
+  same("desinstalado, tudo como antes", before);
+  const left = () =>
+    powershell(`Test-Path "$env:TEMP\\Coolhead-desinstalar", "$env:LOCALAPPDATA\\Coolhead\\current\\Coolhead.exe"`);
+  check("sem cópia nem programa sobrando", await until(() => !left().includes("True"), 30));
 }
 
-try {
-  await main();
-} catch (error) {
-  check("roteiro", false, `${error}`);
-  console.log(powershell("Get-CimInstance Win32_Process -Filter \"Name='Coolhead.exe' or Name='msedgewebview2.exe'\" | ForEach-Object CommandLine"));
-  if (page) await Promise.race([picture("erro"), sleep(5000)]);
-}
-try {
-  kill();
-} catch {
-  // Já estava fechado.
-}
-process.exit(bad ? 1 : 0);
+await finish(main);

@@ -1,45 +1,21 @@
-//! Leva a temperatura do processador do serviço até o app, que roda sem administrador.
-//!
-//! O canal só tem um sentido: o app nunca manda nada ao serviço. O driver fica aberto apenas
-//! enquanto algum app está conectado.
+//! Leva a temperatura do processador do serviço até o app. O driver fica aberto apenas enquanto
+//! algum app está conectado.
 
-use std::ffi::c_void;
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::{Read, Write};
-use std::os::windows::fs::OpenOptionsExt;
-use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
-use anyhow::{Result, bail};
-use windows::Win32::Foundation::{
-    ERROR_PIPE_CONNECTED, HANDLE, HLOCAL, INVALID_HANDLE_VALUE, LocalFree,
-};
-use windows::Win32::Security::Authorization::{
-    ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
-};
-use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
-use windows::Win32::Storage::FileSystem::{
-    FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAGS_AND_ATTRIBUTES, PIPE_ACCESS_OUTBOUND,
-    SECURITY_IDENTIFICATION,
-};
-use windows::Win32::System::Pipes::{
-    ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_READMODE_BYTE,
-    PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
-};
-use windows::core::{HSTRING, w};
-
 use crate::cpu_driver::CpuDriver;
+use crate::link::{self, number, put};
 use crate::model::CpuDriverState;
 
 const PIPE: &str = r"\\.\pipe\CoolheadSensores";
-/// Quantos apps podem ler ao mesmo tempo.
-const CLIENTS: u32 = 4;
 const INTERVAL: Duration = Duration::from_secs(1);
 /// Uma leitura mais velha que isto não é mais "agora".
 const FRESH: Duration = Duration::from_secs(4);
-const RETRY: Duration = Duration::from_secs(2);
 
+/// O serviço e o app podem ser de versões diferentes: este formato não pode mudar.
 const MESSAGE_BYTES: usize = 17;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -50,25 +26,20 @@ pub struct Reading {
 }
 
 impl Reading {
-    fn encode(self) -> [u8; MESSAGE_BYTES] {
-        let mut bytes = [0; MESSAGE_BYTES];
-        bytes[0] = match self.state {
+    fn encode(self) -> Vec<u8> {
+        let mut bytes = vec![match self.state {
             CpuDriverState::Ready => 1,
             CpuDriverState::NotInstalled => 2,
             CpuDriverState::NeedsService => 3,
             CpuDriverState::UnsupportedCpu => 4,
             CpuDriverState::Failed => 5,
-        };
-        bytes[1..9].copy_from_slice(&self.temperature_c.unwrap_or(f64::NAN).to_le_bytes());
-        bytes[9..].copy_from_slice(&self.power_w.unwrap_or(f64::NAN).to_le_bytes());
+        }];
+        put(&mut bytes, self.temperature_c);
+        put(&mut bytes, self.power_w);
         bytes
     }
 
-    fn decode(bytes: [u8; MESSAGE_BYTES]) -> Option<Self> {
-        let number = |from: usize| {
-            let value = f64::from_le_bytes(bytes[from..from + 8].try_into().ok()?);
-            value.is_finite().then_some(value)
-        };
+    fn decode(bytes: &[u8; MESSAGE_BYTES]) -> Option<Self> {
         Some(Self {
             state: match bytes[0] {
                 1 => CpuDriverState::Ready,
@@ -78,100 +49,31 @@ impl Reading {
                 5 => CpuDriverState::Failed,
                 _ => return None,
             },
-            temperature_c: number(1),
-            power_w: number(9),
+            temperature_c: number(bytes, 1),
+            power_w: number(bytes, 9),
         })
     }
 }
 
-/// Lado do serviço. Fica atendendo até o processo acabar; só volta se não conseguir abrir o canal.
-pub fn serve_cpu_sensors() -> Result<()> {
-    let first = create_pipe(PIPE, true)?;
-    let mut pipes = vec![first];
-    for _ in 1..CLIENTS {
-        pipes.push(create_pipe(PIPE, false)?);
-    }
-    std::thread::scope(|scope| {
-        for pipe in pipes {
-            scope.spawn(move || {
-                loop {
-                    serve_one(&pipe, || {
-                        let mut driver = CpuDriver::open();
-                        driver.power_w();
-                        move || Reading {
-                            state: driver.state(),
-                            temperature_c: driver.temperature_c(),
-                            power_w: driver.power_w(),
-                        }
-                    });
-                }
-            });
-        }
-    });
-    Ok(())
+/// Lado do serviço.
+pub fn serve() -> std::io::Result<()> {
+    link::serve(PIPE, MESSAGE_BYTES as u32 * 4, |pipe| {
+        let mut driver = CpuDriver::open();
+        driver.power_w();
+        send(pipe, || Reading {
+            state: driver.state(),
+            temperature_c: driver.temperature_c(),
+            power_w: driver.power_w(),
+        })
+    })
 }
 
-/// Espera um app, abre o sensor e manda uma leitura por intervalo até o app sair.
-fn serve_one<R: FnMut() -> Reading>(pipe: &File, open: impl FnOnce() -> R) {
-    let handle = HANDLE(pipe.as_raw_handle());
-    // SAFETY: o canal vive durante toda a função e foi aberto em modo síncrono.
-    let connected = unsafe { ConnectNamedPipe(handle, None) };
-    if connected.is_err_and(|error| error.code() != ERROR_PIPE_CONNECTED.to_hresult()) {
+/// Manda uma leitura por intervalo até o app sair.
+fn send(mut pipe: &File, mut read: impl FnMut() -> Reading) -> std::io::Result<()> {
+    loop {
+        // A primeira leitura também espera: o consumo é a média entre duas.
         std::thread::sleep(INTERVAL);
-    } else {
-        let mut read = open();
-        loop {
-            // A primeira leitura também espera: o consumo é a média entre duas.
-            std::thread::sleep(INTERVAL);
-            let mut out = pipe;
-            if out.write_all(&read().encode()).is_err() {
-                break;
-            }
-        }
-    }
-    // SAFETY: idem.
-    let _ = unsafe { DisconnectNamedPipe(handle) };
-}
-
-fn create_pipe(name: &str, first: bool) -> Result<File> {
-    let mut descriptor = PSECURITY_DESCRIPTOR::default();
-    // SAFETY: `descriptor` é alocado pelo Windows, usado só na criação e liberado em seguida. O
-    // handle devolvido é novo e só nosso.
-    unsafe {
-        // O serviço controla; quem está usando o PC só lê.
-        ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            w!("D:P(A;;GA;;;SY)(A;;GR;;;IU)"),
-            SDDL_REVISION_1,
-            &mut descriptor,
-            None,
-        )?;
-        let security = SECURITY_ATTRIBUTES {
-            nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
-            lpSecurityDescriptor: descriptor.0,
-            bInheritHandle: false.into(),
-        };
-        // Na primeira, falha se outro programa já estiver usando o nome.
-        let only_first = if first {
-            FILE_FLAG_FIRST_PIPE_INSTANCE
-        } else {
-            FILE_FLAGS_AND_ATTRIBUTES(0)
-        };
-        let handle = CreateNamedPipeW(
-            &HSTRING::from(name),
-            PIPE_ACCESS_OUTBOUND | only_first,
-            PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
-            CLIENTS,
-            MESSAGE_BYTES as u32 * 4,
-            0,
-            0,
-            Some(&raw const security),
-        );
-        let error = windows::core::Error::from_thread();
-        LocalFree(Some(HLOCAL(descriptor.0.cast::<c_void>())));
-        if handle == INVALID_HANDLE_VALUE {
-            bail!("abrir o canal dos sensores: {error}");
-        }
-        Ok(OwnedHandle::from_raw_handle(handle.0).into())
+        pipe.write_all(&read().encode())?;
     }
 }
 
@@ -191,7 +93,7 @@ impl CpuLink {
         std::thread::spawn(move || {
             while shared.strong_count() > 0 {
                 receive(name, &shared);
-                std::thread::sleep(RETRY);
+                std::thread::sleep(link::RETRY);
             }
         });
         Self(latest)
@@ -205,17 +107,12 @@ impl CpuLink {
 
 /// Volta quando o serviço para ou quando ninguém mais quer as leituras.
 fn receive(name: &str, shared: &Weak<Latest>) {
-    // Se outro programa se passar pelo serviço, não ganha os direitos deste app.
-    let Ok(mut pipe) = OpenOptions::new()
-        .read(true)
-        .security_qos_flags(SECURITY_IDENTIFICATION.0)
-        .open(name)
-    else {
+    let Ok(mut pipe) = link::connect(name) else {
         return;
     };
     let mut bytes = [0; MESSAGE_BYTES];
     while pipe.read_exact(&mut bytes).is_ok() {
-        let (Some(latest), Some(reading)) = (shared.upgrade(), Reading::decode(bytes)) else {
+        let (Some(latest), Some(reading)) = (shared.upgrade(), Reading::decode(&bytes)) else {
             return;
         };
         *latest.lock().unwrap() = Some((Instant::now(), reading));
@@ -233,8 +130,9 @@ mod tests {
             temperature_c: Some(63.5),
             power_w: None,
         };
-        assert_eq!(Reading::decode(reading.encode()), Some(reading));
-        assert_eq!(Reading::decode([0; MESSAGE_BYTES]), None);
+        let bytes: [u8; MESSAGE_BYTES] = reading.encode().try_into().unwrap();
+        assert_eq!(Reading::decode(&bytes), Some(reading));
+        assert_eq!(Reading::decode(&[0; MESSAGE_BYTES]), None);
     }
 
     #[test]
@@ -250,29 +148,25 @@ mod tests {
         // O app abre antes do serviço existir.
         let link = CpuLink::to(NAME);
         assert_eq!(link.latest(), None);
-        let pipe = create_pipe(NAME, true).unwrap();
-        assert!(create_pipe(NAME, true).is_err());
-        std::thread::spawn(move || {
-            for temperature in [50.0, 60.0] {
-                let mut left = 2;
-                // Depois de duas leituras o sensor "cai", como num serviço reiniciado.
-                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    serve_one(&pipe, || {
-                        move || {
-                            assert!(left > 0, "fim da simulação");
-                            left -= 1;
-                            Reading {
-                                state: CpuDriverState::Ready,
-                                temperature_c: Some(temperature),
-                                power_w: None,
-                            }
-                        }
-                    });
-                }));
-                // SAFETY: o canal ainda está aberto.
-                let _ = unsafe { DisconnectNamedPipe(HANDLE(pipe.as_raw_handle())) };
+        let turns = Mutex::new(vec![60.0, 50.0]);
+        // Depois de duas leituras o serviço "cai" e volta, e na terceira vez fica mudo.
+        link::serve(NAME, 64, move |mut pipe| {
+            let Some(temperature) = turns.lock().unwrap().pop() else {
+                std::thread::sleep(Duration::from_secs(60));
+                return Ok(());
+            };
+            for _ in 0..2 {
+                std::thread::sleep(INTERVAL);
+                let reading = Reading {
+                    state: CpuDriverState::Ready,
+                    temperature_c: Some(temperature),
+                    power_w: None,
+                };
+                pipe.write_all(&reading.encode())?;
             }
-        });
+            Ok(())
+        })
+        .unwrap();
         wait_for(&link, Some(50.0));
         wait_for(&link, Some(60.0));
         wait_for(&link, None);

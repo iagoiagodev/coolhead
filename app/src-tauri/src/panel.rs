@@ -443,6 +443,11 @@ impl Panel {
         }
     }
 
+    /// Há uma janela escolhida para mostrar o FPS.
+    pub fn wants_frames(&self) -> bool {
+        self.lock().chosen.is_some()
+    }
+
     /// Conta os quadros da janela escolhida. `frames` recebe o processo e o último instante já
     /// contado.
     pub fn add_frames(&self, fps: FpsState, frames: impl FnOnce(u32, f64) -> Vec<(f64, f64)>) {

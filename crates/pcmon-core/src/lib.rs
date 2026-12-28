@@ -1,5 +1,5 @@
-//! Leitura de sensores e informações do PC. O FPS precisa de administrador, e a temperatura da
-//! CPU, de administrador ou do serviço do Coolhead. Sem isso, o resto continua funcionando.
+//! Leitura de sensores e informações do PC. O FPS e a temperatura da CPU precisam de
+//! administrador ou do serviço do Coolhead. Sem isso, o resto continua funcionando.
 //!
 //! Regra do projeto: um sensor sem leitura é `None`, nunca zero.
 
@@ -8,21 +8,26 @@ mod app_window;
 mod apps;
 mod cpu_driver;
 mod cpu_link;
+mod disk_health;
+mod disk_link;
 mod fps;
+mod fps_link;
 mod gpu;
 mod hotkeys;
 mod info;
 mod library;
+mod link;
 mod model;
 mod pdh;
 mod sampler;
+mod service;
 mod session;
 mod store;
 
 pub use ai_link::{AiAnswer, AiCall, AiClient, AiQuestion, AiTestPart, ai_pipe, ask_app, serve_ai};
 pub use app_window::{AppWindow, Area};
 pub use apps::{AppSample, AppsReader, RunningApp};
-pub use cpu_link::serve_cpu_sensors;
+pub use cpu_driver::is_supported_cpu;
 pub use fps::slowest_fps;
 pub use hotkeys::{
     BindingStates, Bindings, Hotkey, HotkeyAction, HotkeyState, Hotkeys, default_hotkeys,
@@ -32,6 +37,7 @@ pub use info::read_system_info;
 pub use library::{AppKind, Library, same_program};
 pub use model::*;
 pub use sampler::Sampler;
+pub use service::{PRESENTMON, SERVICE_VERSION, Serving, has_hash, installed_service};
 pub use session::{
     Change, Comparison, Game, PcSetup, Range, RecordingStatus, Session, SessionEnd, SessionReading,
     SessionStats, SessionSummary, Verdict, compare,

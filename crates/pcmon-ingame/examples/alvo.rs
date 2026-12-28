@@ -1,12 +1,14 @@
 //! "Jogo" de teste: uma cor só na tela, e conta os pixels que alguém desenhou por cima.
 //!
-//! `alvo SEGUNDOS [--tela-cheia]`. Com `COOLHEAD_PRINT=arquivo.bmp`, salva a tela com o painel.
+//! `alvo SEGUNDOS [--tela-cheia | --na-frente]`. Com `COOLHEAD_PRINT=arquivo.bmp`, salva a tela com o painel.
 //! Com `COOLHEAD_LIVRE=1`, passa de 100 FPS: espera 4 ms entre os quadros, e não o monitor.
+//! A cada segundo escreve quantos quadros fez, para conferir quem mede de fora. Sem placa de vídeo,
+//! o Windows desenha pelo processador.
 
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{HMODULE, HWND, LPARAM, LRESULT, WPARAM};
-use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
+use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP};
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Dxgi::*;
@@ -31,6 +33,7 @@ fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().collect();
     let seconds = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(5);
     let fullscreen = args.iter().any(|arg| arg == "--tela-cheia");
+    let front = args.iter().any(|arg| arg == "--na-frente");
     // SAFETY: uso comum de janela e DirectX 11, tudo nesta thread e vivo até o fim da função.
     unsafe {
         let instance = GetModuleHandleW(None)?.into();
@@ -40,9 +43,9 @@ fn main() -> Result<()> {
             lpszClassName: w!("CoolheadAlvo"),
             ..Default::default()
         });
-        // Sem tela cheia, a janela fica fora do monitor: não atrapalha quem está usando o PC.
+        // Sem opção nenhuma, a janela fica fora do monitor: não atrapalha quem está usando o PC.
         let window = CreateWindowExW(
-            if fullscreen {
+            if fullscreen || front {
                 WS_EX_TOPMOST
             } else {
                 WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
@@ -50,7 +53,7 @@ fn main() -> Result<()> {
             w!("CoolheadAlvo"),
             w!("Coolhead: teste do painel"),
             WS_POPUP,
-            if fullscreen { 0 } else { -10_000 },
+            if fullscreen || front { 0 } else { -10_000 },
             0,
             1920,
             1080,
@@ -61,7 +64,7 @@ fn main() -> Result<()> {
         )?;
         let _ = ShowWindow(
             window,
-            if fullscreen {
+            if fullscreen || front {
                 SW_SHOW
             } else {
                 SW_SHOWNOACTIVATE
@@ -69,36 +72,42 @@ fn main() -> Result<()> {
         );
 
         let (mut chain, mut device, mut context) = (None, None, None);
-        D3D11CreateDeviceAndSwapChain(
-            None,
-            D3D_DRIVER_TYPE_HARDWARE,
-            HMODULE::default(),
-            D3D11_CREATE_DEVICE_FLAG(0),
-            None,
-            D3D11_SDK_VERSION,
-            Some(&DXGI_SWAP_CHAIN_DESC {
-                BufferDesc: DXGI_MODE_DESC {
-                    Format: DXGI_FORMAT_R8G8B8A8_UNORM,
+        let mut create = |kind| {
+            D3D11CreateDeviceAndSwapChain(
+                None,
+                kind,
+                HMODULE::default(),
+                D3D11_CREATE_DEVICE_FLAG(0),
+                None,
+                D3D11_SDK_VERSION,
+                Some(&DXGI_SWAP_CHAIN_DESC {
+                    BufferDesc: DXGI_MODE_DESC {
+                        Format: DXGI_FORMAT_R8G8B8A8_UNORM,
+                        ..Default::default()
+                    },
+                    SampleDesc: DXGI_SAMPLE_DESC {
+                        Count: 1,
+                        Quality: 0,
+                    },
+                    BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
+                    BufferCount: 1,
+                    OutputWindow: window,
+                    Windowed: true.into(),
+                    // Guarda a imagem depois de mostrar, para poder contar os pixels.
+                    SwapEffect: DXGI_SWAP_EFFECT_SEQUENTIAL,
                     ..Default::default()
-                },
-                SampleDesc: DXGI_SAMPLE_DESC {
-                    Count: 1,
-                    Quality: 0,
-                },
-                BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
-                BufferCount: 1,
-                OutputWindow: window,
-                Windowed: true.into(),
-                // Guarda a imagem depois de mostrar, para poder contar os pixels.
-                SwapEffect: DXGI_SWAP_EFFECT_SEQUENTIAL,
-                ..Default::default()
-            }),
-            Some(&mut chain),
-            Some(&mut device),
-            None,
-            Some(&mut context),
-        )?;
+                }),
+                Some(&mut chain),
+                Some(&mut device),
+                None,
+                Some(&mut context),
+            )
+        };
+        create(D3D_DRIVER_TYPE_HARDWARE).or_else(|_| create(D3D_DRIVER_TYPE_WARP))?;
         let (chain, device, context) = (chain.unwrap(), device.unwrap(), context.unwrap());
+        if front {
+            let _ = SetForegroundWindow(window);
+        }
         if fullscreen {
             // O Windows só aceita com a janela na frente: espera até 20 s por isso.
             let _ = SetForegroundWindow(window);
@@ -115,6 +124,7 @@ fn main() -> Result<()> {
 
         let start = Instant::now();
         let mut next = Duration::ZERO;
+        let (mut frames, mut counted) = (0u32, start);
         let free = std::env::var_os("COOLHEAD_LIVRE").is_some();
         while start.elapsed() < Duration::from_secs(seconds) {
             pump();
@@ -125,6 +135,7 @@ fn main() -> Result<()> {
             let [red, green, blue] = SKY.map(|part| f32::from(part) / 255.0);
             context.ClearRenderTargetView(&view, &[red, green, blue, 1.0]);
             chain.Present(u32::from(!free), DXGI_PRESENT(0)).ok()?;
+            frames += 1;
             if free {
                 std::thread::sleep(Duration::from_millis(4));
             }
@@ -133,7 +144,9 @@ fn main() -> Result<()> {
                 // `GetFullscreenState` diz sim até quando o Windows troca por "tela cheia otimizada".
                 let exclusive = D3DKMTCheckExclusiveOwnership() == 1;
                 let changed = changed_pixels(&device, &context, &buffer)?;
-                println!("pixels={changed} exclusiva={}", exclusive);
+                let fps = f64::from(frames) / counted.elapsed().as_secs_f64();
+                (frames, counted) = (0, Instant::now());
+                println!("pixels={changed} exclusiva={exclusive} fps={fps:.1}");
             }
         }
         if fullscreen {

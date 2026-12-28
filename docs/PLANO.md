@@ -6,7 +6,7 @@
 |---|---|---|
 | Núcleo | `crates/pcmon-core` | Lê sensores e informações do PC. Não sabe nada de tela. |
 | Terminal | `crates/pcmon-cli` | Protótipo e diagnóstico: `info`, `watch`, JSON e CSV. |
-| Serviço dos sensores | `crates/pcmon-service` | `coolhead-sensores.exe`: lê a CPU para o app abrir sem administrador. |
+| Serviço dos sensores | `crates/pcmon-service` | `coolhead-sensores.exe`: lê a CPU, os discos e o FPS para o app abrir sem administrador. |
 | Conexão com IA | `crates/pcmon-mcp` | `coolhead-mcp.exe`: a IA abre este programa, que repassa as perguntas ao app aberto. |
 | Janela | `app` | Tauri 2 (Rust) com React e TypeScript. Segue o design aprovado. |
 
@@ -25,8 +25,8 @@ Regra: sensor sem leitura é `None`/`null`, nunca zero nem estimativa escondida.
 | Discos: atividade, leitura, escrita | Contadores do Windows (PDH) | Não | Funciona |
 | Rede: download e upload | Contadores do Windows (PDH) | Não | Funciona |
 | CPU, placa-mãe, BIOS, pentes de RAM, discos | CPUID e WMI | Não | Funciona |
-| FPS e tempo de quadro | Intel PresentMon (MIT) | Sim, ou grupo "Performance Log Users" | Liga como administrador; falta testar com jogo ao vivo |
-| Temperatura e saúde dos discos | Windows Storage | Sim (negado sem admin no teste) | A fazer |
+| FPS e tempo de quadro | Intel PresentMon (MIT) | Uma vez, para instalar o serviço | O serviço mede e o app mostra; falta testar com jogo ao vivo |
+| Temperatura e saúde dos discos | `DeviceIoControl` do Windows, só leitura (NVMe e SATA) | Uma vez, para instalar o serviço | Conversão testada com dados de exemplo; falta comparar com outro programa |
 | CPU AMD Ryzen: temperatura e consumo | Driver de kernel (PawnIO) | Uma vez, para instalar o serviço | Lê como administrador (80 °C e 71 W no Ryzen 5 5600); serviço instalado ainda sem teste; falta comparar com o HWMonitor |
 | CPU Intel: temperatura e consumo | Driver de kernel (PawnIO) | Sim, para instalar e para ler | A fazer |
 | Placa-mãe: ventoinhas, tensões, temperaturas | Driver de kernel (PawnIO) | Sim, para instalar e para ler | Aprovado, a fazer |
@@ -62,17 +62,21 @@ WinRing0 e parecidos estão fora do projeto.
 
 ## Serviço dos sensores
 
-Objetivo: abrir sem administrador e já mostrar as temperaturas. O driver só aceita
-SYSTEM e administradores, então quem lê é um serviço do Windows.
+Objetivo: abrir sem administrador e já mostrar temperaturas, discos e FPS. O Windows só entrega isso a
+SYSTEM e administradores, então quem lê é um serviço. Vale para qualquer PC de 64 bits; o PawnIO só entra em AMD Ryzen.
 
-- `coolhead-sensores ligar` copia o arquivo para `Arquivos de Programas\Coolhead`, cria o serviço
+- `coolhead-sensores ligar` copia o arquivo e o PresentMon para `Arquivos de Programas\Coolhead`, cria o serviço
   `CoolheadSensores` e inicia. O Windows pede permissão nessa hora e não pede mais. `desligar` remove tudo.
 - O app chama `ligar` pelo botão "Ligar leitura", só se a pessoa clicar.
-- O serviço só envia: temperatura e consumo, uma vez por segundo, por um pipe local. Não recebe comando
+- O serviço só envia números, por pipes locais: processador, discos e quadros por processo. Não recebe comando
   nenhum e recusa outro computador. Sem app conectado, não lê nada.
-- Inicia com o Windows. Se faltar, o app funciona sem a temperatura do processador e diz o motivo.
-- O instalador precisa levar `coolhead-sensores.exe` na mesma pasta do app, ligar o serviço e remover na
-  desinstalação.
+- FPS: a própria conexão é o pedido. Com o primeiro app conectado o serviço abre o PresentMon, um só para todos, e
+  encerra quando o último sai, quando o serviço para e quando ele cai.
+- Discos: temperatura, vida usada e aviso de falha. Número de série nunca sai do serviço. Disco dormindo não é acordado.
+- Inicia com o Windows. Se faltar, o app funciona sem essas leituras e diz o motivo.
+- Versão: `SERVICE_VERSION` vai no comando do serviço. Só aumentar quando o serviço mudar de verdade, porque cada
+  aumento mostra o convite para atualizar. Um serviço antigo continua servindo o que já servia.
+- Arquivos conferidos antes de instalar: o app leva o SHA-256 do serviço, e o serviço leva o do PresentMon e o do PawnIO.
 
 ## Regras da tela Simples
 
@@ -129,7 +133,7 @@ Ainda sem teste real: gravação com um jogo aberto e atalhos com jogo em tela c
   for muito diferente ou o PC tiver mudado.
 - "Quase igual" é menos de 3% de diferença. Número provisório: gravar o mesmo trecho de jogo umas 5
   vezes sem mudar nada e usar a variação encontrada.
-- O FPS precisa de administrador, como hoje.
+- O FPS vem do serviço dos sensores, sem abrir como administrador.
 
 ### Sobreposição
 
@@ -214,7 +218,8 @@ O código fica em `crates/pcmon-tweaks`.
 
 - Quem muda os ajustes do usuário é o app. O `coolhead-ajustes` cria o ponto de restauração.
 - Queda no meio: na próxima abertura, o app volta sozinho o que ficou pela metade.
-- Desinstalar não desfaz os ajustes.
+- Ao desinstalar, uma janela lista os ajustes que ficaram e oferece desfazer. Só mexe no que ainda está como o Coolhead
+  deixou.
 - Limite de energia e teto de clock da placa: prontos, mas desligados na opção de compilação `placa`, porque nunca foram
   testados numa placa de verdade. Sem ela, a tela esconde e o `coolhead-ajustes` recusa.
 - Falta: os ajustes que pedem administrador, o Modo Jogo e o "Testar antes e depois".
@@ -349,7 +354,7 @@ Testes:
 - Disco: só o disco onde o Coolhead guarda os dados, sem o cache do Windows. Vale a melhor volta, e o teste lê e grava
   pouco: em leitura contínua, um SSD NV2 caiu de 3.700 para 1.400 MB/s em segundos. Depois de
   vários testes seguidos, ele levou mais de 3 minutos para se recuperar. Repetir logo em seguida dá um número menor.
-- Temperatura do disco: o Windows negou sem administrador. Precisa passar pelo serviço dos sensores.
+- Temperatura do disco: vem do serviço dos sensores, porque o Windows nega sem administrador.
 
 Fontes: [NVML](https://github.com/NVIDIA/go-nvml/blob/main/gen/nvml/nvml.h),
 [RyzenSMU](https://github.com/namazso/PawnIO.Modules/blob/main/RyzenSMU.p),
@@ -388,7 +393,7 @@ uma IA usar as ferramentas de um programa. Vem desligado.
 - Avisa ao ligar: o que a IA lê, inclusive nomes de programas abertos, pode ir para a empresa dela.
 
 Falta: conversa real com cada IA; saber se o aplicativo do ChatGPT usa a conexão na conversa comum ou só no Codex; ver se
-atualizar o Coolhead com uma IA aberta pede conversa nova; tirar a conexão das IAs ao desinstalar.
+atualizar o Coolhead com uma IA aberta pede conversa nova. Ao desinstalar, só a parte do Coolhead sai da configuração do Claude, do Claude Code e do Codex.
 
 ## Personalidade
 

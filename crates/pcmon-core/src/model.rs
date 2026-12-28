@@ -99,6 +99,45 @@ pub struct DiskSample {
     pub active_pct: Option<f64>,
     pub read_bytes_per_s: Option<f64>,
     pub write_bytes_per_s: Option<f64>,
+    /// `None` até a primeira resposta do disco.
+    pub health: Option<DiskHealth>,
+}
+
+/// O que o próprio disco conta sobre ele. `state` diz o motivo quando falta.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct DiskHealth {
+    pub state: DiskHealthState,
+    pub temperature_c: Option<f64>,
+    /// Quanto da vida prevista já foi usada. Pode passar de 100.
+    pub used_pct: Option<f64>,
+    pub spare_pct: Option<f64>,
+    pub power_on_hours: Option<u64>,
+    pub written_bytes: Option<u64>,
+    /// O disco avisou que pode falhar.
+    pub failing: Option<bool>,
+}
+
+impl DiskHealth {
+    pub(crate) fn without(state: DiskHealthState) -> Self {
+        Self {
+            state,
+            ..Default::default()
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DiskHealthState {
+    Ready,
+    /// Só o serviço do Coolhead consegue perguntar.
+    #[default]
+    NeedsService,
+    /// O disco, ou o adaptador dele, não informa.
+    NotReported,
+    /// Desligado para poupar energia. Perguntar o acordaria.
+    Asleep,
+    Failed,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -173,6 +212,8 @@ pub struct GpuInfo {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct DiskInfo {
+    /// O mesmo número que começa o nome em [`DiskSample`].
+    pub number: Option<u32>,
     pub model: Option<String>,
     pub size_bytes: Option<u64>,
     /// NVMe, SATA, USB...

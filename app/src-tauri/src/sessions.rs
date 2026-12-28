@@ -468,6 +468,11 @@ impl Watcher {
         Some(pid)
     }
 
+    /// Há um jogo aberto para medir ou uma gravação em andamento.
+    pub fn wants_frames(&self) -> bool {
+        self.recording || !self.open.is_empty()
+    }
+
     /// Uma vez por segundo, logo depois de ler os sensores.
     pub fn step(&mut self, snapshot: &Snapshot, sampler: &mut Sampler) {
         let elapsed = self.last.elapsed().as_secs_f64();

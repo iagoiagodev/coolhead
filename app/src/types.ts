@@ -34,6 +34,8 @@ export interface Snapshot {
     active_pct: Reading;
     read_bytes_per_s: Reading;
     write_bytes_per_s: Reading;
+    /** null até a primeira resposta do disco. */
+    health: DiskHealth | null;
   }[];
   networks: { name: string; received_bytes_per_s: Reading; sent_bytes_per_s: Reading }[];
   fps_state: "off" | "ready" | "needs_permission" | "failed";
@@ -45,6 +47,18 @@ export interface Snapshot {
     frame_time_ms: number;
     low_1pct_fps: Reading;
   } | null;
+}
+
+export interface DiskHealth {
+  state: "ready" | "needs_service" | "not_reported" | "asleep" | "failed";
+  temperature_c: Reading;
+  /** Pode passar de 100. */
+  used_pct: Reading;
+  spare_pct: Reading;
+  power_on_hours: Reading;
+  written_bytes: Reading;
+  /** O disco avisou que pode falhar. */
+  failing: boolean | null;
 }
 
 export interface SystemInfo {
@@ -81,6 +95,7 @@ export interface SystemInfo {
     vram_bytes: Reading;
     memory_bus_bits: Reading;
   }[];
-  disks: { model: Text; size_bytes: Reading; bus: Text; kind: Text }[];
+  /** `number` é o mesmo que começa o nome do disco em `Snapshot`. */
+  disks: { number: Reading; model: Text; size_bytes: Reading; bus: Text; kind: Text }[];
   warnings: string[];
 }

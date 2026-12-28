@@ -11,6 +11,7 @@ use sysinfo::System;
 use crate::apps::{has_exited, open};
 use crate::cpu_driver::{CpuDriver, temperature_max_c};
 use crate::cpu_link::{CpuLink, Reading};
+use crate::disk_link::DiskLink;
 use crate::fps::FpsReader;
 use crate::gpu::GpuReader;
 use crate::model::{
@@ -38,6 +39,7 @@ pub struct Sampler {
     /// Só quando o app não pode abrir o driver.
     cpu_link: Option<CpuLink>,
     cpu_max_c: Option<f64>,
+    disk_link: DiskLink,
     fps: Result<FpsReader, FpsState>,
     /// O jogo da gravação em andamento, para saber quando ele fecha.
     recorded_game: Option<OwnedHandle>,
@@ -68,6 +70,7 @@ impl Sampler {
             cpu_link: (cpu_driver.state() == CpuDriverState::NeedsService).then(CpuLink::new),
             cpu_driver,
             cpu_max_c: temperature_max_c(),
+            disk_link: DiskLink::new(),
             fps: presentmon.map_or(Err(FpsState::Off), |exe| {
                 FpsReader::start(exe).map_err(|_| FpsState::Failed)
             }),
@@ -110,6 +113,13 @@ impl Sampler {
         self.fps
             .as_ref()
             .map_or_else(|_| Vec::new(), |reader| reader.frames_after(pid, after_ms))
+    }
+
+    /// Diz se alguém precisa do FPS agora. Só muda algo quando quem mede é o serviço.
+    pub fn set_fps_needed(&mut self, needed: bool) {
+        if let Ok(reader) = &mut self.fps {
+            reader.set_needed(needed);
+        }
     }
 
     /// Começa a gravar os quadros de um programa. Sem `limit`, vai até [`Sampler::stop_recording`].
@@ -233,6 +243,7 @@ impl Sampler {
                 active_pct: idle.get(&name).map(|v| (100.0 - v).clamp(0.0, 100.0)),
                 read_bytes_per_s: read.get(&name).copied(),
                 write_bytes_per_s: write.get(&name).copied(),
+                health: disk_number(&name).and_then(|disk| self.disk_link.health(disk)),
                 name,
             })
             .collect()
@@ -264,6 +275,11 @@ fn thread_index(name: &str) -> Option<(u32, u32)> {
     Some((group.parse().ok()?, number.parse().ok()?))
 }
 
+/// O Windows nomeia cada disco como `número letras`.
+fn disk_number(name: &str) -> Option<u32> {
+    name.split(' ').next()?.parse().ok()
+}
+
 fn instances(counters: &[&BTreeMap<String, f64>]) -> Vec<String> {
     let mut names: Vec<_> = counters
         .iter()
@@ -288,6 +304,13 @@ mod tests {
     }
 
     #[test]
+    fn disks_are_known_by_number() {
+        assert_eq!(disk_number("0 C: D:"), Some(0));
+        assert_eq!(disk_number("12"), Some(12));
+        assert_eq!(disk_number(TOTAL), None);
+    }
+
+    #[test]
     fn instances_merge_without_total() {
         let a = BTreeMap::from([("0 C:".to_string(), 1.0), (TOTAL.to_string(), 1.0)]);
         let b = BTreeMap::from([("0 C:".to_string(), 1.0), ("1 D:".to_string(), 1.0)]);
@@ -308,5 +331,6 @@ mod tests {
         );
         assert!(s.memory.used_bytes > 0 && s.memory.used_bytes < s.memory.total_bytes);
         assert!(!s.disks.is_empty());
+        assert!(s.disks.iter().all(|disk| disk.health.is_some()));
     }
 }

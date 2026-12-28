@@ -1,15 +1,19 @@
-//! Serviço "Coolhead Sensores": lê a temperatura do processador para o app abrir sem administrador.
+//! Serviço "Coolhead Sensores": lê o processador, os discos e o FPS para o app abrir sem
+//! administrador.
 //!
 //! `coolhead-sensores ligar` instala e inicia; `desligar` para e remove. Os dois pedem administrador.
 //! `remover` é para o desinstalador do app: mostra o pedido do Windows e chama `desligar`.
 #![windows_subsystem = "windows"]
 
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::sync::OnceLock;
+use std::sync::mpsc::{Sender, channel};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
+use pcmon_core::{PRESENTMON, SERVICE_VERSION, Serving, has_hash, is_supported_cpu};
 use windows::Win32::Foundation::{ERROR_SERVICE_DOES_NOT_EXIST, NO_ERROR};
 use windows::Win32::Storage::FileSystem::{MOVEFILE_DELAY_UNTIL_REBOOT, MoveFileExW};
 use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
@@ -25,6 +29,9 @@ const FILE: &str = "coolhead-sensores.exe";
 /// Instalador oficial do PawnIO, sem alteração. Vai ao lado deste programa.
 const DRIVER_SETUP: &str = "PawnIO_setup.exe";
 const DRIVER_VERSION: [u32; 3] = [2, 2, 0];
+const DRIVER_HASH: &str = "1F519A22E47187F70A1379A48CA604981C4FCF694F4E65B734AAA74A9FBA3032";
+/// O PresentMon oficial, sem alteração, igual ao de `third_party/presentmon`.
+const PRESENTMON_HASH: &str = "809C339627136CB618B1C702A330045614D90BED42A9A4C74F0D817D8142845A";
 
 fn main() -> ExitCode {
     let result = match std::env::args().nth(1).as_deref() {
@@ -132,87 +139,191 @@ fn parse_version(text: &str) -> Option<[u32; 3]> {
     Some([parts.next()??, parts.next()??, parts.next()??])
 }
 
+/// Põe uma cópia na pasta do serviço, com outro nome, e confere depois de copiar: ali só um
+/// administrador escreve, então ninguém troca o arquivo entre a conferência e o uso.
+fn stage(source: &Path, target: &Path, hash: Option<&str>) -> Result<PathBuf> {
+    let copy = target.with_extension("novo");
+    let copied = std::fs::copy(source, &copy)
+        .and_then(|_| match hash {
+            Some(hash) => has_hash(File::open(&copy)?, hash),
+            None => Ok(true),
+        })
+        .with_context(|| format!("copiar {}", source.display()));
+    if !matches!(copied, Ok(true)) {
+        let _ = std::fs::remove_file(&copy);
+        copied?;
+        bail!("arquivo diferente do esperado: {}", source.display());
+    }
+    Ok(copy)
+}
+
+/// O Windows solta um arquivo um pouco depois de o programa fechar.
+fn insist(mut act: impl FnMut() -> std::io::Result<()>) -> std::io::Result<()> {
+    for _ in 0..10 {
+        if act().is_ok() {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(300));
+    }
+    act()
+}
+
 /// Instala o PawnIO se faltar ou se for mais antigo que o nosso. Outros programas também usam.
-fn install_driver(folder: &Path) -> Result<()> {
-    if driver_version().is_some_and(|version| version >= DRIVER_VERSION) {
-        return Ok(());
-    }
-    let setup = folder.join(DRIVER_SETUP);
-    if !setup.is_file() {
+/// Ele só serve aos processadores que o Coolhead sabe ler.
+fn install_driver(source: &Path, folder: &Path) -> Result<()> {
+    let setup = source.join(DRIVER_SETUP);
+    if !is_supported_cpu()
+        || driver_version().is_some_and(|version| version >= DRIVER_VERSION)
         // Sem o instalador por perto, o serviço liga e o app avisa que falta o driver.
+        || !setup.is_file()
+    {
         return Ok(());
     }
-    let status = Command::new(setup).args(["-install", "-silent"]).status()?;
+    let copy = stage(&setup, &folder.join(DRIVER_SETUP), Some(DRIVER_HASH))?;
+    // O instalador só abre com o nome de programa.
+    let program = folder.join(DRIVER_SETUP);
+    std::fs::rename(&copy, &program)?;
+    let status = Command::new(&program)
+        .args(["-install", "-silent"])
+        .status();
+    let _ = insist(|| std::fs::remove_file(&program));
     // 3010: instalado, mas pede para reiniciar o PC.
-    match status.code() {
+    match status?.code() {
         Some(0 | 3010) => Ok(()),
         code => bail!("o PawnIO não instalou (código {code:?})"),
     }
 }
 
-/// Também serve para atualizar: para o serviço antigo e troca o arquivo.
+/// Também serve para atualizar. O serviço antigo só para com os arquivos novos já conferidos, e
+/// volta a rodar se algo falhar daí em diante.
 fn install() -> Result<()> {
     let manager = manager()?;
-    let source = std::env::current_exe()?;
-    install_driver(source.parent().context("pasta do programa")?)?;
-    let existing = installed(&manager)?;
-    if let Some(service) = &existing {
-        stop(service)?;
-    }
+    let program = std::env::current_exe()?;
+    let source = program.parent().context("pasta do programa")?;
     let folder = folder()?;
     std::fs::create_dir_all(&folder)?;
-    let target = folder.join(FILE);
-    if source != target {
-        // O Windows solta o arquivo um pouco depois de o serviço parar.
-        let mut tries = 0;
-        while let Err(error) = std::fs::copy(&source, &target) {
-            tries += 1;
-            if tries == 10 {
-                return Err(error).context("copiar o serviço");
-            }
-            std::thread::sleep(Duration::from_millis(300));
+    let mut staged = Vec::new();
+    if source != folder {
+        let meter = folder.join(PRESENTMON);
+        let from = source.join("presentmon").join(PRESENTMON);
+        staged.push((stage(&from, &meter, Some(PRESENTMON_HASH))?, meter));
+        let service = folder.join(FILE);
+        staged.push((stage(&program, &service, None)?, service));
+        // O FPS e os discos não dependem do driver. O app mostra que ele falta.
+        let _ = install_driver(source, &folder);
+    }
+    let existing = installed(&manager)?;
+    let result = existing
+        .as_ref()
+        .map_or(Ok(()), stop)
+        .and_then(|()| replace(&manager, existing.as_ref(), &staged, &folder.join(FILE)));
+    if result.is_err() {
+        for (copy, _) in &staged {
+            let _ = std::fs::remove_file(copy);
+        }
+        if let Some(service) = &existing {
+            // SAFETY: o serviço está aberto. Se ele também não voltar, vale o primeiro erro.
+            let _ = unsafe { StartServiceW(service.0, None) };
         }
     }
-    let command = HSTRING::from(format!("\"{}\" servico", target.display()));
+    result
+}
+
+fn replace(
+    manager: &Handle,
+    existing: Option<&Handle>,
+    staged: &[(PathBuf, PathBuf)],
+    program: &Path,
+) -> Result<()> {
+    for (copy, target) in staged {
+        insist(|| std::fs::rename(copy, target)).context("trocar o arquivo do serviço")?;
+    }
+    // A versão fica no comando: qualquer usuário consegue ler.
+    let command = format!("\"{}\" servico {SERVICE_VERSION}", program.display());
+    let command = HSTRING::from(command);
+    let created;
     let service = match existing {
         Some(service) => service,
-        // SAFETY: o gerenciador está aberto e os textos vivem durante a chamada.
-        None => Handle(unsafe {
-            CreateServiceW(
-                manager.0,
-                NAME,
-                w!("Coolhead Sensores"),
-                SERVICE_ALL_ACCESS,
-                SERVICE_WIN32_OWN_PROCESS,
-                SERVICE_AUTO_START,
-                SERVICE_ERROR_NORMAL,
-                &command,
-                None,
-                None,
-                None,
-                None,
-                None,
-            )
-        }?),
+        None => {
+            // SAFETY: o gerenciador está aberto e os textos vivem durante a chamada.
+            created = Handle(unsafe {
+                CreateServiceW(
+                    manager.0,
+                    NAME,
+                    w!("Coolhead Sensores"),
+                    SERVICE_ALL_ACCESS,
+                    SERVICE_WIN32_OWN_PROCESS,
+                    SERVICE_AUTO_START,
+                    SERVICE_ERROR_NORMAL,
+                    &command,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                )
+            }?);
+            &created
+        }
     };
+    describe(service)?;
+    // SAFETY: o serviço está aberto.
+    unsafe { StartServiceW(service.0, None)? };
+    wait_for(service, SERVICE_RUNNING)?;
+    // Por último: enquanto a troca não deu certo, o app continua oferecendo a atualização.
+    // SAFETY: o serviço está aberto e o texto vive durante a chamada.
+    unsafe {
+        ChangeServiceConfigW(
+            service.0,
+            ENUM_SERVICE_TYPE(SERVICE_NO_CHANGE),
+            SERVICE_START_TYPE(SERVICE_NO_CHANGE),
+            SERVICE_ERROR(SERVICE_NO_CHANGE),
+            &command,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        )
+    }
+    .context("gravar a versão do serviço")
+}
+
+/// O texto da lista de serviços do Windows, e voltar sozinho se cair.
+fn describe(service: &Handle) -> Result<()> {
     let mut text = HSTRING::from(
-        "Lê a temperatura e o consumo do processador para o Coolhead. Só lê com o Coolhead aberto.",
+        "Lê o processador, os discos e o FPS para o Coolhead. Só envia números e não recebe ordens.",
     )
     .to_vec();
     text.push(0);
     let description = SERVICE_DESCRIPTIONW {
         lpDescription: PWSTR(text.as_mut_ptr()),
     };
-    // SAFETY: o serviço está aberto; a descrição e o texto dela vivem durante a chamada.
+    let mut again = [SC_ACTION {
+        Type: SC_ACTION_RESTART,
+        Delay: 5_000,
+    }; 3];
+    let recovery = SERVICE_FAILURE_ACTIONSW {
+        dwResetPeriod: 24 * 3_600,
+        cActions: again.len() as u32,
+        lpsaActions: again.as_mut_ptr(),
+        ..Default::default()
+    };
+    // SAFETY: o serviço está aberto; as estruturas e o que elas apontam vivem durante as chamadas.
     unsafe {
         ChangeServiceConfig2W(
             service.0,
             SERVICE_CONFIG_DESCRIPTION,
             Some((&raw const description).cast()),
         )?;
-        StartServiceW(service.0, None)?;
+        ChangeServiceConfig2W(
+            service.0,
+            SERVICE_CONFIG_FAILURE_ACTIONS,
+            Some((&raw const recovery).cast()),
+        )?;
     }
-    wait_for(&service, SERVICE_RUNNING)
+    Ok(())
 }
 
 fn remove() -> Result<()> {
@@ -223,6 +334,10 @@ fn remove() -> Result<()> {
         unsafe { DeleteService(service.0)? };
     }
     let folder = folder()?;
+    let meter = folder.join(PRESENTMON);
+    if meter.exists() && insist(|| std::fs::remove_file(&meter)).is_err() {
+        delete_on_restart(&meter)?;
+    }
     let file = folder.join(FILE);
     if std::fs::remove_file(&file).is_err() && file.exists() {
         // É este mesmo programa rodando: o Windows não deixa apagar, mas deixa trocar o nome.
@@ -256,6 +371,7 @@ fn ask_to_remove() -> Result<()> {
 }
 
 static STATUS: OnceLock<usize> = OnceLock::new();
+static STOP: OnceLock<Sender<()>> = OnceLock::new();
 
 fn dispatch() -> Result<()> {
     let mut name: Vec<u16> = "CoolheadSensores\0".encode_utf16().collect();
@@ -283,6 +399,11 @@ fn report(state: SERVICE_STATUS_CURRENT_STATE, code: u32) {
             0
         },
         dwWin32ExitCode: code,
+        dwWaitHint: if state == SERVICE_STOP_PENDING {
+            10_000
+        } else {
+            0
+        },
         ..Default::default()
     };
     // SAFETY: o handle veio do Windows e vale enquanto o processo existir.
@@ -296,8 +417,10 @@ unsafe extern "system" fn control(
     _: *mut std::ffi::c_void,
 ) -> u32 {
     if code == SERVICE_CONTROL_STOP || code == SERVICE_CONTROL_SHUTDOWN {
-        // Não há nada a salvar: o Windows encerra o processo e fecha o driver.
-        report(SERVICE_STOPPED, NO_ERROR.0);
+        report(SERVICE_STOP_PENDING, NO_ERROR.0);
+        if let Some(stop) = STOP.get() {
+            let _ = stop.send(());
+        }
     }
     NO_ERROR.0
 }
@@ -308,9 +431,20 @@ unsafe extern "system" fn service_main(_: u32, _: *mut PWSTR) {
         return;
     };
     let _ = STATUS.set(handle.0 as usize);
-    report(SERVICE_RUNNING, NO_ERROR.0);
-    if pcmon_core::serve_cpu_sensors().is_err() {
-        report(SERVICE_STOPPED, 1);
+    let (stop, stopped) = channel();
+    let _ = STOP.set(stop);
+    let serving = std::env::current_exe().and_then(|program| {
+        let folder = program.parent().unwrap_or(Path::new("")).to_path_buf();
+        Serving::start(&folder)
+    });
+    match serving {
+        Ok(serving) => {
+            report(SERVICE_RUNNING, NO_ERROR.0);
+            let _ = stopped.recv();
+            serving.close();
+            report(SERVICE_STOPPED, NO_ERROR.0);
+        }
+        Err(_) => report(SERVICE_STOPPED, 1),
     }
 }
 
@@ -324,5 +458,19 @@ mod tests {
         assert!(parse_version("2.10.0").unwrap() > DRIVER_VERSION);
         assert!(parse_version("2.1.9").unwrap() < DRIVER_VERSION);
         assert_eq!(parse_version("2.x"), None);
+    }
+
+    #[test]
+    fn known_files_are_the_ones_in_the_package() {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../third_party/presentmon");
+        let meter = folder.join(PRESENTMON);
+        assert!(has_hash(File::open(&meter).unwrap(), PRESENTMON_HASH).unwrap());
+
+        let target = std::env::temp_dir().join("coolhead-teste-copia.exe");
+        let copy = stage(&meter, &target, Some(PRESENTMON_HASH)).unwrap();
+        std::fs::remove_file(copy).unwrap();
+        // Um arquivo trocado não fica nem como cópia.
+        assert!(stage(&meter, &target, Some(DRIVER_HASH)).is_err());
+        assert!(!target.with_extension("novo").exists());
     }
 }

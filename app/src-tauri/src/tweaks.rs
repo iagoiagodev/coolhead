@@ -14,10 +14,10 @@ use crate::permission;
 const HELPER: &str = "coolhead-ajustes.exe";
 
 /// Este PC.
-struct Pc(Option<Nvidia>);
+pub struct Pc(Option<Nvidia>);
 
 impl Pc {
-    fn open() -> Self {
+    pub fn open() -> Self {
         Self(if CARD_READY { Nvidia::open() } else { None })
     }
 

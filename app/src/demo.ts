@@ -56,7 +56,23 @@ export function example(options: Options): Snapshot {
         power_limit_w: missing ? null : 115,
       },
     ],
-    disks: [{ name: "0 C:", active_pct: 4, read_bytes_per_s: 2e6, write_bytes_per_s: 5e5 }],
+    disks: [
+      {
+        name: "0 C:",
+        active_pct: 4,
+        read_bytes_per_s: 2e6,
+        write_bytes_per_s: 5e5,
+        health: {
+          state: "ready",
+          temperature_c: 41,
+          used_pct: 3,
+          spare_pct: 100,
+          power_on_hours: 2310,
+          written_bytes: 12.4e12,
+          failing: false,
+        },
+      },
+    ],
     networks: [{ name: "Rede", received_bytes_per_s: 1e6, sent_bytes_per_s: 1e5 }],
     fps_state: "needs_permission",
     fps: null,
@@ -424,7 +440,7 @@ export const EXAMPLE_INFO: SystemInfo = {
       memory_bus_bits: null,
     },
   ],
-  disks: [{ model: "SSD de exemplo", size_bytes: 500e9, bus: "NVMe", kind: "SSD" }],
+  disks: [{ number: 0, model: "SSD de exemplo", size_bytes: 500e9, bus: "NVMe", kind: "SSD" }],
   warnings: [],
 };
 

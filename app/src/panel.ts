@@ -181,7 +181,7 @@ export function notice({ situation, game }: PanelStatus): Notice {
 }
 
 const NO_FPS = {
-  needs_permission: "O FPS precisa de permissão de administrador",
+  needs_permission: "Para ver o FPS, ligue a leitura em Avançado, no Início",
   no_frames: "Este app não mostra o FPS",
   failed: "O medidor de FPS não abriu",
 };

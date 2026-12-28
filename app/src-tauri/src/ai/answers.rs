@@ -4,7 +4,9 @@
 use std::collections::VecDeque;
 
 use pcmon_bench::{Outcome, Part, Score};
-use pcmon_core::{AppKind, AppSample, CpuDriverState, Range, Snapshot, SystemInfo};
+use pcmon_core::{
+    AppKind, AppSample, CpuDriverState, DiskHealthState, Range, Snapshot, SystemInfo,
+};
 use serde_json::{Value, json};
 
 /// Uma leitura por segundo: dez minutos.
@@ -128,7 +130,7 @@ impl Readings {
                     "Falta instalar o PawnIO, que o Coolhead usa para ler esta temperatura."
                 }
                 CpuDriverState::NeedsService => {
-                    "Falta ligar a leitura do processador na tela Início do Coolhead."
+                    "Falta ligar a leitura pelo aplicativo do Coolhead."
                 }
                 CpuDriverState::UnsupportedCpu => {
                     "O Coolhead ainda não lê a temperatura deste modelo."
@@ -170,12 +172,28 @@ impl Readings {
             .disks
             .iter()
             .map(|disk| {
-                json!({
+                let health = disk.health.as_ref();
+                let mut answer = json!({
                     "disco": privacy.safe(&disk.name),
                     "uso_pct": number(disk.active_pct),
                     "leitura_mb_s": number(disk.read_bytes_per_s.map(|bytes| bytes / 1e6)),
                     "gravacao_mb_s": number(disk.write_bytes_per_s.map(|bytes| bytes / 1e6)),
-                })
+                    "temperatura_c": number(health.and_then(|disk| disk.temperature_c)),
+                    "vida_usada_pct": number(health.and_then(|disk| disk.used_pct)),
+                    "reserva_pct": number(health.and_then(|disk| disk.spare_pct)),
+                    "horas_ligado": health.and_then(|disk| disk.power_on_hours),
+                    "total_gravado_tb": number(
+                        health
+                            .and_then(|disk| disk.written_bytes)
+                            .map(|bytes| bytes as f64 / 1e12),
+                    ),
+                    "avisou_que_pode_falhar": health.and_then(|disk| disk.failing),
+                });
+                if health.is_none_or(|disk| disk.temperature_c.is_none()) {
+                    let state = health.map(|disk| disk.state);
+                    answer["sem_temperatura_porque"] = no_disk_reading(state).into();
+                }
+                answer
             })
             .collect();
         let memory = &snapshot.memory;
@@ -197,6 +215,15 @@ impl Readings {
             "fps": game,
             "ultimos_minutos_cobrem_segundos": self.points.len(),
         })))
+    }
+}
+
+fn no_disk_reading(state: Option<DiskHealthState>) -> &'static str {
+    match state {
+        Some(DiskHealthState::NeedsService) => "Falta ligar a leitura pelo aplicativo do Coolhead.",
+        Some(DiskHealthState::Ready | DiskHealthState::NotReported) => "Este disco não informa.",
+        Some(DiskHealthState::Asleep) => "O disco está dormindo para poupar energia.",
+        Some(DiskHealthState::Failed) | None => NO_READING,
     }
 }
 
@@ -432,6 +459,7 @@ mod tests {
                 memory_bus_bits: None,
             }],
             disks: vec![DiskInfo {
+                number: Some(0),
                 model: Some("Disco de Fulano".into()),
                 size_bytes: Some(1_000_000_000_000),
                 bus: None,

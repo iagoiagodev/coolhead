@@ -982,6 +982,9 @@ strong.time {
   padding: 0 24px;
   border-block: 20px solid var(--cartao);
 }
+.sensors .turn-on {
+  padding-bottom: 16px;
+}
 /* O motivo da falta de leitura quebra a linha em vez de alargar a tabela. */
 .sensors td[colspan] {
   white-space: normal;
@@ -3595,6 +3598,9 @@ kbd {
   font-size: 24px;
   font-weight: 600;
   letter-spacing: -0.02em;
+}
+.news-card p {
+  margin: 0;
 }
 .news-card ol {
   display: flex;

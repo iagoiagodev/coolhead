@@ -4,9 +4,11 @@ import { example } from "./demo.ts";
 import {
   answering,
   countToday,
+  diskFacts,
   diskLabel,
   format,
   HOUR,
+  needsService,
   partStatus,
   peak,
   readings,
@@ -149,4 +151,35 @@ test("a linha passa da Cunha e não muda de forma quando chega outra leitura", (
   const end = (line: typeof before, back: number) => line.parts[0].at(-back)!;
   assert.ok(Math.abs(end(before, 3)[0] - 0.25 - end(after, 4)[0]) < 1e-6);
   assert.equal(end(before, 3)[1], end(after, 4)[1]);
+});
+
+test("a saúde do disco diz o motivo quando falta", () => {
+  const data = example({ t: 60_000 });
+  const row = (id: string) =>
+    readings(data).flatMap((group) => group.rows).find((row) => row.id === `disk.0 C:.${id}`);
+  assert.equal(row("temp")!.value, 41);
+  assert.equal(row("failing")!.text, "Sem aviso de falha");
+  assert.deepEqual(diskFacts(data, 0, false).at(-1), ["Total gravado", "12,4 TB"]);
+  assert.deepEqual(diskFacts(data, 1, false), []);
+
+  const health = data.disks[0].health!;
+  health.used_pct = null;
+  assert.equal(row("used")!.reason, "o disco não informa");
+  health.failing = true;
+  assert.match(row("failing")!.text!, /Pode falhar/);
+
+  data.disks[0].health = { ...health, state: "needs_service", temperature_c: null, failing: null };
+  assert.equal(row("temp")!.reason, "ligue a leitura");
+  assert.equal(row("failing"), undefined);
+  assert.deepEqual(diskFacts(data, 0, false), [["Saúde", "Ligue a leitura"]]);
+  data.disks[0].health = null;
+  assert.equal(row("temp")!.reason, "esperando o disco");
+});
+
+test("só oferece ligar a leitura quando falta e depois de esperar o serviço", () => {
+  const data = example({ t: 60_000 });
+  assert.equal(needsService(data, [toPoint(data)]), false);
+  assert.equal(needsService(data, [point(0, 50), toPoint(data)]), true);
+  data.fps_state = "ready";
+  assert.equal(needsService(data, [point(0, 50), toPoint(data)]), false);
 });

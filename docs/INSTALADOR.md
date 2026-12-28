@@ -21,14 +21,18 @@ levar junto, e o [Setup dele](https://docs.velopack.io/packaging/operating-syste
 
 Cuidados:
 
-- O Inno roda como usuário comum. Só `coolhead-sensores ligar` pede administrador, uma vez, e instala o PawnIO
-  (se faltar ou for antigo) e o serviço. Se a pessoa recusar, o app fica instalado sem essa leitura.
+- O Inno roda como usuário comum. Só `coolhead-sensores ligar` pede administrador, uma vez, e instala o serviço, o
+  PresentMon dele e, em AMD Ryzen, o PawnIO (se faltar ou for antigo). Se a pessoa recusar, o app fica instalado sem
+  essas leituras.
 - Só o Velopack cria entrada em "Aplicativos instalados". Ele regrava a dele a cada atualização, então uma
   entrada do Inno viraria duplicata.
-- O Velopack não atualiza o serviço, que fica em Arquivos de Programas. Falta o app conferir a versão e pedir
-  permissão de novo só quando o serviço mudar.
+- O Velopack não atualiza o serviço, que fica em Arquivos de Programas. O app confere a versão e mostra um convite só
+  quando o serviço mudou (`SERVICE_VERSION`). Se a pessoa recusar, o serviço antigo continua funcionando.
+- `montar.ps1` compila o serviço primeiro e grava o SHA-256 dele no app, que só instala esse arquivo.
 - Ao desinstalar, o serviço mostra o pedido do Windows e se remove. Se a pessoa recusar, ele fica, parado sem ler
   nada. O PawnIO sempre fica, porque outros programas podem usar.
+- Também ao desinstalar, a ligação com as IAs sai das configurações delas, e uma cópia do app na pasta temporária
+  pergunta dos ajustes: o Velopack só espera um minuto, e a pessoa pode demorar.
 
 ## O que vai dentro
 
@@ -48,8 +52,7 @@ O uso de um serviço para ler o PawnIO sem administrador é a
 
 O app lê os releases do próprio [repositório](https://github.com/iagoiagodev/coolhead), sem token
 (`app/src-tauri/src/updates.rs`). Procura ao abrir e a cada 6 horas, baixa e oferece reiniciar; se a pessoa
-ignorar, a versão nova entra na próxima abertura. Só funciona depois que o repositório for público. Antes
-disso, a busca falha sem mostrar erro.
+ignorar, a versão nova entra na próxima abertura.
 
 Cada release precisa destes arquivos de `target\instalador`: `Coolhead-Setup.exe`, e de `velopack\` o
 `releases.win.json` e os `.nupkg`. Pré-release não chega a quem já tem o app.
@@ -70,12 +73,17 @@ A Sandbox [não existe no Windows Home](https://learn.microsoft.com/en-us/window
 1. Máquina limpa do GitHub Actions: instalar sem abrir janela, conferir arquivos, serviço, atualização de uma versão
    para outra e desinstalação. É Windows Server e pode já ter o WebView2, então não prova tudo.
 2. Windows 11 do GitHub Actions (ARM, com o app de x64 emulado): `installer/testar-ajustes.mjs` usa a aba Otimizações
-   do app instalado e confere no Windows os valores, o ponto de restauração, o Desfazer e a queda no meio.
-3. Windows 11 limpo, em máquina virtual ou outro PC, com a internet desligada.
-4. PC que já tem o PawnIO.
-5. Só publicar depois de aprovado.
+   do app instalado e confere no Windows os valores, o ponto de restauração, o Desfazer, a queda no meio e a pergunta
+   ao desinstalar.
+3. `installer/testar-leitura.mjs`: app sem administrador, FPS comparado com o de um programa nosso, gravação, overlay,
+   discos, quedas, arquivos trocados e desinstalação.
+4. `installer/testar-atualizacao.ps1 -Package`: vem de uma versão publicada com o serviço antigo, recusa e aceita o
+   convite. Depois de publicar, o fluxo "Testar atualização" repete pelo caminho real.
+5. Windows 11 limpo, em máquina virtual ou outro PC, com a internet desligada.
+6. PC que já tem o PawnIO.
+7. Só publicar depois de aprovado.
 
 ## Falta
 
 1. Testar num Windows 11 comum e num PC que já tem o PawnIO.
-2. Abrir o repositório, para o app achar atualizações sozinho.
+2. Temperatura de disco num PC de verdade, comparada com outro programa.

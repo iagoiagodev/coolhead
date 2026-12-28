@@ -51,6 +51,7 @@ struct WmiMemory {
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct WmiDisk {
+    device_id: Option<String>,
     friendly_name: Option<String>,
     size: Option<u64>,
     bus_type: Option<u16>,
@@ -132,11 +133,12 @@ pub fn read_system_info() -> SystemInfo {
         Ok(wmi) => {
             info.disks = query::<WmiDisk>(
                 &wmi,
-                "SELECT FriendlyName, Size, BusType, MediaType FROM MSFT_PhysicalDisk",
+                "SELECT DeviceId, FriendlyName, Size, BusType, MediaType FROM MSFT_PhysicalDisk",
                 warnings,
             )
             .into_iter()
             .map(|d| DiskInfo {
+                number: d.device_id.and_then(|id| id.trim().parse().ok()),
                 model: clean(d.friendly_name),
                 size_bytes: d.size,
                 bus: d.bus_type.and_then(bus_name).map(Into::into),

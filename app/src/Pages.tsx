@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { THEMES, useSystemInfo, type Mode, type Sensors, type Settings } from "./hooks";
-import { degrees, partStatus, trace } from "./logic";
+import { degrees, diskFacts, partStatus, trace } from "./logic";
 import { ConnectAi } from "./ConnectAi";
 import { HotkeySettings } from "./HotkeySettings";
 import { PanelSettings } from "./PanelSettings";
@@ -130,7 +130,8 @@ function Appearance(props: AppearanceProps) {
   );
 }
 
-export function ThisPc({ sensors, openSensors }: { sensors: Sensors; openSensors: () => void }) {
+export function ThisPc(props: { sensors: Sensors; fahrenheit: boolean; openSensors: () => void }) {
+  const { sensors, fahrenheit, openSensors } = props;
   const { info, failed } = useSystemInfo();
   const join = (...parts: (string | number | null | undefined)[]) =>
     parts.filter((part) => part != null && part !== "").join(" ") || "—";
@@ -175,7 +176,14 @@ export function ThisPc({ sensors, openSensors }: { sensors: Sensors; openSensors
             ),
           ]),
         ],
-        ["Discos", info.disks.map((disk) => [join(disk.bus, disk.kind), join(disk.model)])],
+        ...info.disks.map((disk): [string, [string, string][]] => [
+          "Disco",
+          [
+            ["Modelo", join(disk.model)],
+            ["Tipo", join(disk.bus, disk.kind)],
+            ...diskFacts(sensors.failed ? null : sensors.data, disk.number, fahrenheit),
+          ],
+        ]),
       ]
     : [];
 

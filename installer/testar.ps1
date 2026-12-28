@@ -71,10 +71,12 @@ $entry = @(Get-Entry)
 Test-Step 'uma entrada em Aplicativos instalados' ($entry.Count -eq 1) "versão $($entry.DisplayVersion)"
 $amd = (Get-CimInstance Win32_Processor).Manufacturer -eq 'AuthenticAMD'
 $sensors = Get-Service CoolheadSensores -ErrorAction Ignore
-if ($amd) {
-    Test-Step 'serviço dos sensores' ($sensors -and $sensors.Status -eq 'Running') "$($sensors.Status)"
-    Test-Step 'arquivo do serviço' (Test-Path "$service\coolhead-sensores.exe")
-} else { Test-Step 'processador sem leitura: serviço fica de fora' (-not $sensors) }
+Test-Step 'serviço dos sensores' ($sensors -and $sensors.Status -eq 'Running') "$($sensors.Status)"
+foreach ($file in 'coolhead-sensores.exe', 'PresentMon-2.6.1-x64.exe') { Test-Step "arquivo do serviço $file" (Test-Path "$service\$file") }
+Test-Step 'nenhuma cópia de instalação sobrando' (-not (Get-ChildItem $service -File | Where-Object Name -notin 'coolhead-sensores.exe', 'PresentMon-2.6.1-x64.exe'))
+# O PawnIO só serve aos processadores que o Coolhead sabe ler.
+$driver = Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO'
+if ($amd) { Write-Host "AMD, com PawnIO: $driver" } else { Test-Step 'processador sem leitura: sem PawnIO' (-not $driver) }
 
 Start-Process "$current\Coolhead.exe"
 Test-Open 'instalado'
@@ -113,7 +115,8 @@ Test-Step 'desinstala' ($code -eq 0) "código $code"
 Test-Step 'sem entrada sobrando' (Wait-Until { -not (Get-Entry) } 30)
 Test-Step 'sem programa sobrando' (Wait-Until { -not (Test-Path "$current\Coolhead.exe") } 30)
 Test-Step 'sem serviço sobrando' (Wait-Until { -not (Get-Service CoolheadSensores -ErrorAction Ignore) } 60)
-Test-Step 'sem pasta do serviço' (Wait-Until { -not (Test-Path "$service\coolhead-sensores.exe") } 30)
+Test-Step 'sem arquivos do serviço' (Wait-Until { -not (Test-Path "$service\coolhead-sensores.exe") -and -not (Test-Path "$service\PresentMon-2.6.1-x64.exe") } 30)
+Test-Step 'sem PresentMon rodando' (-not (Get-Process 'PresentMon*' -ErrorAction Ignore))
 Test-Step 'sem atalho' (-not (Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu", "$env:USERPROFILE\Desktop" -Recurse -Filter 'Coolhead*.lnk' -ErrorAction Ignore))
 if ($env:GITHUB_STEP_SUMMARY) { '```', (Get-Content "$Out\resumo.txt" -Encoding utf8), '```' | Out-File $env:GITHUB_STEP_SUMMARY -Encoding utf8 }
 if ($script:bad) { throw "$($script:bad) verificações falharam" }

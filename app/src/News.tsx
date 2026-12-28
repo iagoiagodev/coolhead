@@ -5,6 +5,12 @@ import { DEMO } from "./useBench";
 const SEEN_KEY = "coolhead-novidades";
 /** O que mudou em cada versão, em até quatro linhas. */
 const NEWS: Record<string, string[]> = {
+  "0.4.0": [
+    "FPS sem abrir o Coolhead como administrador.",
+    "Temperatura e saúde dos discos, em Avançado e em Meu PC.",
+    "FPS e discos também em PCs com processador Intel.",
+    "Ao desinstalar, dá para desfazer os ajustes.",
+  ],
   "0.3.0": [
     "Aba Otimizações: quatro ajustes do Windows para jogos.",
     "Antes de mudar, o Coolhead cria um ponto de restauração.",

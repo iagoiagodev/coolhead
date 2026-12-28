@@ -9,9 +9,10 @@ mod sessions;
 mod single;
 mod tests;
 mod tweaks;
+mod uninstall;
 mod updates;
 
-use std::path::Path;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -19,11 +20,14 @@ use std::time::Duration;
 use ai::Ai;
 use panel::Panel;
 use pcmon_bench::Bench;
-use pcmon_core::{Sampler, SystemInfo, read_system_info};
+use pcmon_core::{PRESENTMON, Sampler, SystemInfo, read_system_info};
+use permission::ServiceState;
 use sessions::Watcher;
 use tauri::path::BaseDirectory;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 use tweaks::Tweaks;
+use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::WindowsAndMessaging::IsIconic;
 
 /// Informações fixas do PC. Roda fora da thread da interface.
 #[tauri::command]
@@ -33,82 +37,112 @@ async fn system_info() -> Result<SystemInfo, String> {
         .map_err(|e| e.to_string())
 }
 
-/// Liga o serviço que lê o processador. O Windows mostra o pedido de permissão ao usuário.
+/// Liga ou atualiza o serviço que lê o processador, os discos e o FPS. O Windows mostra o pedido de permissão ao usuário.
 /// Devolve `false` se ele recusar.
 #[tauri::command]
-async fn turn_on_cpu_reading() -> Result<bool, String> {
+async fn turn_on_service() -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(permission::turn_on_service)
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())
 }
 
-/// Lê os sensores uma vez por segundo e avisa a interface, até o app fechar.
-fn sample_until_closed(
-    app: &AppHandle,
-    presentmon: &Path,
-    panel: &Panel,
-    bench: &Bench,
-    ai: &Ai,
-    watcher: &mut Watcher,
-    closing: &AtomicBool,
-) {
-    while !closing.load(Ordering::Relaxed) {
-        // Se a leitura falhar, avisa e tenta abrir os sensores de novo.
-        if let Err(error) = sample_until_error(app, presentmon, panel, bench, ai, watcher, closing)
-        {
-            // Sem sensores, ninguém vigia a temperatura do teste.
-            bench.stop();
-            panel.set_readings(None);
-            ai.add_snapshot(None);
-            watcher.interrupted();
-            let _ = app.emit("sensor-error", error.to_string());
-        }
-        std::thread::sleep(Duration::from_secs(1));
+#[tauri::command(async)]
+fn service_state() -> ServiceState {
+    permission::service_state()
+}
+
+/// A janela principal. A thread dos sensores pergunta direto ao Windows: o Tauri responderia pela
+/// thread da interface, que ao fechar espera por esta.
+#[derive(Clone, Copy)]
+struct MainWindow(isize);
+
+impl MainWindow {
+    fn is_open(self) -> bool {
+        // SAFETY: a função aceita qualquer número, mesmo o de uma janela que já fechou.
+        self.0 != 0 && !unsafe { IsIconic(HWND(self.0 as *mut _)) }.as_bool()
     }
 }
 
-fn sample_until_error(
-    app: &AppHandle,
-    presentmon: &Path,
-    panel: &Panel,
-    bench: &Bench,
-    ai: &Ai,
-    watcher: &mut Watcher,
-    closing: &AtomicBool,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let mut sampler = Sampler::new(Some(presentmon))?;
-    loop {
-        // O teste anda na tela 2 vezes por segundo. Os sensores, 1.
-        watcher.wait(Duration::from_millis(500), &mut sampler);
-        if bench.is_running() {
-            tests::send(app);
+/// Lê os sensores e leva a leitura a quem usa.
+struct Sampling {
+    app: AppHandle,
+    presentmon: PathBuf,
+    window: MainWindow,
+    panel: Arc<Panel>,
+    bench: Arc<Bench>,
+    ai: Arc<Ai>,
+    watcher: Watcher,
+    closing: Arc<AtomicBool>,
+}
+
+impl Sampling {
+    /// Lê uma vez por segundo e avisa a interface, até o app fechar.
+    fn run(mut self) {
+        while !self.closing.load(Ordering::Relaxed) {
+            // Se a leitura falhar, avisa e tenta abrir os sensores de novo.
+            if let Err(error) = self.run_until_error() {
+                // Sem sensores, ninguém vigia a temperatura do teste.
+                self.bench.stop();
+                self.panel.set_readings(None);
+                self.ai.add_snapshot(None);
+                self.watcher.interrupted();
+                let _ = self.app.emit("sensor-error", error.to_string());
+            }
+            std::thread::sleep(Duration::from_secs(1));
         }
-        watcher.wait(Duration::from_millis(500), &mut sampler);
-        if closing.load(Ordering::Relaxed) {
-            watcher.close(&mut sampler);
-            return Ok(());
+    }
+
+    fn run_until_error(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let Self {
+            app,
+            presentmon,
+            window,
+            panel,
+            bench,
+            ai,
+            watcher,
+            closing,
+        } = self;
+        let mut sampler = Sampler::new(Some(presentmon.as_path()))?;
+        loop {
+            // O teste anda na tela 2 vezes por segundo. Os sensores, 1.
+            watcher.wait(Duration::from_millis(500), &mut sampler);
+            if bench.is_running() {
+                tests::send(app);
+            }
+            watcher.wait(Duration::from_millis(500), &mut sampler);
+            if closing.load(Ordering::Relaxed) {
+                watcher.close(&mut sampler);
+                return Ok(());
+            }
+            // Sem ninguém para ver, o serviço nem mede.
+            sampler
+                .set_fps_needed(window.is_open() || panel.wants_frames() || watcher.wants_frames());
+            let snapshot = sampler.sample()?;
+            panel.set_readings(Some(&snapshot));
+            bench.add_snapshot(&snapshot);
+            ai.add_snapshot(Some(&snapshot));
+            if bench.is_running() {
+                tests::send(app);
+            }
+            panel.add_frames(snapshot.fps_state, |pid, after| {
+                sampler.frames_after(pid, after)
+            });
+            watcher.step(&snapshot, &mut sampler);
+            app.emit("snapshot", snapshot)?;
         }
-        let snapshot = sampler.sample()?;
-        panel.set_readings(Some(&snapshot));
-        bench.add_snapshot(&snapshot);
-        ai.add_snapshot(Some(&snapshot));
-        if bench.is_running() {
-            tests::send(app);
-        }
-        panel.add_frames(snapshot.fps_state, |pid, after| {
-            sampler.frames_after(pid, after)
-        });
-        watcher.step(&snapshot, &mut sampler);
-        app.emit("snapshot", snapshot)?;
     }
 }
 
 fn main() {
     // Vem primeiro: o instalador e o desinstalador abrem o app só para avisar e fechar.
     velopack::VelopackApp::build()
-        .on_before_uninstall_fast_callback(|_| permission::remove_service())
+        .on_before_uninstall_fast_callback(|_| uninstall::clean())
         .run();
+    if uninstall::asked_to_undo() {
+        return uninstall::undo();
+    }
     let context = tauri::generate_context!();
     let Some(single) = single::enter(&context.config().identifier) else {
         return;
@@ -119,7 +153,8 @@ fn main() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             system_info,
-            turn_on_cpu_reading,
+            turn_on_service,
+            service_state,
             panel::panel_info,
             panel::set_panel_on,
             panel::set_panel,
@@ -172,13 +207,14 @@ fn main() {
         .setup(move |app| {
             let handle = app.handle().clone();
             single.listen(handle.clone());
+            let mut main_window = MainWindow(0);
             if let Some(window) = app.get_webview_window("main") {
                 icon::fit(&window)?;
+                main_window = MainWindow(window.hwnd()?.0 as isize);
             }
-            let presentmon = app.path().resolve(
-                "presentmon/PresentMon-2.6.1-x64.exe",
-                BaseDirectory::Resource,
-            )?;
+            let presentmon = app
+                .path()
+                .resolve(format!("presentmon/{PRESENTMON}"), BaseDirectory::Resource)?;
             app.manage(tweaks::open(app.handle())?);
             let orders = sessions::orders();
             let (panel, overlay) = Panel::start(
@@ -193,19 +229,19 @@ fn main() {
             app.manage(Arc::clone(&bench));
             let ai = ai::open(app.handle(), Arc::clone(&bench))?;
             app.manage(Arc::clone(&ai));
-            let (list, mut watcher) = sessions::open(app.handle(), Arc::clone(&panel), orders)?;
+            let (list, watcher) = sessions::open(app.handle(), Arc::clone(&panel), orders)?;
             app.manage(list);
-            let sampling = std::thread::spawn(move || {
-                sample_until_closed(
-                    &handle,
-                    &presentmon,
-                    &panel,
-                    &bench,
-                    &ai,
-                    &mut watcher,
-                    &stop,
-                );
-            });
+            let sampling = Sampling {
+                app: handle,
+                presentmon,
+                window: main_window,
+                panel,
+                bench,
+                ai,
+                watcher,
+                closing: Arc::clone(&stop),
+            };
+            let sampling = std::thread::spawn(move || sampling.run());
             running.lock().unwrap().extend([overlay, sampling]);
             Ok(())
         })

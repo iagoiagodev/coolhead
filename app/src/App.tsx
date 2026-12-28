@@ -12,6 +12,7 @@ import { NewsCard, useNews } from "./News";
 import { capital, PART_NAMES, remaining, TESTING } from "./bench";
 import { format, partStatus } from "./logic";
 import { Icon, Mark, Pills, type IconName } from "./parts";
+import { ServiceCard, useOldService } from "./Service";
 import { Simple } from "./Simple";
 import { TestsPage } from "./Tests";
 import { TweaksPage } from "./TweaksPage";
@@ -125,6 +126,7 @@ export function App() {
   const news = markNews(sensors, bench, sessions, settings.fahrenheit);
   const [welcome, setWelcome] = useState(firstTime);
   const whatsNew = useNews(update.current, welcome);
+  const service = useOldService(update.current);
   const [onGames, setOnGames] = useState(false);
   const recordKey = panel.info?.hotkeys.find(({ action }) => action === "toggle_recording");
   const [treat, clickMark] = useTreat();
@@ -217,7 +219,9 @@ export function App() {
             <TestsPage bench={bench} sensors={sensors} fahrenheit={settings.fahrenheit} />
           )}
           {page === "otimizar" && <TweaksPage />}
-          {page === "pc" && <ThisPc sensors={sensors} openSensors={openSensors} />}
+          {page === "pc" && (
+            <ThisPc sensors={sensors} fahrenheit={settings.fahrenheit} openSensors={openSensors} />
+          )}
           {page === "ajustes" && (
             <SettingsPage
               sensors={sensors}
@@ -234,6 +238,9 @@ export function App() {
       {welcome && <Welcome sensors={sensors} close={closeWelcome} />}
       {whatsNew.items && !welcome && !request && news?.state !== "quente" && (
         <NewsCard version={update.current} items={whatsNew.items} close={whatsNew.close} />
+      )}
+      {service.old && !whatsNew.items && !welcome && !request && news?.state !== "quente" && (
+        <ServiceCard close={service.close} />
       )}
       {request && (
         <AiRequestDialog
