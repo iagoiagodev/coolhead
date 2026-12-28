@@ -13,6 +13,7 @@ anyhow = "1.0.105"
 pcmon-bench = { path = "../../crates/pcmon-bench" }
 pcmon-core = { path = "../../crates/pcmon-core" }
 pcmon-overlay = { path = "../../crates/pcmon-overlay" }
+pcmon-tweaks = { path = "../../crates/pcmon-tweaks" }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 tauri = { version = "2", features = [] }

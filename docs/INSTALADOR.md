@@ -69,9 +69,11 @@ A Sandbox [não existe no Windows Home](https://learn.microsoft.com/en-us/window
 
 1. Máquina limpa do GitHub Actions: instalar sem abrir janela, conferir arquivos, serviço, atualização de uma versão
    para outra e desinstalação. É Windows Server e pode já ter o WebView2, então não prova tudo.
-2. Windows 11 limpo, em máquina virtual ou outro PC, com a internet desligada.
-3. PC que já tem o PawnIO.
-4. Só publicar depois de aprovado.
+2. Windows 11 do GitHub Actions (ARM, com o app de x64 emulado): `installer/testar-ajustes.mjs` usa a aba Otimizações
+   do app instalado e confere no Windows os valores, o ponto de restauração, o Desfazer e a queda no meio.
+3. Windows 11 limpo, em máquina virtual ou outro PC, com a internet desligada.
+4. PC que já tem o PawnIO.
+5. Só publicar depois de aprovado.
 
 ## Falta
 

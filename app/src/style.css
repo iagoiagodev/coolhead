@@ -352,7 +352,7 @@ fieldset {
 /* Largura fixa: o menu não anda quando o botão de atualizar aparece. */
 .brand {
   display: flex;
-  flex: 0 0 260px;
+  flex: 0 0 190px;
   min-width: 0;
   align-items: center;
   font-size: 19px;
@@ -549,22 +549,22 @@ fieldset {
   flex: none;
   align-items: center;
   gap: 6px;
+  justify-content: center;
+  width: 30px;
   height: 30px;
   margin-left: 10px;
-  padding: 0 11px;
   border-radius: 999px;
   background: var(--trilho);
-  color: var(--texto);
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 20px;
-  letter-spacing: 0;
+}
+/* Não cabem os dois: a versão dá o lugar ao botão. */
+.brand:has(.update) small {
+  display: none;
 }
 .update:enabled:hover {
   background: var(--selecao);
 }
 .update:disabled {
-  color: var(--apoio);
+  opacity: 0.45;
 }
 .update svg {
   fill: none;
@@ -1235,12 +1235,13 @@ label:has(:checked) > .sample::after {
 /* Botões e trilhos dentro dos cartões. */
 .settings,
 .tests,
+.tweaks,
 .request,
 .welcome {
   --botao: var(--selecao);
   --fenda: var(--fundo);
 }
-[data-modo="claro"] :is(.settings, .tests, .request, .welcome) {
+[data-modo="claro"] :is(.settings, .tests, .tweaks, .request, .welcome) {
   --botao: var(--trilho);
   --fenda: var(--trilho);
 }
@@ -1759,7 +1760,8 @@ kbd {
   width: auto;
   text-align: left;
 }
-.items [type="checkbox"]:not([role]) {
+.items [type="checkbox"]:not([role]),
+.choices [type="checkbox"] {
   display: block;
   width: 20px;
   height: 20px;
@@ -1768,11 +1770,13 @@ kbd {
   border: 1.5px solid var(--apoio);
   border-radius: 6px;
 }
-.items [type="checkbox"]:not([role]):checked {
+.items [type="checkbox"]:not([role]):checked,
+.choices [type="checkbox"]:checked {
   border-color: var(--texto);
   background: var(--texto);
 }
-.items [type="checkbox"]:not([role]):checked::before {
+.items [type="checkbox"]:not([role]):checked::before,
+.choices [type="checkbox"]:checked::before {
   display: block;
   width: 5px;
   height: 10px;
@@ -3611,4 +3615,291 @@ kbd {
   color: var(--apoio);
   counter-increment: novidade;
   content: counter(novidade);
+}
+
+/* Otimizações */
+.tweaks > header {
+  gap: 24px;
+}
+.tweaks > header p {
+  color: var(--apoio);
+}
+.tweaks .tools {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+}
+.tweaks .tools .pills {
+  padding: 4px;
+}
+.tweaks > .notice {
+  margin: 0;
+}
+.tweaks > .columns {
+  display: flex;
+  flex: 1 0 auto;
+  gap: 32px;
+}
+.tweaks .sections {
+  top: 0;
+  align-self: stretch;
+}
+.tweaks .sections button {
+  text-align: left;
+  white-space: nowrap;
+}
+.tweaks .sections h2 {
+  white-space: nowrap;
+  padding: 4px 14px 8px;
+  color: var(--apoio);
+  font-size: 15px;
+  font-weight: 400;
+}
+.tweaks .sections small {
+  margin-top: auto;
+  padding: 0 14px;
+}
+.choices {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+.choices > ul {
+  padding: 0 28px;
+  border-radius: 28px;
+}
+.choices li {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  min-height: 92px;
+}
+.choices li + li,
+.changes li + li {
+  border-top: 1px solid var(--linha);
+}
+.choices label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 18px;
+  min-width: 0;
+  padding: 12px 0;
+}
+.choices label > .icon {
+  flex: none;
+}
+.choices [type="checkbox"] {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  margin: 0;
+  border-radius: 7px;
+}
+.choices [type="checkbox"]:checked::before {
+  width: 7px;
+  height: 13px;
+  margin: 2px auto;
+}
+.tweaks li b,
+.point b {
+  display: block;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 24px;
+}
+.tweaks li small,
+.point small {
+  font-size: 15px;
+  line-height: 22px;
+}
+.choices .expect {
+  flex: 0 1 290px;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 22px;
+}
+.choices .warns {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--atencao);
+}
+.choices li > :last-child {
+  flex: none;
+  width: 116px;
+  text-align: right;
+}
+.choices .undo {
+  height: 44px;
+  font-weight: 600;
+}
+.choices .undo:disabled {
+  opacity: 0.45;
+}
+.choices .undo:hover:not(:disabled) {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.choices select {
+  height: 40px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--fenda);
+  color: var(--texto);
+  font: inherit;
+  font-size: 15px;
+}
+.choices footer {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: auto;
+  padding-top: 10px;
+  background: var(--fundo);
+  /* Cobre a margem da página, para a lista não aparecer por baixo. */
+  box-shadow: 0 40px 0 var(--fundo);
+  color: var(--apoio);
+}
+.heavy.sure {
+  width: 680px;
+}
+.sure dl {
+  margin: -8px 0;
+}
+.sure dd {
+  margin: 0;
+}
+.sure h2,
+.nothing h2 {
+  font-weight: 600;
+}
+.sure h2 {
+  margin: 0;
+  font-size: 28px;
+  line-height: 36px;
+}
+.sure dl > div {
+  display: grid;
+  grid-template-columns: 1fr 150px auto;
+  align-items: center;
+  gap: 12px;
+  height: 56px;
+}
+.sure dl > div + div {
+  border-top: 1px solid var(--linha);
+}
+.sure dt,
+.sure dd + dd {
+  font-weight: 600;
+}
+.sure dd {
+  color: var(--apoio);
+}
+.sure dd + dd {
+  min-width: 90px;
+  color: var(--texto);
+  text-align: right;
+}
+.heavy.sure ul {
+  padding: 14px 20px;
+  background: var(--fundo);
+}
+.heavy.sure li {
+  height: auto;
+  min-height: 36px;
+  font-size: 16px;
+}
+.heavy.sure li + li {
+  border: 0;
+}
+.sure li .icon {
+  flex: none;
+  color: var(--apoio);
+}
+.heavy.sure footer {
+  justify-content: flex-end;
+}
+.heavy.sure footer .button {
+  flex: none;
+}
+.changes {
+  padding: 0 32px;
+}
+.changes li {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  min-height: 88px;
+}
+.changes li > :first-child {
+  flex: 1;
+}
+.changes li > :nth-child(2) {
+  flex: 0 1 200px;
+  font-weight: 500;
+}
+.changes li > :last-child {
+  flex: none;
+  width: 220px;
+  text-align: right;
+}
+.changes li > .button {
+  width: 136px;
+  margin-left: 84px;
+}
+.tweaks > .nothing {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 40px;
+  text-align: center;
+}
+.nothing p {
+  max-width: 420px;
+  margin-bottom: 12px;
+  color: var(--apoio);
+}
+.tweaks > .point {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  width: 590px;
+  max-width: 100%;
+  min-height: 100px;
+  padding: 0 24px 0 30px;
+}
+.point > span {
+  flex: 1;
+}
+.point > .icon {
+  flex: none;
+  color: var(--apoio);
+}
+@media (max-width: 1099px) {
+  .tweaks > .columns {
+    gap: 24px;
+  }
+  .choices > ul {
+    padding: 0 20px;
+  }
+  .choices .expect {
+    flex-basis: 210px;
+  }
+  .tweaks .sections h2 {
+    padding: 4px 8px 8px;
+  }
+  .choices li {
+    gap: 12px;
+  }
 }

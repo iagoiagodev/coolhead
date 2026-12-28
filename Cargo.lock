@@ -2376,12 +2376,13 @@ checksum = "7a28d003a040eac4d70a6c40185593e79451f27a6e870dcdfb90b53fa7b2083b"
 
 [[package]]
 name = "pcmon-app"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "pcmon-bench",
  "pcmon-core",
  "pcmon-overlay",
+ "pcmon-tweaks",
  "serde",
  "serde_json",
  "tauri",
@@ -2393,7 +2394,7 @@ dependencies = [
 
 [[package]]
 name = "pcmon-bench"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "pcmon-core",
@@ -2404,7 +2405,7 @@ dependencies = [
 
 [[package]]
 name = "pcmon-cli"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "pcmon-bench",
@@ -2414,7 +2415,7 @@ dependencies = [
 
 [[package]]
 name = "pcmon-core"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "nvml-wrapper",
@@ -2429,7 +2430,7 @@ dependencies = [
 
 [[package]]
 name = "pcmon-ingame"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "hudhook",
  "pcmon-overlay",
@@ -2439,7 +2440,7 @@ dependencies = [
 
 [[package]]
 name = "pcmon-mcp"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "pcmon-core",
@@ -2451,7 +2452,7 @@ dependencies = [
 
 [[package]]
 name = "pcmon-overlay"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "serde",
@@ -2461,11 +2462,24 @@ dependencies = [
 
 [[package]]
 name = "pcmon-service"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "pcmon-core",
  "windows",
+]
+
+[[package]]
+name = "pcmon-tweaks"
+version = "0.3.0"
+dependencies = [
+ "anyhow",
+ "nvml-wrapper",
+ "pcmon-core",
+ "serde",
+ "windows",
+ "windows-registry",
+ "wmi",
 ]
 
 [[package]]

@@ -202,7 +202,24 @@ com anti-cheat, o painel de dentro continua recusando e fica só a janela por ci
 
 ## Otimizações do Windows
 
-Fase futura. Nada implementado. Telas aprovadas.
+Feito na 0.3.0: a aba Otimizações com quatro ajustes do usuário, ponto de restauração, registro em disco e Desfazer.
+O código fica em `crates/pcmon-tweaks`.
+
+| Ajuste | Onde fica | Fonte |
+|---|---|---|
+| Modo de Jogo | `HKCU\Software\Microsoft\GameBar`, `AutoGameModeEnabled` | [Configurações do Windows 11](https://learn.microsoft.com/windows/apps/develop/settings/settings-windows-11) |
+| Gravação em segundo plano | Função `AppCaptureManager` | [AppCaptureManager](https://learn.microsoft.com/uwp/api/windows.media.capture.appcapturemanager) |
+| Aceleração do mouse | Função `SystemParametersInfo`, `SPI_SETMOUSE` | [SystemParametersInfo](https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-systemparametersinfow) |
+| Otimizar jogos em janela | `HKCU\Software\Microsoft\DirectX\UserGpuPreferences`, `SwapEffectUpgradeEnable` | [A opção é documentada](https://support.microsoft.com/en-us/topic/3f006843-2c7e-4ed0-9a5e-f9389e535952); o lugar no registro, não |
+
+- Quem muda os ajustes do usuário é o app. O `coolhead-ajustes` cria o ponto de restauração.
+- Queda no meio: na próxima abertura, o app volta sozinho o que ficou pela metade.
+- Desinstalar não desfaz os ajustes.
+- Limite de energia e teto de clock da placa: prontos, mas desligados na opção de compilação `placa`, porque nunca foram
+  testados numa placa de verdade. Sem ela, a tela esconde e o `coolhead-ajustes` recusa.
+- Falta: os ajustes que pedem administrador, o Modo Jogo e o "Testar antes e depois".
+
+Regras:
 
 - Dois níveis, Recomendado e Avançado. Nada vem marcado. Cada ajuste diz o que faz e o risco.
 - Fora: Defender, Windows Update, firewall e qualquer proteção do Windows.
@@ -275,15 +292,16 @@ Liga quando um programa marcado como jogo abre e desfaz tudo quando ele fecha.
 
 ## Testes e ajustes com IA: o que dá para fazer
 
-Plano e telas aprovados. Os testes e o histórico estão no app (`crates/pcmon-bench` e a aba Testes); nenhum ajuste foi
-feito ainda. Os limites da placa abaixo foram lidos numa RTX 4060 com driver 621.47, sem mudar nada. Nenhuma escrita
+Plano e telas aprovados. Os testes e o histórico estão no app (`crates/pcmon-bench` e a aba Testes); a IA ainda não
+propõe ajustes. Os limites da placa abaixo foram lidos numa RTX 4060 com driver 621.47, sem mudar nada. Nenhuma escrita
 foi testada.
 
 Ordem:
 
 1. Testes e histórico (feito).
 2. Conectar IA só para ler e para pedir um teste, com confirmação (feito; falta a conversa real com cada IA).
-3. Aplicar e desfazer na placa: primeiro baixar o limite de energia e pôr teto de clock.
+3. Aplicar e desfazer na placa: primeiro baixar o limite de energia e pôr teto de clock (código pronto e desligado; falta
+   o teste numa placa de verdade).
 4. Deslocamento de clock, com teste de estabilidade em cada passo.
 5. Ventoinha, só com o processo separado que vigia o app.
 6. Curve Optimizer, por último.
@@ -398,7 +416,7 @@ muda de estado no topo quando há teste rodando ou peça quente. Tudo usa leitur
 6. Sobreposição em jogo: janela nossa e painel dentro do jogo (painel e janela ligados ao app; falta testar em partida).
 7. Benchmarks de CPU, memória, disco e GPU, com resultado salvo (feito). Sempre com aviso antes.
 8. Instalador e releases: [plano](INSTALADOR.md).
-9. Otimizações do Windows, depois das etapas 4 a 7.
+9. Otimizações do Windows (primeiros ajustes do usuário feitos).
 10. Conectar IA: leitura e pedido de teste (feito); ações depois da 9.
 
 As telas das etapas 4 a 7 dependem de desenho aprovado. O núcleo de cada uma pode ser feito antes.

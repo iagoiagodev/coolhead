@@ -58,7 +58,6 @@ export function UpdateButton({ next, installing, install }: State) {
       <svg width="15" height="15" viewBox="0 0 15 15" aria-hidden="true">
         <path d="M12.7 7.5A5.2 5.2 0 1 1 10.9 3.56M11.3 1.3V4H8.6" />
       </svg>
-      {installing ? "Atualizando" : "Atualizar"}
     </button>
   );
 }

@@ -1,0 +1,27 @@
+[package]
+name = "pcmon-tweaks"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "coolhead-ajustes"
+path = "src/main.rs"
+
+[features]
+# Limite de energia e teto de clock da placa. Desligado até o teste em uma placa de verdade.
+placa = []
+
+[dependencies]
+anyhow = "1.0.105"
+nvml-wrapper = "0.13.0"
+pcmon-core = { path = "../pcmon-core" }
+serde = { version = "1.0.230", features = ["derive"] }
+windows = { version = "0.62.2", features = [
+    "Media_Capture",
+    "Win32_Foundation",
+    "Win32_UI_WindowsAndMessaging",
+] }
+windows-registry = "0.101.0"
+wmi = "0.18.4"

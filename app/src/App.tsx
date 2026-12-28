@@ -14,6 +14,7 @@ import { format, partStatus } from "./logic";
 import { Icon, Mark, Pills, type IconName } from "./parts";
 import { Simple } from "./Simple";
 import { TestsPage } from "./Tests";
+import { TweaksPage } from "./TweaksPage";
 import { useBench, type Bench } from "./useBench";
 import { Welcome } from "./Welcome";
 import { UpdateButton, useUpdate } from "./Update";
@@ -50,12 +51,13 @@ function useTreat() {
   return [treat, click] as const;
 }
 
-type Page = "inicio" | "jogos" | "testes" | "pc" | "ajustes";
+type Page = "inicio" | "jogos" | "testes" | "otimizar" | "pc" | "ajustes";
 /** Só telas que já funcionam. */
 const MENU: [Page & IconName, string][] = [
   ["inicio", "Início"],
   ["jogos", "Jogos"],
   ["testes", "Testes"],
+  ["otimizar", "Otimizações"],
   ["pc", "Meu PC"],
   ["ajustes", "Ajustes"],
 ];
@@ -214,6 +216,7 @@ export function App() {
           {page === "testes" && (
             <TestsPage bench={bench} sensors={sensors} fahrenheit={settings.fahrenheit} />
           )}
+          {page === "otimizar" && <TweaksPage />}
           {page === "pc" && <ThisPc sensors={sensors} openSensors={openSensors} />}
           {page === "ajustes" && (
             <SettingsPage

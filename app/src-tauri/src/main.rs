@@ -8,6 +8,7 @@ mod permission;
 mod sessions;
 mod single;
 mod tests;
+mod tweaks;
 mod updates;
 
 use std::path::Path;
@@ -22,6 +23,7 @@ use pcmon_core::{Sampler, SystemInfo, read_system_info};
 use sessions::Watcher;
 use tauri::path::BaseDirectory;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
+use tweaks::Tweaks;
 
 /// Informações fixas do PC. Roda fora da thread da interface.
 #[tauri::command]
@@ -149,6 +151,10 @@ fn main() {
             ai::connect_ai,
             ai::disconnect_ai,
             ai::answer_ai_request,
+            tweaks::tweaks_info,
+            tweaks::apply_tweaks,
+            tweaks::undo_tweaks,
+            tweaks::open_restore,
             updates::download_update,
             updates::install_update
         ])
@@ -173,6 +179,7 @@ fn main() {
                 "presentmon/PresentMon-2.6.1-x64.exe",
                 BaseDirectory::Resource,
             )?;
+            app.manage(tweaks::open(app.handle())?);
             let orders = sessions::orders();
             let (panel, overlay) = Panel::start(
                 handle.clone(),
@@ -210,6 +217,7 @@ fn main() {
                 closing.store(true, Ordering::Relaxed);
                 app.state::<Arc<Panel>>().wake();
                 app.state::<Arc<Bench>>().close();
+                app.state::<Arc<Tweaks>>().finish();
                 for thread in threads.lock().unwrap().drain(..) {
                     let _ = thread.join();
                 }

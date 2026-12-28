@@ -20,6 +20,8 @@ computador": clique em Mais informações e em Executar assim mesmo. Depois de i
   aberto como administrador.
 - **Conectar IA:** o Claude, o ChatGPT, o Codex, o OpenBot e outros programas com MCP leem as temperaturas, os
   programas abertos e os testes, e podem pedir um teste. O teste só começa com o seu sim. Desligado por padrão.
+- **Otimizações:** liga o Modo de Jogo e a otimização de jogos em janela, desliga a gravação em segundo plano e a
+  aceleração do mouse. Cria um ponto de restauração antes, guarda o valor antigo e desfaz quando você quiser.
 - **Meu PC:** processador, placa-mãe, BIOS, memória, placa de vídeo e discos.
 - **Sem invenção:** sensor sem leitura aparece sem leitura e diz o motivo, nunca com zero ou estimativa.
 - **Overlay no jogo (experimental):** FPS, média, 1% e 0,1% low e temperaturas, em cinco estilos, com
@@ -54,6 +56,9 @@ O que falta está no [plano](docs/PLANO.md).
   aceita programas do seu usuário neste PC e não passa número de série, caminho de arquivo nem seu nome.
 - A temperatura do processador usa o driver [PawnIO](https://pawnio.eu). Um serviço nosso lê e só envia
   os números ao app; ele não recebe comandos e fica parado com o app fechado.
+- Os ajustes do Windows só mudam depois da sua confirmação. O programa que pede administrador abre na hora,
+  aceita só ordens de uma lista fechada e fecha. Defender, firewall e Windows Update nunca são alterados.
+- Desinstalar não desfaz os ajustes: use Desfazer tudo antes.
 - Alguns anti-cheats podem não aceitar drivers desse tipo. Sem ele, o resto do app funciona.
 
 ## Desenvolvimento
@@ -62,7 +67,7 @@ Rust, com Tauri 2 na janela e React na tela. Precisa de Rust, Node.js e das ferr
 
 ```powershell
 # abrir o app
-cargo build -p pcmon-service -p pcmon-ingame -p pcmon-mcp
+cargo build -p pcmon-service -p pcmon-ingame -p pcmon-mcp -p pcmon-tweaks
 cd app
 npm install
 npm run tauri dev

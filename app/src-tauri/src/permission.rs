@@ -1,4 +1,4 @@
-//! Pede permissão ao Windows para instalar o serviço dos sensores.
+//! Pede permissão de administrador ao Windows: serviço dos sensores e ajustes.
 
 use std::io::{Error, ErrorKind, Result};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
@@ -8,7 +8,7 @@ use std::process::Command;
 use windows::Win32::Foundation::{ERROR_CANCELLED, HANDLE};
 use windows::Win32::System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject};
 use windows::Win32::UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
-use windows::Win32::UI::WindowsAndMessaging::SW_HIDE;
+use windows::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOWNORMAL};
 use windows::core::{HSTRING, PCWSTR, w};
 
 const SERVICE_FILE: &str = "coolhead-sensores.exe";
@@ -27,32 +27,43 @@ pub fn remove_service() {
 
 /// `false` quando o usuário recusa o pedido.
 pub fn turn_on_service() -> Result<bool> {
-    let service = std::env::current_exe()?.with_file_name(SERVICE_FILE);
-    if !service.is_file() {
+    match run_as_admin(SERVICE_FILE, "ligar")? {
+        None => Ok(false),
+        Some(0) => Ok(true),
+        Some(_) => Err(Error::other("o serviço dos sensores não iniciou")),
+    }
+}
+
+/// Abre um programa da pasta do app como administrador e espera ele fechar. Devolve o código de
+/// saída, ou `None` quando a pessoa recusa o pedido do Windows.
+pub fn run_as_admin(name: &str, args: &str) -> Result<Option<u32>> {
+    let program = std::env::current_exe()?.with_file_name(name);
+    if !program.is_file() {
         return Err(Error::new(
             ErrorKind::NotFound,
-            format!("falta o arquivo {SERVICE_FILE}"),
+            format!("falta o arquivo {name}"),
         ));
     }
-    let file = HSTRING::from(service.as_os_str());
+    let file = HSTRING::from(program.as_os_str());
+    let args = HSTRING::from(args);
     let mut request = SHELLEXECUTEINFOW {
         cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
         fMask: SEE_MASK_NOCLOSEPROCESS,
         lpVerb: w!("runas"),
         lpFile: PCWSTR(file.as_ptr()),
-        lpParameters: w!("ligar"),
+        lpParameters: PCWSTR(args.as_ptr()),
         nShow: SW_HIDE.0,
         ..Default::default()
     };
     // SAFETY: a estrutura e os textos vivem durante a chamada.
     if let Err(error) = unsafe { ShellExecuteExW(&mut request) } {
         if error.code() == ERROR_CANCELLED.to_hresult() {
-            return Ok(false);
+            return Ok(None);
         }
         return Err(error.into());
     }
     if request.hProcess.is_invalid() {
-        return Err(Error::other("o Windows não iniciou a instalação"));
+        return Err(Error::other(format!("o Windows não abriu o {name}")));
     }
     // SAFETY: o handle do processo é novo e só nosso.
     let process = unsafe { OwnedHandle::from_raw_handle(request.hProcess.0) };
@@ -63,9 +74,23 @@ pub fn turn_on_service() -> Result<bool> {
         WaitForSingleObject(handle, INFINITE);
         GetExitCodeProcess(handle, &mut code)?;
     }
-    if code == 0 {
-        Ok(true)
-    } else {
-        Err(Error::other("o serviço dos sensores não iniciou"))
+    Ok(Some(code))
+}
+
+/// A Restauração do Sistema do Windows. O pedido de administrador, se houver, é dela.
+pub fn open_system_restore() -> Result<()> {
+    let windows = std::env::var_os("SystemRoot").ok_or(ErrorKind::NotFound)?;
+    let file = HSTRING::from(Path::new(&windows).join(r"System32\rstrui.exe").as_os_str());
+    let mut request = SHELLEXECUTEINFOW {
+        cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+        lpVerb: w!("open"),
+        lpFile: PCWSTR(file.as_ptr()),
+        nShow: SW_SHOWNORMAL.0,
+        ..Default::default()
+    };
+    // SAFETY: a estrutura e o texto vivem durante a chamada.
+    match unsafe { ShellExecuteExW(&mut request) } {
+        Err(error) if error.code() != ERROR_CANCELLED.to_hresult() => Err(error.into()),
+        _ => Ok(()),
     }
 }

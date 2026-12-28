@@ -13,6 +13,7 @@ import type { Outcome, PcSetup, Range, Run, Score } from "./bench";
 import type { AiApp, AiInfo } from "./ai";
 import type { Now, Played, SessionsInfo } from "./played";
 import type { Snapshot, SystemInfo } from "./types";
+import type { Entry, TweaksInfo, TweakStatus } from "./tweaks";
 import type { BenchInfo, BenchPc } from "./useBench";
 
 const GB = 1024 ** 3;
@@ -426,3 +427,50 @@ export const EXAMPLE_INFO: SystemInfo = {
   disks: [{ model: "SSD de exemplo", size_bytes: 500e9, bus: "NVMe", kind: "SSD" }],
   warnings: [],
 };
+
+/** `?otimizar=`: lista, nada, mudou, sem-placa, recuperado, sem-ponto, outro. */
+export function demoTweaks(state: string): TweaksInfo {
+  const ago = (minutes: number) => Date.now() - minutes * 60_000;
+  const items: TweakStatus[] = [
+    { tweak: "modo-jogo", now: { number: 1 }, on: true, changed: false },
+    { tweak: "gravacao", now: { number: 0 }, on: false, changed: false },
+    { tweak: "mouse", now: { mouse: [6, 10, 1] }, on: false, changed: false },
+    { tweak: "janela", now: "missing", on: false, changed: false },
+    { tweak: "placa-energia", now: { number: 115_000 }, on: false, changed: false },
+    { tweak: "placa-clock", now: "missing", on: false, changed: false },
+  ];
+  const entries: Entry[] = [
+    { tweak: "modo-jogo", before: "missing", after: { number: 1 }, at: ago(9), state: "on", until: null },
+    {
+      tweak: "gravacao",
+      before: { number: 1 },
+      after: { number: 0 },
+      at: ago(9000),
+      state: "undone",
+      until: ago(8000),
+    },
+  ];
+  const info: TweaksInfo = {
+    items,
+    entries,
+    restore_point: ago(10),
+    card: {
+      name: "NVIDIA GeForce RTX 4060",
+      power: { min: 95_000, max: 110_000, step: 5000, suggested: 100_000 },
+      clock: { min: 2175, max: 2790, step: 15, suggested: 2790 },
+    },
+    recovered: state === "recuperado",
+  };
+  if (state === "nada") {
+    const off = items.map((item) => ({ ...item, on: false }));
+    return { ...info, items: off, entries: [], restore_point: null };
+  }
+  if (state === "outro") {
+    const mouse: TweakStatus = { tweak: "mouse", now: { mouse: [4, 8, 2] }, on: true, changed: true };
+    const before = { mouse: [6, 10, 1] } as Entry["before"];
+    entries.unshift({ ...entries[0], tweak: "mouse", before, after: { mouse: [0, 0, 0] }, at: ago(8) });
+    return { ...info, items: items.map((item) => (item.tweak === "mouse" ? mouse : item)) };
+  }
+  if (state === "sem-placa") return { ...info, items: items.slice(0, 4), card: null };
+  return info;
+}

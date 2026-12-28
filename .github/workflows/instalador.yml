@@ -30,3 +30,34 @@ jobs:
           name: resultado
           path: resultado
           retention-days: 7
+  # O Windows 11 de verdade, porque o Server não tem ponto de restauração. Roda o app de x64 emulado.
+  ajustes:
+    runs-on: windows-11-arm
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Baixar o instalador
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release }}
+        run: gh release download "$env:TAG" --repo "$env:GITHUB_REPOSITORY" --pattern Coolhead-Setup.exe --dir baixado
+      - name: Instalar
+        run: |
+          $setup = Start-Process baixado/Coolhead-Setup.exe '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
+          $null = $setup.Handle
+          if (-not $setup.WaitForExit(420000)) { throw 'o instalador travou' }
+          if ($setup.ExitCode) { throw "o instalador saiu com $($setup.ExitCode)" }
+          Get-Process Coolhead -ErrorAction Ignore | Stop-Process -Force
+      - name: Aplicar, desfazer e cair no meio
+        run: node installer/testar-ajustes.mjs "$env:LOCALAPPDATA\Coolhead\current" resultado
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ajustes
+          path: resultado
+          retention-days: 7

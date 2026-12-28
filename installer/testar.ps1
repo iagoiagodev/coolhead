@@ -64,7 +64,7 @@ Add-Content "$Out\maquina.txt" "sem WebView2 antes de instalar: $without"
 $code = Invoke-Limited $Setup '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$Out\setup.log`"" 420
 Test-Step 'instala' ($code -eq 0) "código $code"
 Test-Step 'WebView2' ([bool](Get-WebView)) (Get-WebView)
-foreach ($file in 'Coolhead.exe', 'coolhead-sensores.exe', 'coolhead_ingame.dll', 'coolhead-mcp.exe', 'PawnIO_setup.exe', 'presentmon', 'licencas\Bibliotecas.txt') {
+foreach ($file in 'Coolhead.exe', 'coolhead-sensores.exe', 'coolhead_ingame.dll', 'coolhead-mcp.exe', 'coolhead-ajustes.exe', 'PawnIO_setup.exe', 'presentmon', 'licencas\Bibliotecas.txt') {
     Test-Step "arquivo $file" (Test-Path "$current\$file")
 }
 $entry = @(Get-Entry)
@@ -84,6 +84,12 @@ $hello = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersi
 $answer = $hello | & "$current\coolhead-mcp.exe" | Select-Object -First 1
 Test-Step 'ligação com a IA responde' ("$answer" -match '"serverInfo"')
 Close-App
+
+# O Windows Server não tem ponto de restauração: o programa dos ajustes tem de dizer isso e parar.
+$answers = 'aplicar', 'aplicar HKLM', 'aplicar placa-energia=100000', 'voltar placa-clock=livre' |
+    ForEach-Object { Invoke-Limited "$current\coolhead-ajustes.exe" $_ 120 }
+Test-Step 'ajustes: sem ponto de restauração, para' ($answers[0] -eq 11) "código $($answers[0])"
+Test-Step 'ajustes: ordem fora da lista e placa recusadas' ("$($answers[1..3])" -eq '2 2 2') "códigos $($answers[1..3])"
 
 # Atualização: o mesmo app, com número seguinte.
 $version = [version]$entry[0].DisplayVersion

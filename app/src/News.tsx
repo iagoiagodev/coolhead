@@ -5,6 +5,11 @@ import { DEMO } from "./useBench";
 const SEEN_KEY = "coolhead-novidades";
 /** O que mudou em cada versão, em até quatro linhas. */
 const NEWS: Record<string, string[]> = {
+  "0.3.0": [
+    "Aba Otimizações: quatro ajustes do Windows para jogos.",
+    "Antes de mudar, o Coolhead cria um ponto de restauração.",
+    "O que mudou mostra o valor de antes, com Desfazer.",
+  ],
   "0.2.1": ["O Coolhead agora se atualiza sozinho.", "A opção de sons saiu dos Ajustes."],
   "0.2.0": [
     "Tela Jogos, com o resumo e os recordes de cada partida.",
