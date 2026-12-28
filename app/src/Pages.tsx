@@ -3,7 +3,7 @@ import { THEMES, useSystemInfo, type Mode, type Sensors, type Settings } from ".
 import { degrees, partStatus, trace } from "./logic";
 import { HotkeySettings } from "./HotkeySettings";
 import { PanelSettings } from "./PanelSettings";
-import { Curve, Icon, Logo, Pills, STATE_ICONS, Switch, type IconName } from "./parts";
+import { Counter, Curve, Icon, Logo, Pills, STATE_ICONS, Switch, type IconName } from "./parts";
 import type { Panel } from "./usePanel";
 
 const GB = 1024 ** 3;
@@ -112,11 +112,18 @@ function Appearance(props: AppearanceProps) {
         </span>
         <Switch checked={!settings.fahrenheit} onChange={(on) => change({ fahrenheit: !on })} />
       </label>
+      <label className="option">
+        <span>
+          Animações
+          <small>Desligam sozinhas quando o Windows está sem efeitos de animação</small>
+        </span>
+        <Switch checked={settings.animations} onChange={(animations) => change({ animations })} />
+      </label>
     </>
   );
 }
 
-export function ThisPc() {
+export function ThisPc({ sensors, openSensors }: { sensors: Sensors; openSensors: () => void }) {
   const { info, failed } = useSystemInfo();
   const join = (...parts: (string | number | null | undefined)[]) =>
     parts.filter((part) => part != null && part !== "").join(" ") || "—";
@@ -168,7 +175,10 @@ export function ThisPc() {
   return (
     <div className="page">
       <header>
-        <h1>Meu PC</h1>
+        <div>
+          <h1>Meu PC</h1>
+          <Counter sensors={sensors} open={openSensors} />
+        </div>
       </header>
       {!info && (
         <p>{failed ? "Não consegui ler as informações do PC." : "Lendo as informações do PC..."}</p>

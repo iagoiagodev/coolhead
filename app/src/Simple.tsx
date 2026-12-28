@@ -17,7 +17,7 @@ import {
   type Reading,
   type State,
 } from "./logic";
-import { Curve, Icon, STATE_ICONS, type IconName } from "./parts";
+import { Counter, Cunha, Curve, Digits, Icon, STATE_ICONS, type IconName } from "./parts";
 import { TurnOn } from "./TurnOn";
 
 /** Onde fica o "Agora" na largura da tela. */
@@ -34,7 +34,12 @@ const PICK: Record<Part, (point: Point) => Reading> = {
   gpu: (point) => point.gpuTemp,
 };
 
-export function Simple({ sensors, fahrenheit }: { sensors: Sensors; fahrenheit: boolean }) {
+export function Simple(props: {
+  sensors: Sensors;
+  fahrenheit: boolean;
+  openSensors: () => void;
+}) {
+  const { sensors, fahrenheit } = props;
   const { data, points, failed } = sensors;
   const loading = !data && !failed;
   const live = failed ? null : data;
@@ -89,13 +94,16 @@ export function Simple({ sensors, fahrenheit }: { sensors: Sensors; fahrenheit: 
               </>
             ) : (
               <>
-                <p className="value">{format(value, "pct")}</p>
+                <p className="value">
+                  <Digits text={format(value, "pct")} />
+                </p>
                 <p className="note">{note}</p>
               </>
             )}
           </div>
         ))}
       </section>
+      <Counter sensors={sensors} open={props.openSensors} />
     </div>
   );
 }
@@ -124,7 +132,7 @@ function Temperature(props: { part: Part; sensors: Sensors; fahrenheit: boolean 
         ) : (
           now != null && (
             <p className="temperature">
-              {degrees(now, fahrenheit)}
+              <Digits text={String(degrees(now, fahrenheit))} />
               <svg viewBox="0 0 52 96" aria-hidden="true">
                 <circle cx="26" cy="64" r="19" />
               </svg>
@@ -140,7 +148,7 @@ function Temperature(props: { part: Part; sensors: Sensors; fahrenheit: boolean 
         )}
         <div className="status">
           <p className="word" role="status">
-            <Icon name={STATE_ICONS[status.state]} size={20} />
+            <Icon key={status.state} name={STATE_ICONS[status.state]} size={20} />
             {status.word}
           </p>
           {status.canTurnOn ? (
@@ -181,7 +189,7 @@ function LastHour({ points, gpuState }: { points: Point[]; gpuState: State }) {
       ref={ref}
       aria-label="Temperatura do processador e da placa de vídeo na última hora"
     >
-      <svg width={width} height={height} aria-hidden="true">
+      <svg key={ends.length ? "on" : "off"} width={width} height={height} aria-hidden="true">
         <defs>
           <linearGradient id="fade" x1="0" y1="0" x2="0" y2="1">
             <stop className="top" />
@@ -189,9 +197,12 @@ function LastHour({ points, gpuState }: { points: Point[]; gpuState: State }) {
           </linearGradient>
         </defs>
         {ends.length ? (
-          <path className="guide" d={`M${now} 4V${base}`} />
+          <path className="guide" d={`M${now} ${Math.min(height * 0.2, ends[0].y)}V${base}`} />
         ) : (
-          <path className="empty" d={`M0 ${height * 0.48}H${width}`} />
+          <g className="waiting">
+            <path className="empty" d={`M0 ${height * 0.48}H${width}`} />
+            {height > 0 && <Cunha size={22} mouth="closed" at={[now + 4, height * 0.48]} />}
+          </g>
         )}
         {lines.map(({ part, line }) => {
           const start = line.parts[0]?.[0];
@@ -202,7 +213,12 @@ function LastHour({ points, gpuState }: { points: Point[]; gpuState: State }) {
                 <path className="empty" d={`M0 ${start[1]}H${start[0] - 8}`} />
               )}
               <Curve line={line} floor={height} />
-              {line.last && <circle className="dot" cx={now} cy={line.last[1]} r={part === "gpu" ? 5 : 4} />}
+              {line.last && (
+                <Cunha
+                  size={part === "gpu" ? 22 : 16}
+                  at={[now + (part === "gpu" ? 4 : 3), line.last[1]]}
+                />
+              )}
             </g>
           );
         })}
@@ -211,7 +227,7 @@ function LastHour({ points, gpuState }: { points: Point[]; gpuState: State }) {
         <span
           key={part}
           className={`name-of ${part}`}
-          style={{ left: now + 16, top: y + (index ? push : -push) }}
+          style={{ left: now + 24, top: y + (index ? push : -push) }}
         >
           {NAMES[part]}
         </span>

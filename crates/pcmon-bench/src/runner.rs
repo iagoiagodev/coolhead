@@ -307,12 +307,14 @@ impl Bench {
                 }
             };
             run.queue[index].score = Some(score.clone());
+            let live = probe.live();
             outcomes.push(Outcome {
                 id,
                 version: VERSION,
                 score,
                 device,
-                chart: probe.live().chart,
+                chart: live.chart,
+                worst: live.worst,
                 temperature_c: range(&run.readings, |r| r.temperature),
                 clock_mhz: range(&run.readings, |r| r.clock.filter(|_| r.main)),
                 power_w: range(&run.readings, |r| r.power.filter(|_| r.main)),
@@ -386,6 +388,7 @@ fn view(run: &Run) -> RunView {
         phase,
         value,
         chart,
+        ..
     } = run.probe.live();
     let sensor = |pick: fn(&Reading) -> Option<f64>| Sensor {
         now: run.readings.last().and_then(pick),

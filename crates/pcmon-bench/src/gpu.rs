@@ -18,7 +18,7 @@ use windows::Win32::Graphics::Dxgi::*;
 use windows::core::{Interface, PCSTR, s};
 
 use crate::Score;
-use crate::probe::{CHART_POINTS, Phase, Probe};
+use crate::probe::{CHART_POINTS, Phase, Probe, SLICES, worst_slices};
 
 const WIDTH: u32 = 1920;
 const HEIGHT: u32 = 1080;
@@ -54,6 +54,7 @@ pub fn run(probe: &Probe, duration: Duration) -> Result<(Score, String)> {
     if frames.is_empty() {
         bail!("a placa de vídeo não terminou nenhum quadro");
     }
+    probe.set_worst(worst_slices(&frames, SLICES));
     let average_fps = 1000.0 * frames.len() as f64 / frames.iter().sum::<f64>();
     let score = Score::Gpu {
         points: average_fps * SCALE,

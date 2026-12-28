@@ -5,10 +5,10 @@ import { gameNotice, hotkeyNames, pressedHotkey, withMetric } from "./panel.ts";
 
 test("cada estilo guarda a sua lista", () => {
   const { config } = demoPanel("showing");
-  const changed = withMetric(config, "vram", true);
-  assert.ok(changed.items.compact.includes("vram"));
+  const changed = withMetric(config, "cpu_clock", true);
+  assert.ok(changed.items.compact.includes("cpu_clock"));
   assert.deepEqual(changed.items.line, config.items.line);
-  assert.ok(!withMetric(changed, "vram", false).items.compact.includes("vram"));
+  assert.ok(!withMetric(changed, "cpu_clock", false).items.compact.includes("cpu_clock"));
 });
 
 test("a situação só vale para o jogo dela", () => {

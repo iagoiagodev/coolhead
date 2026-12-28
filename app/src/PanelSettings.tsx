@@ -21,7 +21,7 @@ const DRAWINGS: Record<PanelStyle, { box?: [number, number, number, number, numb
   line: { box: [4, 22, 80, 20, 7], line: "M13 32H25M34 32H40M48 32H54M63 32H75" },
   compact: {
     box: [15, 4, 58, 56, 9],
-    line: "M25 17H43M25 32H31M41 32H47M57 32H63M25 47H37M51 47H63",
+    line: "M25 15H39M47 17L52 11 57 17 63 15M25 27H31M41 27H47M57 27H63M25 39H63M25 50H63",
   },
   text: {
     line: "M27 12H47M27 24H39M53 24H61M27 34H39M53 34H61M27 44H39M53 44H61M27 54H39M53 54H61",

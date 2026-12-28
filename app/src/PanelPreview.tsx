@@ -116,6 +116,7 @@ const CHART_POINTS = 120;
 
 export function Overlay(props: { view: PanelView; config: PanelConfig; chart?: number[] }) {
   const { view, config, chart: times = [] } = props;
+  const compact = view.style === "compact";
   const card = view.style === "compact" || view.style === "full" || view.style === "text";
   const others = view.parts.some((part) => part.usage ?? part.clock ?? part.power);
   const used = READINGS.filter((name) => view.parts.some((part) => part[name] != null));
@@ -161,16 +162,21 @@ export function Overlay(props: { view: PanelView; config: PanelConfig; chart?: n
               <b>{view.fps}</b> FPS
             </span>
           )}
-          {card && view.frame_time != null && <span className="frame">{view.frame_time}</span>}
+          {card && view.frame_time != null && (
+            <div className="frame-corner">
+              <span className="frame">{view.frame_time}</span>
+              {compact && chart}
+            </div>
+          )}
         </div>
       )}
       {view.style === "line" && view.frame_time != null && (
         <span className="frame">{view.frame_time}</span>
       )}
-      {chart}
+      {!compact && chart}
       {averages}
       {view.parts.length > 0 && (
-        <div className={`parts${view.style === "compact" && !others ? " side" : ""}`}>
+        <div className={`parts${compact && !others ? " side" : ""}`}>
           {view.parts.map((part) => (
             <div key={part.label}>
               <span>{part.label}</span>

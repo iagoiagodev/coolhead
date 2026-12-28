@@ -9,8 +9,8 @@ use crate::FrameStats;
 
 const GB: f64 = (1u64 << 30) as f64;
 const MISSING: &str = "—";
-/// Por quanto tempo o aviso "Zerado há 3 s" fica no jogo.
-const NOTE_SECONDS: u64 = 6;
+/// Por quanto tempo o aviso "Zerado" fica no jogo.
+const NOTE_TIME: Duration = Duration::from_secs(2);
 /// Abaixo disto um jogo claro passa pelo fundo e o overlay parece cinza.
 const MIN_OPACITY_PCT: u8 = 80;
 
@@ -26,6 +26,16 @@ pub enum PanelStyle {
     Bar,
 }
 
+/// O que a Linha e o Só números mostram de fábrica. O Compacto também era assim.
+const BASE: [Metric; 6] = [
+    Metric::Fps,
+    Metric::Average,
+    Metric::Low1,
+    Metric::Low01,
+    Metric::CpuTemperature,
+    Metric::GpuTemperature,
+];
+
 impl PanelStyle {
     pub const ALL: [Self; 5] = [Self::Line, Self::Compact, Self::Text, Self::Full, Self::Bar];
 
@@ -36,9 +46,11 @@ impl PanelStyle {
     fn metrics(self) -> Vec<Metric> {
         use Metric::*;
         match self {
-            Self::Line | Self::Compact | Self::Text => {
-                vec![Fps, Average, Low1, Low01, CpuTemperature, GpuTemperature]
-            }
+            Self::Line | Self::Text => BASE.to_vec(),
+            Self::Compact => Metric::ALL
+                .into_iter()
+                .filter(|metric| !matches!(metric, CpuClock | CpuPower | GpuClock | GpuPower))
+                .collect(),
             Self::Full | Self::Bar => Metric::ALL.to_vec(),
         }
     }
@@ -148,6 +160,16 @@ impl PanelConfig {
                 .collect();
         }
         self
+    }
+
+    /// Quem nunca mexeu nos itens do Compacto ganha os novos. Uma lista escolhida fica como está.
+    /// Chamar uma vez só, senão religa o que a pessoa desligar depois.
+    pub fn renew_compact(&mut self) {
+        if let Some(metrics) = self.items.get_mut(&PanelStyle::Compact)
+            && *metrics == BASE
+        {
+            *metrics = PanelStyle::Compact.metrics();
+        }
     }
 
     fn shows(&self, metric: Metric) -> bool {
@@ -359,12 +381,8 @@ pub fn view(
         .flatten()
         .collect(),
         note: since_reset
-            .map(|time| time.as_secs())
-            .filter(|seconds| *seconds < NOTE_SECONDS)
-            .map(|seconds| match seconds {
-                0 => "Zerado agora".to_owned(),
-                _ => format!("Zerado há {seconds} s"),
-            }),
+            .filter(|time| *time < NOTE_TIME)
+            .map(|_| "Zerado".to_owned()),
     }
 }
 
@@ -426,18 +444,34 @@ mod tests {
 
         config.style = PanelStyle::Full;
         config.fahrenheit = true;
-        let full = view(&config, &readings, &stats, Some(Duration::from_secs(3)));
+        let full = view(&config, &readings, &stats, Some(Duration::from_secs(1)));
         assert_eq!(full.frame_time.as_deref(), Some("8,0 ms"));
         assert_eq!(part(&full.parts[0]), "CPU — — — —");
         assert_eq!(part(&full.parts[1]), "GPU 188°F 94% 2,7 GHz 212 W");
         assert_eq!(full.memories[0].value, "—");
         assert_eq!(full.memories[1].value, "22,7 / 32 GB");
         assert!(!full.outline);
-        assert_eq!(full.note.as_deref(), Some("Zerado há 3 s"));
+        assert_eq!(full.note.as_deref(), Some("Zerado"));
         config.style = PanelStyle::Bar;
-        let bar = view(&config, &readings, &stats, Some(Duration::from_secs(6)));
+        let bar = view(&config, &readings, &stats, Some(Duration::from_secs(2)));
         assert_eq!(bar.memories[1].value, "22,7 GB");
         assert_eq!(bar.note, None);
+    }
+
+    #[test]
+    fn only_the_untouched_compact_list_is_renewed() {
+        let mut config = PanelConfig::default();
+        let new = config.items[&PanelStyle::Compact].clone();
+        assert!(new.contains(&Metric::Memory) && !new.contains(&Metric::CpuPower));
+        config.items.insert(PanelStyle::Compact, BASE.to_vec());
+        config.renew_compact();
+        assert_eq!(config.items[&PanelStyle::Compact], new);
+        assert_eq!(config.items[&PanelStyle::Line], BASE);
+
+        let chosen = vec![Metric::Fps, Metric::CpuTemperature];
+        config.items.insert(PanelStyle::Compact, chosen.clone());
+        config.renew_compact();
+        assert_eq!(config.items[&PanelStyle::Compact], chosen);
     }
 
     #[test]

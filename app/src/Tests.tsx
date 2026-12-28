@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
   axis,
+  bestText,
   capital,
   change,
   changeSentence,
   changeText,
   chartPath,
+  chartTip,
   chartTop,
   details,
   deviceName,
@@ -16,10 +18,12 @@ import {
   headline,
   HEADLINES,
   history,
+  isRecord,
   liveValue,
   measures,
   PART_NAMES,
   PARTS,
+  portrait,
   progress,
   remaining,
   sensorText,
@@ -32,20 +36,53 @@ import {
   type TestPart,
 } from "./bench";
 import { useSize, type Sensors } from "./hooks";
-import { Icon, type IconName } from "./parts";
-import { DEMO, useBench, type Bench, type BenchInfo } from "./useBench";
+import { Cunha, Icon, type IconName } from "./parts";
+import { savePortrait } from "./portrait";
+import { DEMO, type Bench, type BenchInfo } from "./useBench";
 
 const ICONS: Record<TestPart, IconName> = { cpu: "cpu", gpu: "gpu", memory: "ram", disk: "disco" };
 /** O teste entrega uns 100 pontos de gráfico. */
 const LIVE_SLOTS = 100;
 
-export function TestsPage({ sensors, fahrenheit }: { sensors: Sensors; fahrenheit: boolean }) {
-  const bench = useBench();
+/** Quanto a tela do teste fica depois do fim: a barra completa e a Cunha fecha na ponta. */
+const ENDING_MS = 380;
+
+/** O teste que acabou de terminar, enquanto a tela dele se despede. */
+function useEnding(info: BenchInfo | null) {
+  const last = useRef<Run | null>(null);
+  const [ending, setEnding] = useState<Run | null>(null);
+  const run = info?.view.run ?? null;
+  const finished = info?.view.end?.kind === "finished";
+  useLayoutEffect(() => {
+    if (run) last.current = run;
+    else if (last.current) {
+      if (finished && document.documentElement.dataset.movimento === "sim") setEnding(last.current);
+      last.current = null;
+    }
+  }, [run, finished]);
+  useEffect(() => {
+    if (!ending) return;
+    const timer = setTimeout(() => setEnding(null), ENDING_MS);
+    return () => clearTimeout(timer);
+  }, [ending]);
+  return ending;
+}
+
+export function TestsPage(props: { bench: Bench; sensors: Sensors; fahrenheit: boolean }) {
+  const { bench, sensors, fahrenheit } = props;
   const [open, setOpen] = useState<TestPart | null>(
     () => (DEMO && (new URLSearchParams(location.search).get("peca") as TestPart | null)) || null,
   );
   const [asking, setAsking] = useState<readonly TestPart[] | null>(null);
   const { info } = bench;
+  const ending = useEnding(info);
+  /** O resultado que ainda não foi visto entra com o placar girando. */
+  const [seenId, setSeenId] = useState<number | null>(null);
+  const running = info?.view.run;
+  const newest = info?.results[0]?.id ?? 0;
+  useEffect(() => {
+    if (running) setSeenId(newest);
+  }, [running, newest]);
   if (!info) {
     return (
       <div className="page tests">
@@ -62,8 +99,19 @@ export function TestsPage({ sensors, fahrenheit }: { sensors: Sensors; fahrenhei
     <div className="page tests">
       {info.view.run ? (
         <Running {...shared} run={info.view.run} />
+      ) : ending ? (
+        <Running {...shared} run={ending} ended />
       ) : open && seen.length ? (
-        <Result {...shared} part={open} results={seen} back={() => setOpen(null)} />
+        <Result
+          {...shared}
+          part={open}
+          results={seen}
+          fresh={seenId != null && seen[0].id > seenId}
+          back={() => {
+            setSeenId(null);
+            setOpen(null);
+          }}
+        />
       ) : (
         <List {...shared} open={setOpen} />
       )}
@@ -114,7 +162,7 @@ function List({ bench, info, fahrenheit, ask, open }: Shared & { open: (part: Te
           <p>
             {newest
               ? `Último teste: ${when(newest.id, today)}.${before ? ` Comparado com ${when(before.id, today)}.` : ""}`
-              : "Nenhum teste feito ainda."}
+              : `Nenhum teste ainda. O primeiro leva cerca de ${duration(total)} e vira a sua marca para comparar.`}
           </p>
         </div>
         <button type="button" className="button main large" onClick={() => ask(PARTS)}>
@@ -228,10 +276,12 @@ function Warning(props: { blind: boolean; close: () => void; start: () => void }
   );
 }
 
-function Running({ bench, info, run, fahrenheit }: Shared & { run: Run }) {
+function Running({ bench, info, run, fahrenheit, ended }: Shared & { run: Run; ended?: boolean }) {
   const { part, seconds } = run.queue[run.current];
   const old = history(info.results, part)[0];
   const live = liveValue(run);
+  const elapsed = ended ? run.total_s : Math.min(run.elapsed_s, run.total_s);
+  const done = elapsed / run.total_s;
   const before = run.queue.slice(0, run.current).reduce((sum, item) => sum + item.seconds, 0);
   const name = deviceName(part, bench.pc?.pc, part === "disk" ? bench.pc?.disk : null);
   const left = remaining(run.total_s - run.elapsed_s);
@@ -254,17 +304,23 @@ function Running({ bench, info, run, fahrenheit }: Shared & { run: Run }) {
     <>
       <header>
         <div>
-          <h1>{TESTING[part]}</h1>
+          <h1>{ended ? "Teste completo" : TESTING[part]}</h1>
           <p>
             {name && `${name}. `}
-            {run.queue.length > 1
+            {ended
+              ? run.queue.length > 1
+                ? `${run.queue.length} testes salvos no histórico.`
+                : "Abrindo o resultado."
+              : run.queue.length > 1
               ? `Teste ${run.current + 1} de ${run.queue.length}, ${left}.`
               : `${capital(left)}.`}
           </p>
         </div>
-        <button type="button" className="button large" onClick={() => void bench.stop()}>
-          Parar teste
-        </button>
+        {!ended && (
+          <button type="button" className="button large" onClick={() => void bench.stop()}>
+            Parar teste
+          </button>
+        )}
       </header>
       <div className="panels">
         <Panel
@@ -278,22 +334,38 @@ function Running({ bench, info, run, fahrenheit }: Shared & { run: Run }) {
           rows={rows}
         />
         <section className="card progress">
-          <h2>{progress(run.elapsed_s, run.total_s)}</h2>
-          <progress value={run.elapsed_s} max={run.total_s} aria-label="Andamento do teste" />
+          <h2>{ended ? `Terminou em ${duration(elapsed)}` : progress(elapsed, run.total_s)}</h2>
+          <div
+            className={`advance ${ended ? "ended" : ""}`}
+            role="progressbar"
+            aria-label="Andamento do teste"
+            aria-valuenow={Math.round(done * 100)}
+            style={{ "--feito": `${done * 100}%` } as CSSProperties}
+          >
+            <Cunha size={24} />
+          </div>
           <ul>
             {run.queue.map((item, index) => {
-              const done = item.score && headline(item.score);
+              const score = item.score && headline(item.score);
+              const done = ended || score;
               const active = index === run.current && !done;
+              const previous = index - 1 === run.current ? "deste" : AFTER[run.queue[index - 1]?.part];
               return (
                 <li key={item.part} className={done || active ? "" : "waiting"}>
                   <Icon name={done ? "ok" : ICONS[item.part]} size={24} />
                   <div>
                     <b>{PART_NAMES[item.part]}</b>
-                    <small>{done ? `${done.text} ${done.unit}` : active ? "Testando" : "Na fila"}</small>
+                    <small>
+                      {done
+                        ? `Terminou em ${duration(item.seconds)}`
+                        : active
+                          ? "Testando agora"
+                          : `Depois ${previous}`}
+                    </small>
                   </div>
-                  <small>
+                  <small className={score ? "score" : ""}>
                     {done
-                      ? "Terminou"
+                      ? score && `${score.text} ${score.unit}`
                       : active
                         ? capital(remaining(before + seconds - run.elapsed_s))
                         : duration(item.seconds)}
@@ -303,8 +375,8 @@ function Running({ bench, info, run, fahrenheit }: Shared & { run: Run }) {
             })}
           </ul>
           <small>
-            Para sozinho se uma peça chegar no limite de temperatura dela. Se parar antes do fim, nada é
-            salvo.
+            Se uma peça chegar no limite de temperatura dela, o teste para sozinho. Se parar antes do
+            fim, nada é salvo.
           </small>
         </section>
       </div>
@@ -312,13 +384,66 @@ function Running({ bench, info, run, fahrenheit }: Shared & { run: Run }) {
   );
 }
 
-function Result(props: Shared & { part: TestPart; results: Outcome[]; back: () => void }) {
-  const { bench, info, fahrenheit, part, results } = props;
+const AFTER: Record<TestPart, string> = {
+  cpu: "do processador",
+  gpu: "da placa de vídeo",
+  memory: "da memória",
+  disk: "do disco",
+};
+
+const Seal = () => (
+  <span className="seal">
+    <Cunha size={16} mouth="open" />
+    Recorde
+  </span>
+);
+
+function Portrait({ worst, size }: { worst: number[]; size: number }) {
+  const drawing = portrait(worst, size);
+  if (!drawing) return null;
+  return (
+    <svg className="portrait" width={size} height={size} viewBox="0 0 100 100" aria-hidden="true">
+      <g strokeWidth={drawing.stroke}>
+        <path d={drawing.normal} />
+        <path className="slow" d={drawing.slow} />
+      </g>
+    </svg>
+  );
+}
+
+/** Número que gira até o valor. Só entra assim quando o teste acabou de terminar. */
+function Rolling({ text }: { text: string }) {
+  return (
+    <span className="rolling">
+      <span className="hidden">{text}</span>
+      <span aria-hidden="true">
+        {[...text].map((letter, index) =>
+          /\d/.test(letter) ? (
+            <i key={index} style={{ "--algarismo": -letter } as CSSProperties}>
+              {[..."0123456789"].map((digit) => (
+                <span key={digit}>{digit}</span>
+              ))}
+            </i>
+          ) : (
+            letter
+          ),
+        )}
+      </span>
+    </span>
+  );
+}
+
+function Result(
+  props: Shared & { part: TestPart; results: Outcome[]; fresh: boolean; back: () => void },
+) {
+  const { bench, info, fahrenheit, part, results, fresh } = props;
+  const [problem, setProblem] = useState<string | null>(null);
   const today = new Date();
   const [now, old] = results;
   const main = headline(now);
   const name = deviceName(part, now.pc, now.device);
-  const most = Math.max(...results.map((result) => headline(result).number));
+  const record = isRecord(now, results);
+  const portraits = results.some((result) => result.worst.length);
   return (
     <>
       <header>
@@ -328,22 +453,37 @@ function Result(props: Shared & { part: TestPart; results: Outcome[]; back: () =
         <div>
           <h1>{PART_NAMES[part]}</h1>
           <p>
-            {name && `${name}. `}Teste de {when(now.id, today)}
-            {old && `, comparado com ${when(old.id, today)}`}.
+            {name && `${name}. `}
+            {HEADLINES[part].about}, {when(now.id, today).replace(", ", " às ")}.
           </p>
         </div>
+        {now.worst.length > 0 && (
+          <button
+            type="button"
+            className="button large"
+            onClick={() => {
+              setProblem(null);
+              savePortrait(now, record).catch(() => setProblem("Não consegui salvar a imagem."));
+            }}
+          >
+            Salvar retrato
+          </button>
+        )}
         <button type="button" className="button main large" onClick={() => props.ask([part])}>
           Testar de novo
         </button>
       </header>
       <Notices bench={bench} info={info} />
-      <div className="panels">
+      {problem && <Problem text={problem} />}
+      <div className={fresh ? "panels fresh" : "panels"}>
         <Panel
           part={part}
-          text={main.text}
+          text={fresh ? <Rolling text={main.text} /> : main.text}
           unit={main.unit}
           title={changeSentence(now, old, today)}
-          about={HEADLINES[part].about}
+          about={bestText(now, results)}
+          seal={record && <Seal />}
+          portrait={<Portrait worst={now.worst} size={136} />}
           now={{ name: capital(when(now.id, today)), values: now.chart, slots: now.chart.length }}
           old={old}
           rows={details(now, old, fahrenheit)}
@@ -355,15 +495,26 @@ function Result(props: Shared & { part: TestPart; results: Outcome[]; back: () =
           </header>
           <ol>
             {results.map((result) => {
-              const { number, text } = headline(result);
               return (
                 <li key={result.id}>
-                  <p>
-                    <b>{capital(when(result.id, today))}</b>
-                    <b>{text}</b>
-                  </p>
-                  <div className="bar" style={{ width: `${(number / most) * 100}%` }} />
-                  <Note result={result} save={(note) => void bench.setNote(result, note)} />
+                  {portraits && (
+                    <div className="small-portrait">
+                      <Portrait worst={result.worst} size={56} />
+                    </div>
+                  )}
+                  <div>
+                    <p>
+                      <b>{capital(when(result.id, today))}</b>
+                      {isRecord(result, results) && (
+                        <span className="small-seal">
+                          <Cunha size={12} mouth="open" />
+                          Recorde
+                        </span>
+                      )}
+                    </p>
+                    <Note result={result} save={(note) => void bench.setNote(result, note)} />
+                  </div>
+                  <b className="number">{headline(result).text}</b>
                 </li>
               );
             })}
@@ -381,7 +532,7 @@ function Note({ result, save }: { result: Outcome; save: (note: string) => void 
       className="note"
       defaultValue={result.note}
       maxLength={80}
-      placeholder="Anotar"
+      placeholder="Sem mudança anotada"
       aria-label={`Anotação do teste de ${when(result.id, new Date())}`}
       onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
       onBlur={({ target }) => target.value.trim() !== result.note && save(target.value)}
@@ -392,10 +543,13 @@ function Note({ result, save }: { result: Outcome; save: (note: string) => void 
 /** O número grande, o gráfico e as leituras. Igual durante e depois do teste. */
 function Panel(props: {
   part: TestPart;
-  text: string;
+  text: ReactNode;
   unit: string;
   title: string;
   about: string;
+  seal?: ReactNode;
+  /** Só no resultado, que põe o texto do lado do número. */
+  portrait?: ReactNode;
   now: { name: string; values: number[]; slots: number };
   old: Outcome | undefined;
   rows: Detail[];
@@ -406,18 +560,23 @@ function Panel(props: {
   const top = chartTop([...now.values, ...past]);
   // Um respiro para o traço não ser cortado nas pontas.
   const plot = { width, height: Math.max(0, height - 14) };
+  const tip =
+    props.portrait === undefined &&
+    chartTip(now.values, now.slots, top, plot.width, plot.height);
   const line = (values: number[], slots: number) =>
     chartPath(values, slots, top, plot.width, plot.height);
   return (
     <section className="card panel-test">
-      <div className="headline">
+      <div className={props.portrait === undefined ? "headline" : "headline done"}>
         <p>
           <b>{props.text}</b> {props.unit}
         </p>
         <div>
+          {props.seal}
           <h2>{props.title}</h2>
           <small>{props.about}</small>
         </div>
+        {props.portrait}
       </div>
       <figure>
         <figcaption>
@@ -427,7 +586,7 @@ function Panel(props: {
           </small>
           {old && (
             <small className="old">
-              <i /> {when(old.id, new Date())}
+              <i /> {capital(when(old.id, new Date()))}
             </small>
           )}
         </figcaption>
@@ -444,6 +603,7 @@ function Panel(props: {
               ))}
               <path className="old" d={line(past, past.length)} />
               <path className="now" d={line(now.values, now.slots)} />
+              {tip && <Cunha size={18} at={tip} />}
             </g>
           </svg>
         </div>
