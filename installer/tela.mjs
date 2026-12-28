@@ -4,6 +4,8 @@ import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 
 if (!process.env.GITHUB_ACTIONS) throw Error("só roda numa máquina descartável do GitHub Actions");
 const PORT = 9222;
+// Herdado do PowerShell 7, este caminho esconde os módulos do PowerShell do Windows.
+delete process.env.PSModulePath;
 let app;
 let out;
 let summary;

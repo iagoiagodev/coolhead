@@ -21,6 +21,7 @@ const parents = () =>
     .split(/\r?\n/)
     .filter(Boolean);
 /** As sessões de eventos do Windows que o PresentMon abre: a do serviço e a do app. */
+const names = () => powershell("logman query -ets | Select-String 'coolhead-servico|pcmon'").replace(/\s+/g, " ");
 const sessions = () => powershell(`(logman query -ets | Select-String 'coolhead-servico|pcmon').Count`);
 const stopped = (seconds = 20) => until(() => !parents().length && sessions() === "0", seconds);
 
@@ -71,7 +72,7 @@ const measured = async () => {
 };
 
 async function fps() {
-  check("sem app aberto, PresentMon parado", !parents().length && sessions() === "0");
+  check("sem app aberto, PresentMon parado", !parents().length && sessions() === "0", names());
   await start(false);
   const works = await until(measured, 40);
   // Aqui o Windows desenha pelo processador: com placa de vídeo o PresentMon segue o quadro até a tela.
@@ -216,8 +217,13 @@ await finish(async () => {
   await open(true);
   check("aberto como administrador, liga o serviço sozinho", await until(() => status() === "Running", 90), status());
   await until(async () => (await call("service_state")) === "current", 60);
+  // Numa queda, o Windows só guarda a sessão de eventos: a abertura seguinte a aproveita e fecha direito.
   kill();
-  await stopped();
+  check("queda do app administrador encerra o PresentMon", await until(() => !parents().length, 20), names());
+  await open(false);
+  await until(() => parents().includes("Coolhead.exe"), 40);
+  powershell("Get-Process Coolhead | ForEach-Object { [void]$_.CloseMainWindow() }");
+  check("fechar o app administrador encerra o PresentMon e a sessão", await stopped(), names());
   check("serviço na versão nova", status() === "Running" && command().endsWith("servico 2"), command());
   check("PresentMon na pasta do serviço", existsSync(`${SERVICE}\\PresentMon-2.6.1-x64.exe`));
   await fps();
