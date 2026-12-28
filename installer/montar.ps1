@@ -42,14 +42,17 @@ if (-not $SkipBuild) {
     [IO.File]::WriteAllText($flags, "[target.x86_64-pc-windows-msvc]`nrustflags = [$($remap -join ', ')]`n")
     $env:CFLAGS = "/d1trimfile:$short\ /d1trimfile:$cargo\"
     $build = "cargo build --config `"$flags`" --release --locked -j $Jobs"
-    # O app leva o SHA-256 do serviço e só instala esse arquivo: o serviço sai primeiro.
-    Invoke-Tool "$build -p pcmon-service"
+    # O app leva o SHA-256 dos programas que abre como administrador: eles saem primeiro.
+    Invoke-Tool "$build -p pcmon-service -p pcmon-tweaks"
     $env:COOLHEAD_SERVICE_HASH = (Get-FileHash "$bin\coolhead-sensores.exe").Hash
-    Invoke-Tool "$build -p pcmon-app -p pcmon-ingame -p pcmon-mcp -p pcmon-tweaks --features tauri/custom-protocol"
-    Remove-Item Env:COOLHEAD_SERVICE_HASH
+    $env:COOLHEAD_TWEAKS_HASH = (Get-FileHash "$bin\coolhead-ajustes.exe").Hash
+    Invoke-Tool "$build -p pcmon-app -p pcmon-ingame -p pcmon-mcp --features tauri/custom-protocol"
+    Remove-Item Env:COOLHEAD_SERVICE_HASH, Env:COOLHEAD_TWEAKS_HASH
 }
-$service = (Get-FileHash "$bin\coolhead-sensores.exe").Hash
-if (-not [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$bin\pcmon-app.exe")).Contains($service)) { throw 'o app não conhece o serviço deste pacote' }
+$known = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$bin\pcmon-app.exe"))
+foreach ($exe in 'coolhead-sensores.exe', 'coolhead-ajustes.exe') {
+    if (-not $known.Contains((Get-FileHash "$bin\$exe").Hash)) { throw "o app não conhece o $exe deste pacote" }
+}
 foreach ($exe in 'pcmon-app.exe', 'coolhead-sensores.exe', 'coolhead_ingame.dll', 'coolhead-mcp.exe', 'coolhead-ajustes.exe') {
     $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$bin\$exe"))
     if ($text -match '(?i)[a-z]:[\\/]+Users[\\/]+(?!Public)\w') { throw "$exe leva o caminho da pasta de quem compilou" }

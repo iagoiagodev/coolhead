@@ -310,8 +310,8 @@ const missing = (note: string): Status => ({ state: "semleitura", word: "Sem lei
 
 const CPU_MISSING: Record<Snapshot["cpu"]["driver"], Status> = {
   ready: missing("O processador não respondeu."),
-  needs_service: { ...missing("O Windows pede sua permissão uma vez."), canTurnOn: true },
-  not_installed: missing("Falta instalar o driver PawnIO."),
+  needs_service: { ...missing("O Windows só mostra a temperatura com a sua permissão."), canTurnOn: true },
+  not_installed: { ...missing("Falta o driver que lê o processador."), canTurnOn: true },
   unsupported_cpu: missing("Por enquanto, só processadores AMD Ryzen."),
   failed: missing("O driver PawnIO não respondeu."),
 };

@@ -66,7 +66,7 @@ Objetivo: abrir sem administrador e já mostrar temperaturas, discos e FPS. O Wi
 SYSTEM e administradores, então quem lê é um serviço. Vale para qualquer PC de 64 bits; o PawnIO só entra em AMD Ryzen.
 
 - `coolhead-sensores ligar` copia o arquivo e o PresentMon para `Arquivos de Programas\Coolhead`, cria o serviço
-  `CoolheadSensores` e inicia. O Windows pede permissão nessa hora e não pede mais. `desligar` remove tudo.
+  `CoolheadSensores` e inicia. O app faz isso ao abrir como administrador. `desligar` remove tudo.
 - O app chama `ligar` pelo botão "Ligar leitura", só se a pessoa clicar.
 - O serviço só envia números, por pipes locais: processador, discos e quadros por processo. Não recebe comando
   nenhum e recusa outro computador. Sem app conectado, não lê nada.
@@ -75,7 +75,7 @@ SYSTEM e administradores, então quem lê é um serviço. Vale para qualquer PC 
 - Discos: temperatura, vida usada e aviso de falha. Número de série nunca sai do serviço. Disco dormindo não é acordado.
 - Inicia com o Windows. Se faltar, o app funciona sem essas leituras e diz o motivo.
 - Versão: `SERVICE_VERSION` vai no comando do serviço. Só aumentar quando o serviço mudar de verdade, porque cada
-  aumento mostra o convite para atualizar. Um serviço antigo continua servindo o que já servia.
+  aumento troca o serviço na abertura como administrador; sem a permissão, mostra o convite. Um serviço antigo continua servindo o que já servia.
 - Arquivos conferidos antes de instalar: o app leva o SHA-256 do serviço, e o serviço leva o do PresentMon e o do PawnIO.
 
 ## Regras da tela Simples

@@ -8,7 +8,7 @@ on:
         required: true
       de:
         description: Etiqueta do release antigo, com o serviço de antes
-        default: v0.5.0
+        default: v0.6.0
 permissions:
   # Rascunhos só aparecem para quem pode escrever.
   contents: write
@@ -189,6 +189,30 @@ jobs:
         if: always()
         with:
           name: jogo-${{ matrix.parte }}
+          path: resultado
+          retention-days: 7
+  # O pedido de administrador ao abrir, com contas criadas na hora.
+  permissao:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Baixar o instalador
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release }}
+        run: gh release download "$env:TAG" --repo "$env:GITHUB_REPOSITORY" --pattern Coolhead-Setup.exe --dir baixado
+      - name: Aceitar, recusar, abrir duas vezes e desinstalar
+        run: node installer/testar-permissao.mjs baixado/Coolhead-Setup.exe resultado
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: permissao
           path: resultado
           retention-days: 7
   # Quem vem de uma versão publicada com o serviço antigo, antes de publicar esta.

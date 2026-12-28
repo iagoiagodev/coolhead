@@ -16,6 +16,7 @@ mod fps_link;
 mod gpu;
 mod hotkeys;
 mod info;
+mod launch;
 mod library;
 mod link;
 mod model;
@@ -36,10 +37,13 @@ pub use hotkeys::{
     layout_key_names,
 };
 pub use info::read_system_info;
+pub use launch::{Launched, open_as_user};
 pub use library::{AppKind, Library, key, same_program};
 pub use model::*;
 pub use sampler::Sampler;
-pub use service::{PRESENTMON, SERVICE_VERSION, Serving, has_hash, installed_service};
+pub use service::{
+    PRESENTMON, PRESENTMON_HASH, SERVICE_VERSION, Serving, has_hash, hold, installed_service,
+};
 pub use session::{
     Change, Comparison, Game, PcSetup, Range, RecordingStatus, Session, SessionEnd, SessionReading,
     SessionStats, SessionSummary, Verdict, compare,

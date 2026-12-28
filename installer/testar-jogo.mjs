@@ -1,7 +1,7 @@
 // Modo Jogo e Testar antes e depois de verdade, com programas nossos no papel de jogo e de programa de fundo.
 // SÓ para máquina descartável: muda o plano de energia, fecha programas e desinstala.
 // node testar-jogo.mjs <pasta do app> <pasta do resultado> <alvo.exe> modo|comparar|ajuste
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { call, check, click, finish, front, kill, open, picture, powershell, prepare, run, shows, sleep, text, uninstall, until } from "./tela.mjs";
@@ -92,6 +92,8 @@ async function isOff(what, opened) {
 
 /** Passa pela tela uma vez, como uma pessoa. */
 async function setUp() {
+  // O app desta parte abre sem administrador: o serviço que mede o FPS já tem de estar ligado.
+  check("liga o serviço", spawnSync(`${app}\\coolhead-sensores.exe`, ["ligar"]).status === 0);
   windowed("comum", "Prova comum", false);
   windowed("teimoso", "Prova teimosa", true);
   // A máquina de teste já vem no alto desempenho. Um PC comum vem no equilibrado.

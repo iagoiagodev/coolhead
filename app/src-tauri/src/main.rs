@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod admin;
 mod ai;
 mod comparison;
 mod floating;
@@ -20,6 +21,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use admin::Start;
 use ai::Ai;
 use game_mode::GameMode;
 use maintenance::Maintenance;
@@ -141,17 +143,25 @@ impl Sampling {
 }
 
 fn main() {
-    // Vem primeiro: o instalador e o desinstalador abrem o app só para avisar e fechar.
+    if std::env::args().len() == 1 && single::show_admin(single::APP) {
+        return;
+    }
+    // Vem antes do resto: o instalador e o desinstalador abrem o app só para avisar e fechar.
     velopack::VelopackApp::build()
         .on_before_uninstall_fast_callback(|_| uninstall::clean())
         .run();
     if uninstall::asked_to_undo() {
         return uninstall::undo();
     }
+    if admin::ask(single::APP) == Start::Close {
+        return;
+    }
     let context = tauri::generate_context!();
-    let Some(single) = single::enter(&context.config().identifier) else {
+    debug_assert_eq!(context.config().identifier, single::APP);
+    let Some(single) = single::enter(single::APP) else {
         return;
     };
+    permission::prepare_service();
     let closing = Arc::new(AtomicBool::new(false));
     let threads = Arc::new(Mutex::new(Vec::new()));
     let (stop, running) = (Arc::clone(&closing), Arc::clone(&threads));

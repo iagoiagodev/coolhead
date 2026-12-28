@@ -1,10 +1,13 @@
 //! O serviço visto dos dois lados: o que ele atende e qual versão está instalada.
 
-use std::io::{Read, Result};
+use std::fs::{File, OpenOptions};
+use std::io::{Error, Read, Result};
+use std::os::windows::fs::OpenOptionsExt;
 use std::path::Path;
 use std::sync::Arc;
 
 use sha2::{Digest, Sha256};
+use windows::Win32::Storage::FileSystem::FILE_SHARE_READ;
 use windows::Win32::System::Services::{
     CloseServiceHandle, OpenSCManagerW, OpenServiceW, QUERY_SERVICE_CONFIGW, QueryServiceConfigW,
     SC_HANDLE, SC_MANAGER_CONNECT, SERVICE_QUERY_CONFIG,
@@ -18,6 +21,9 @@ use crate::{cpu_link, disk_link, fps_link};
 /// para quem já usa. A 1 é a da 0.3.0, que não dizia a versão.
 pub const SERVICE_VERSION: u32 = 2;
 pub const PRESENTMON: &str = "PresentMon-2.6.1-x64.exe";
+/// O PresentMon oficial, sem alteração, igual ao de `third_party/presentmon`.
+pub const PRESENTMON_HASH: &str =
+    "809C339627136CB618B1C702A330045614D90BED42A9A4C74F0D817D8142845A";
 
 /// Os canais abertos do serviço.
 pub struct Serving(Arc<FrameServer>);
@@ -34,6 +40,23 @@ impl Serving {
     pub fn close(&self) {
         self.0.close();
     }
+}
+
+/// Enquanto o arquivo fica aberto assim, ninguém troca nem apaga. Com `hash`, também confere.
+pub fn hold(program: &Path, hash: Option<&str>) -> Result<File> {
+    let file = OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ.0)
+        .open(program)?;
+    if let Some(hash) = hash
+        && !has_hash(&file, hash)?
+    {
+        let name = program.file_name().unwrap_or_default().to_string_lossy();
+        return Err(Error::other(format!(
+            "o arquivo {name} não é o original. Instale o Coolhead de novo"
+        )));
+    }
+    Ok(file)
 }
 
 /// O conteúdo é o esperado? `hash` é o SHA-256 em hexadecimal.

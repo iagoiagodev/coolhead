@@ -13,7 +13,9 @@ use std::sync::mpsc::{Sender, channel};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use pcmon_core::{PRESENTMON, SERVICE_VERSION, Serving, has_hash, is_supported_cpu};
+use pcmon_core::{
+    PRESENTMON, PRESENTMON_HASH, SERVICE_VERSION, Serving, has_hash, is_supported_cpu,
+};
 use windows::Win32::Foundation::{ERROR_SERVICE_DOES_NOT_EXIST, NO_ERROR};
 use windows::Win32::Storage::FileSystem::{MOVEFILE_DELAY_UNTIL_REBOOT, MoveFileExW};
 use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
@@ -30,8 +32,6 @@ const FILE: &str = "coolhead-sensores.exe";
 const DRIVER_SETUP: &str = "PawnIO_setup.exe";
 const DRIVER_VERSION: [u32; 3] = [2, 2, 0];
 const DRIVER_HASH: &str = "1F519A22E47187F70A1379A48CA604981C4FCF694F4E65B734AAA74A9FBA3032";
-/// O PresentMon oficial, sem alteração, igual ao de `third_party/presentmon`.
-const PRESENTMON_HASH: &str = "809C339627136CB618B1C702A330045614D90BED42A9A4C74F0D817D8142845A";
 
 fn main() -> ExitCode {
     let result = match std::env::args().nth(1).as_deref() {

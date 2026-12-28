@@ -215,7 +215,7 @@ export function TweaksPage({ sessions, hotkey }: { sessions: SessionList; hotkey
                 "disco",
                 "Ligar a proteção usa uma parte do disco para guardar os pontos. O Windows escolhe o tamanho.",
               ],
-              ["app", "O Windows vai pedir sua permissão de administrador de novo."],
+              ["app", "Se o Windows pedir sua permissão de novo, aceite."],
             ]}
           />
         </Dialog>
@@ -528,7 +528,7 @@ function Confirm(props: { info: TweaksInfo; chosen: Chosen; close: () => void; a
       <Notes
         items={[
           ["escudo", "Primeiro, o Coolhead cria um ponto de restauração. Se falhar, nada muda."],
-          ["app", "O Windows vai pedir sua permissão de administrador."],
+          ["app", "Se o Windows pedir sua permissão de administrador, aceite."],
           ["jogos", "Se um jogo estiver aberto, feche e abra de novo depois."],
           ...(items.some(({ tweak }) => TEXTS[tweak].restart)
             ? ([["reiniciar", "A preferência de endereço só vale depois de reiniciar o PC."]] as [IconName, string][])

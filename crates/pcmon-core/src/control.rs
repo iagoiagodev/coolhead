@@ -2,7 +2,6 @@
 
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::Path;
-use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
@@ -20,6 +19,7 @@ use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
 use windows::core::GUID;
 
 use crate::apps::{RunningApp, owner, window_handles};
+use crate::launch::open_as_user;
 use crate::library::same_program;
 
 /// Alto desempenho, o `GUID_MIN_POWER_SAVINGS`.
@@ -202,20 +202,16 @@ pub fn has_window(path: &Path) -> bool {
         .any(|app| same_program(&app.path, path))
 }
 
-/// Abre sem pedir administrador: um programa que exige isso devolve erro.
+/// Abre como a pessoa abriria, sem administrador: um programa que exige isso devolve erro.
 pub fn reopen(path: &Path) -> Result<()> {
     let folder = path.parent().context("programa sem pasta")?;
-    Command::new(path)
-        .current_dir(folder)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()?;
-    Ok(())
+    open_as_user(path, &[], folder, false).map(drop)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::process::{Command, Stdio};
+
     use super::*;
 
     #[test]

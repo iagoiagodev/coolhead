@@ -229,7 +229,7 @@ export function Running(props: {
       return (
         <>
           <h2>Falta permissão</h2>
-          <TurnOn note="O Windows só libera a leitura do FPS com a sua permissão, uma vez." />
+          <TurnOn note="O Windows só libera a leitura do FPS com a sua permissão." />
         </>
       );
     }

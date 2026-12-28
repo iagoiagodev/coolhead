@@ -1,7 +1,7 @@
 // Quem vem da 0.3.0 com o serviço antigo: o convite, a recusa e a atualização. SÓ para máquina descartável.
 // node testar-servico.mjs <pasta do app já atualizado> <pasta do resultado>
 import { existsSync } from "node:fs";
-import { check, click, finish, kill, open, picture, powershell, prepare, run, shows, sleep, text, until } from "./tela.mjs";
+import { check, click, entered, finish, kill, open, picture, powershell, prepare, shows, sleep, text, until } from "./tela.mjs";
 
 const [, , app, out] = process.argv;
 const CARD = "Atualizar a leitura do PC";
@@ -19,8 +19,7 @@ async function reopen(limited) {
 await finish(async () => {
   check("começa com o serviço antigo", isOld(), service());
   await open(false, true);
-  // Quem nunca passou das boas-vindas passa agora.
-  if (await until(async () => (await text()).includes("Abrir o Coolhead"), 10)) await click("Abrir o Coolhead");
+  check("passa das boas-vindas", await entered());
   // As novidades da versão vêm antes do convite.
   if (await shows("Novo no", 5)) await click("Fechar");
   check("convite aparece", await shows(CARD, 30));
@@ -35,14 +34,11 @@ await finish(async () => {
   check("a pessoa ainda pode ligar depois", await shows("Ligar leitura", 20));
   await picture("2-recusado");
 
-  // Outra versão pergunta de novo. A máquina de teste só dá a permissão a quem já é administrador.
-  await run(`localStorage.removeItem("coolhead-servico-recusado")`);
+  // Mesmo recusado antes: com o app aberto como administrador, não há o que perguntar.
   await reopen(false);
-  check("convite de volta", await shows(CARD, 30));
-  await click("Atualizar");
-  check("serviço atualizado", await until(() => /^Running.* servico 2$/.test(service()), 60), service());
+  check("aberto como administrador, atualiza o serviço sozinho", await until(() => /^Running.* servico 2$/.test(service()), 60), service());
   check("PresentMon ao lado do serviço", existsSync(PRESENTMON));
-  check("convite some", await until(async () => !(await text()).includes(CARD), 20));
+  check("sem convite", await until(async () => !(await text()).includes(CARD), 20));
   await reopen(true);
   await sleep(8000);
   check("atualizado, não convida mais", !(await text()).includes(CARD));

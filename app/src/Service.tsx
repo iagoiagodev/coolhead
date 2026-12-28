@@ -1,12 +1,37 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { Cunha } from "./parts";
-import { useTurnOn } from "./TurnOn";
+import { TURNING_ON, useTurnOn, type ServiceState } from "./TurnOn";
 
 const REFUSED_KEY = "coolhead-servico-recusado";
 
-/** O app se atualiza sozinho, mas o serviço só com a permissão da pessoa. Pergunta uma vez por versão. */
+const POLL_MS = 500;
+
+/** `null` até a primeira resposta. Acompanha o serviço enquanto ele liga. */
+export function useServiceState() {
+  const [state, setState] = useState<ServiceState | null>(isTauri() ? null : "current");
+  useEffect(() => {
+    if (!isTauri()) return;
+    let timer: number | undefined;
+    let closed = false;
+    const ask = async () => {
+      const now = await invoke<ServiceState>("service_state");
+      if (closed) return;
+      setState(now);
+      if (now === "turning_on") timer = window.setTimeout(ask, POLL_MS);
+    };
+    void ask();
+    return () => {
+      closed = true;
+      clearTimeout(timer);
+    };
+  }, []);
+  return state;
+}
+
+/** Aberto como administrador, o serviço antigo se atualiza sozinho. Sem isso, pergunta uma vez por versão. */
 export function useOldService(version: string) {
+  const state = useServiceState();
   const [old, setOld] = useState(false);
   useEffect(() => {
     if (!version) return;
@@ -14,9 +39,8 @@ export function useOldService(version: string) {
       setOld(new URLSearchParams(location.search).get("servico") === "antigo");
       return;
     }
-    if (localStorage.getItem(REFUSED_KEY) === version) return;
-    void invoke<"missing" | "old" | "current">("service_state").then((state) => setOld(state === "old"));
-  }, [version]);
+    setOld(state === "old" && localStorage.getItem(REFUSED_KEY) !== version);
+  }, [version, state]);
   const close = (refused: boolean) => {
     if (refused) localStorage.setItem(REFUSED_KEY, version);
     setOld(false);
@@ -35,10 +59,10 @@ export function ServiceCard({ close }: { close: (refused: boolean) => void }) {
         <Cunha size={26} mouth="open" />
         Atualizar a leitura do PC
       </h2>
-      <p>Com ela, o Coolhead mostra o FPS e a saúde dos discos sem abrir como administrador.</p>
+      <p>Com ela, o Coolhead mostra o FPS e a saúde dos discos mesmo sem administrador.</p>
       <p role="status">
         {step === "pedindo"
-          ? "Responda ao pedido do Windows."
+          ? TURNING_ON
           : problem || "O Windows vai pedir sua permissão uma vez. Sem ela, tudo continua como está."}
       </p>
       <div className="now-buttons">

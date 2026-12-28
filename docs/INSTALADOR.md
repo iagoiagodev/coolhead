@@ -21,22 +21,31 @@ A busca de atualização também passou, com um servidor local imitando o GitHub
 
 | Parte | Faz | Permissão |
 |---|---|---|
-| Inno Setup (`Coolhead-Setup.exe`) | WebView2, PawnIO, serviço dos sensores; depois chama o pacote do Velopack | Um pedido do Windows |
+| Inno Setup (`Coolhead-Setup.exe`) | WebView2, a escolha da leitura e o pacote do Velopack | Nenhuma |
 | Velopack | Instala o app na pasta do usuário (`%LocalAppData%`) e cuida das atualizações | Nenhuma |
+| O próprio app, ao abrir | Pede administrador, liga ou atualiza o serviço dos sensores e instala o PawnIO | Um pedido do Windows por abertura |
 
 Só Velopack não serve: ele [baixa os pré-requisitos](https://docs.velopack.io/packaging/bootstrapping) em vez de
 levar junto, e o [Setup dele](https://docs.velopack.io/packaging/operating-systems/windows) é por usuário, sem administrador.
 
 Cuidados:
 
-- O Inno roda como usuário comum. Só `coolhead-sensores ligar` pede administrador, uma vez, e instala o serviço, o
-  PresentMon dele e, em AMD Ryzen, o PawnIO (se faltar ou for antigo). Se a pessoa recusar, o app fica instalado sem
-  essas leituras.
+- O Inno roda como usuário comum e não pede administrador: só guarda se a leitura ficou marcada (`Leitura`, em
+  `HKCU\Software\Coolhead`). Assim não há dois pedidos seguidos.
+- O app pede administrador ao abrir, antes de qualquer janela (`app/src-tauri/src/admin.rs`). O manifesto continua
+  `asInvoker`, porque o Velopack e o Inno abrem o app sem a permissão. Recusado, ele abre sem ela e não repete o pedido.
+- Aberto como administrador, ele roda `coolhead-sensores ligar`, que instala o serviço, o PresentMon dele e, em AMD
+  Ryzen, o PawnIO (se faltar ou for antigo). Faz isso de novo sempre que o serviço faltar, menos se a pessoa desmarcou.
+- Numa conta comum, o sim vem de outra conta. O app não pode rodar nela, com outras configurações: ele devolve o lugar
+  e continua na conta da pessoa, sem a permissão. Ali, só o serviço e os ajustes pedem administrador.
+- O app fica numa pasta que a própria pessoa pode mudar, então um programa ruim já rodando na conta dela poderia trocá-lo
+  e ganhar o próximo sim. Os programas auxiliares são conferidos antes de abrir; o próprio app não tem quem o confira.
 - Só o Velopack cria entrada em "Aplicativos instalados". Ele regrava a dele a cada atualização, então uma
   entrada do Inno viraria duplicata.
-- O Velopack não atualiza o serviço, que fica em Arquivos de Programas. O app confere a versão e mostra um convite só
-  quando o serviço mudou (`SERVICE_VERSION`). Se a pessoa recusar, o serviço antigo continua funcionando.
-- `montar.ps1` compila o serviço primeiro e grava o SHA-256 dele no app, que só instala esse arquivo.
+- O Velopack não atualiza o serviço, que fica em Arquivos de Programas. O app confere a versão e, como
+  administrador, troca sozinho quando ela mudou (`SERVICE_VERSION`). Sem a permissão, mostra um convite, e o serviço
+  antigo continua funcionando.
+- `montar.ps1` compila antes o serviço e o `coolhead-ajustes` e grava o SHA-256 dos dois no app, que só abre esses arquivos.
 - Ao desinstalar, o serviço mostra o pedido do Windows e se remove. Se a pessoa recusar, ele fica, parado sem ler
   nada. O PawnIO sempre fica, porque outros programas podem usar.
 - Também ao desinstalar, a ligação com as IAs sai das configurações delas, e uma cópia do app na pasta temporária
@@ -87,11 +96,14 @@ A Sandbox [não existe no Windows Home](https://learn.microsoft.com/en-us/window
 3. `installer/testar-leitura.mjs`: app sem administrador, FPS comparado com o de um programa nosso, gravação, overlay,
    discos, quedas, arquivos trocados e desinstalação. `installer/testar-jogo.mjs`: Modo Jogo e Testar antes e depois, com
    programas nossos no papel do jogo e dos programas de fundo.
-4. `installer/testar-atualizacao.ps1 -Package`: vem de uma versão publicada com o serviço antigo, recusa e aceita o
-   convite. Depois de publicar, o fluxo "Testar atualização" repete pelo caminho real.
-5. Windows 11 limpo, em máquina virtual ou outro PC, com a internet desligada.
-6. PC que já tem o PawnIO.
-7. Só publicar depois de aprovado.
+4. `installer/testar-atualizacao.ps1 -Package`: vem de uma versão publicada com o serviço antigo, que continua
+   sem a permissão e é trocado com ela. Depois de publicar, o fluxo "Testar atualização" repete pelo caminho real.
+5. `installer/testar-permissao.mjs`: numa conta administradora comum e numa conta comum, criadas na hora, abre com o
+   pedido aceito e recusado, clica duas vezes, troca o app aberto pelo de administrador, pergunta pela conexão de IA,
+   desinstala e reinstala. O sim é dado pelo Windows, sem ninguém clicar.
+6. Windows 11 limpo, em máquina virtual ou outro PC, com a internet desligada.
+7. PC que já tem o PawnIO.
+8. Só publicar depois de aprovado.
 
 ## Falta
 

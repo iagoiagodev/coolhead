@@ -72,7 +72,7 @@ const measured = async () => {
 
 async function fps() {
   check("sem app aberto, PresentMon parado", !parents().length && sessions() === "0");
-  await start(true);
+  await start(false);
   const works = await until(measured, 40);
   // Aqui o Windows desenha pelo processador: com placa de vídeo o PresentMon segue o quadro até a tela.
   check("FPS sem administrador", works, JSON.stringify((await latest())?.fps_state));
@@ -207,10 +207,17 @@ async function leaving() {
   check("Codex: só a parte do Coolhead saiu", codexLeft.trim() === kept.trim(), JSON.stringify(codexLeft));
   check("sem serviço sobrando", await until(() => status() === "", 60));
   check("sem PresentMon nem pasta do serviço", await until(() => !existsSync(`${SERVICE}\\PresentMon-2.6.1-x64.exe`) && !existsSync(`${SERVICE}\\coolhead-sensores.exe`), 30));
+  check("sem a escolha do instalador sobrando", powershell("Test-Path HKCU:\\Software\\Coolhead") === "False");
   check("sem sessão de eventos sobrando", sessions() === "0");
 }
 
 await finish(async () => {
+  check("antes da primeira abertura, sem serviço", status() === "");
+  await open(true);
+  check("aberto como administrador, liga o serviço sozinho", await until(() => status() === "Running", 90), status());
+  await until(async () => (await call("service_state")) === "current", 60);
+  kill();
+  await stopped();
   check("serviço na versão nova", status() === "Running" && command().endsWith("servico 2"), command());
   check("PresentMon na pasta do serviço", existsSync(`${SERVICE}\\PresentMon-2.6.1-x64.exe`));
   await fps();

@@ -22,6 +22,7 @@ use crate::pdh::{Counter, Query};
 use crate::session::{Game, PcSetup, Recording, RecordingStatus, Session};
 
 const TOTAL: &str = "_Total";
+const CPU_RETRY: Duration = Duration::from_secs(3);
 
 pub struct Sampler {
     query: Query,
@@ -38,6 +39,8 @@ pub struct Sampler {
     cpu_driver: CpuDriver,
     /// Só quando o app não pode abrir o driver.
     cpu_link: Option<CpuLink>,
+    /// Última procura pelo driver, enquanto ele falta: ele pode ser instalado com o app aberto.
+    cpu_checked: Instant,
     cpu_max_c: Option<f64>,
     disk_link: DiskLink,
     fps: Result<FpsReader, FpsState>,
@@ -69,6 +72,7 @@ impl Sampler {
             gpu: GpuReader::new(),
             cpu_link: (cpu_driver.state() == CpuDriverState::NeedsService).then(CpuLink::new),
             cpu_driver,
+            cpu_checked: Instant::now(),
             cpu_max_c: temperature_max_c(),
             disk_link: DiskLink::new(),
             fps: presentmon.map_or(Err(FpsState::Off), |exe| {
@@ -189,7 +193,21 @@ impl Sampler {
         }
     }
 
+    fn find_cpu_driver(&mut self) {
+        if self.cpu_driver.state() != CpuDriverState::NotInstalled
+            || self.cpu_checked.elapsed() < CPU_RETRY
+        {
+            return;
+        }
+        self.cpu_checked = Instant::now();
+        self.cpu_driver = CpuDriver::open();
+        if self.cpu_driver.state() == CpuDriverState::NeedsService {
+            self.cpu_link = Some(CpuLink::new());
+        }
+    }
+
     fn cpu(&mut self) -> CpuSample {
+        self.find_cpu_driver();
         let usage = self.query.values(self.cpu_usage);
         let performance = self.query.values(self.cpu_performance);
         let base = self.query.values(self.cpu_base_clock);

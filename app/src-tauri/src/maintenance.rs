@@ -178,7 +178,7 @@ pub async fn open_windows_settings(page: Page) -> Result<(), String> {
         Page::Graphics => "ms-settings:display-advancedgraphics",
         Page::Notifications => "ms-settings:notifications",
     };
-    tauri::async_runtime::spawn_blocking(move || permission::open(address.as_ref()))
+    tauri::async_runtime::spawn_blocking(move || permission::open_settings(address))
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())

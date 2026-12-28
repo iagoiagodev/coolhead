@@ -2,16 +2,14 @@
 //!
 //! Só a entrada `coolhead` é escrita ou apagada, e antes fica uma cópia do arquivo inteiro.
 
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
+use pcmon_core::open_as_user;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use toml_edit::{DocumentMut, Item, Table, value};
-use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 
 const ENTRY: &str = "coolhead";
 const CLAUDE_PACKAGE: &str = "Claude_pzs8sxrjxfjjc";
@@ -200,28 +198,14 @@ impl Places {
 
     fn claude(&self, arguments: &[&str]) -> Result<()> {
         let program = self.claude_cli().context("não achei o Claude Code")?;
-        let mut child = Command::new(program)
-            .args(arguments)
-            .current_dir(&self.home)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .creation_flags(CREATE_NO_WINDOW.0)
-            .spawn()?;
-        let start = Instant::now();
-        loop {
-            if let Some(status) = child.try_wait()? {
-                if !status.success() {
-                    bail!("o Claude Code recusou a mudança");
-                }
-                return Ok(());
+        let child = open_as_user(&program, arguments, &self.home, true)?;
+        match child.wait(CLI_PATIENCE)? {
+            Some(0) => Ok(()),
+            Some(_) => bail!("o Claude Code recusou a mudança"),
+            None => {
+                child.kill();
+                bail!("o Claude Code demorou demais para responder")
             }
-            if start.elapsed() > CLI_PATIENCE {
-                let _ = child.kill();
-                let _ = child.wait();
-                bail!("o Claude Code demorou demais para responder");
-            }
-            std::thread::sleep(Duration::from_millis(50));
         }
     }
 

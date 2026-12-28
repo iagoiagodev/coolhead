@@ -5,6 +5,7 @@
 //! Ele só escuta eventos do Windows: não entra no processo do jogo.
 
 use std::collections::{HashMap, VecDeque};
+use std::fs::File;
 use std::io::{BufRead, BufReader, Read};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::os::windows::process::CommandExt;
@@ -29,6 +30,7 @@ use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThre
 
 use crate::fps_link::FrameLink;
 use crate::model::{FpsSample, FpsState};
+use crate::service::{PRESENTMON_HASH, hold};
 use crate::session::Recording;
 
 const SESSION: &str = "pcmon";
@@ -144,7 +146,11 @@ pub struct FpsReader {
 }
 
 enum Source {
-    Here(PresentMon),
+    /// O arquivo fica preso enquanto ele roda, porque aqui ele pode herdar a permissão do app.
+    Here {
+        presentmon: PresentMon,
+        _file: File,
+    },
     Service(FrameLink),
 }
 
@@ -152,11 +158,15 @@ impl FpsReader {
     pub fn start(exe: &Path) -> Result<Self> {
         let tracker = Arc::new(Mutex::new(Tracker::default()));
         let shared = Arc::clone(&tracker);
+        let file = hold(exe, Some(PRESENTMON_HASH))?;
         let presentmon = PresentMon::start(exe, SESSION, move |frame| {
             lock(&shared).add(frame, Instant::now());
         })?;
         Ok(Self {
-            source: Source::Here(presentmon),
+            source: Source::Here {
+                presentmon,
+                _file: file,
+            },
             tracker,
             state: FpsState::Ready,
             needed: true,
@@ -166,7 +176,7 @@ impl FpsReader {
 
     pub fn sample(&mut self) -> (FpsState, Option<FpsSample>) {
         match &mut self.source {
-            Source::Here(presentmon) => match presentmon.exited() {
+            Source::Here { presentmon, .. } => match presentmon.exited() {
                 Some(FpsState::NeedsPermission) => {
                     self.state = FpsState::NeedsPermission;
                     self.source = Source::Service(FrameLink::new(&self.tracker, self.needed));

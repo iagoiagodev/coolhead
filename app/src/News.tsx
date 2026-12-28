@@ -5,6 +5,12 @@ import { DEMO } from "./useBench";
 const SEEN_KEY = "coolhead-novidades";
 /** O que mudou em cada versão, em até quatro linhas. */
 const NEWS: Record<string, string[]> = {
+  "0.6.1": [
+    "O Coolhead pede a permissão do Windows logo ao abrir, para ler tudo.",
+    "FPS, discos e temperatura do processador ligam sozinhos depois disso.",
+    "Se você recusar, ele abre do mesmo jeito, com o que funciona sem ela.",
+    "As boas-vindas agora entram no app sozinhas.",
+  ],
   "0.6.0": [
     "Modo Jogo: prepara o PC quando o jogo abre e desfaz quando ele fecha.",
     "Você escolhe em quais jogos ele liga e quais programas ele fecha.",

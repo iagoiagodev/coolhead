@@ -69,17 +69,20 @@ foreach ($file in 'Coolhead.exe', 'coolhead-sensores.exe', 'coolhead_ingame.dll'
 }
 $entry = @(Get-Entry)
 Test-Step 'uma entrada em Aplicativos instalados' ($entry.Count -eq 1) "versão $($entry.DisplayVersion)"
+Test-Step 'o instalador não pede administrador: o serviço espera a primeira abertura' (-not (Get-Service CoolheadSensores -ErrorAction Ignore))
+Test-Step 'guarda a escolha da leitura' ((Get-ItemProperty HKCU:\Software\Coolhead -ErrorAction Ignore).Leitura -eq 1)
+
+Start-Process "$current\Coolhead.exe"
+Test-Open 'instalado'
+$null = Wait-Until { (Get-Service CoolheadSensores -ErrorAction Ignore).Status -eq 'Running' -and -not (Get-ChildItem $service -File | Where-Object Name -notin 'coolhead-sensores.exe', 'PresentMon-2.6.1-x64.exe') } 60
 $amd = (Get-CimInstance Win32_Processor).Manufacturer -eq 'AuthenticAMD'
 $sensors = Get-Service CoolheadSensores -ErrorAction Ignore
-Test-Step 'serviço dos sensores' ($sensors -and $sensors.Status -eq 'Running') "$($sensors.Status)"
+Test-Step 'serviço dos sensores liga sozinho' ($sensors -and $sensors.Status -eq 'Running') "$($sensors.Status)"
 foreach ($file in 'coolhead-sensores.exe', 'PresentMon-2.6.1-x64.exe') { Test-Step "arquivo do serviço $file" (Test-Path "$service\$file") }
 Test-Step 'nenhuma cópia de instalação sobrando' (-not (Get-ChildItem $service -File | Where-Object Name -notin 'coolhead-sensores.exe', 'PresentMon-2.6.1-x64.exe'))
 # O PawnIO só serve aos processadores que o Coolhead sabe ler.
 $driver = Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO'
 if ($amd) { Write-Host "AMD, com PawnIO: $driver" } else { Test-Step 'processador sem leitura: sem PawnIO' (-not $driver) }
-
-Start-Process "$current\Coolhead.exe"
-Test-Open 'instalado'
 
 # A ligação com a IA: responder ao cumprimento já prova que o programa roda aqui.
 $hello = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"teste","version":"1"}}}'

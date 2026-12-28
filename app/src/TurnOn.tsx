@@ -1,10 +1,14 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
+
+export type ServiceState = "missing" | "old" | "current" | "turning_on";
+/** Aberto sem administrador, o Windows pergunta. Com ele, liga direto. */
+export const TURNING_ON = "Ligando. Se o Windows pedir sua permissão, aceite.";
 
 /** Depois do sim da pessoa, quanto esperar a primeira leitura antes de mostrar o botão de novo. */
 const FIRST_READING_MS = 10_000;
 
-/** Pede a permissão do Windows e liga, ou atualiza, o serviço que lê o PC. */
+/** Se o serviço já estiver ligando desde a abertura, espera por ele em vez de oferecer o botão. */
 export function useTurnOn() {
   const [step, setStep] = useState<"parado" | "pedindo" | "lendo">("parado");
   const [problem, setProblem] = useState("");
@@ -17,6 +21,13 @@ export function useTurnOn() {
     }, FIRST_READING_MS);
     return () => clearTimeout(timer);
   }, [step]);
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    void invoke<ServiceState>("service_state").then((state) => {
+      if (state === "turning_on") void turnOn();
+    });
+  }, []);
 
   const turnOn = async () => {
     setStep("pedindo");
@@ -38,7 +49,7 @@ export function TurnOn({ note }: { note?: string }) {
   const { step, problem, turnOn } = useTurnOn();
   const text = {
     parado: problem || note,
-    pedindo: "Responda ao pedido do Windows.",
+    pedindo: TURNING_ON,
     lendo: "Esperando a primeira leitura.",
   }[step];
   return (

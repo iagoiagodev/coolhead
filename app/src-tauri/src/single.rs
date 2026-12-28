@@ -13,10 +13,13 @@ use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
 use windows::Win32::System::Threading::{
     CreateEventW, EVENT_MODIFY_STATE, INFINITE, OpenEventW, SetEvent, WaitForMultipleObjects,
 };
-use windows::Win32::UI::Shell::IsUserAnAdmin;
 use windows::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow};
 use windows::core::{HSTRING, w};
 
+use crate::admin::is_admin;
+
+/// O `identifier` de `tauri.conf.json`, antes de o Tauri abrir.
+pub const APP: &str = "local.pcmon.desktop";
 /// Quanto o outro pode levar para sair dos jogos e fechar, quando pedimos.
 const CLOSING: Duration = Duration::from_secs(10);
 /// Se o outro já estava fechando, este ainda abre.
@@ -25,7 +28,8 @@ const STEP: Duration = Duration::from_millis(100);
 
 pub struct Single {
     show: OwnedHandle,
-    /// Falta em quem já é administrador: não há motivo para trocar.
+    /// No comum, quem pede é um novo como administrador, que toma o lugar. No administrador, é o
+    /// instalador ou o desinstalador, que não conseguem fechar o app de outro jeito.
     close: Option<OwnedHandle>,
 }
 
@@ -34,16 +38,12 @@ pub struct Single {
 pub fn enter(app: &str) -> Option<Single> {
     let show = HSTRING::from(format!(r"Local\{app}-mostrar"));
     let close = HSTRING::from(format!(r"Local\{app}-fechar"));
-    // SAFETY: sem parâmetros.
-    let admin = unsafe { IsUserAnAdmin() }.as_bool();
+    let leave = HSTRING::from(format!(r"Local\{app}-sair"));
+    let admin = is_admin();
     let first = || {
         create(&show).map(|show| Single {
             show,
-            // SAFETY: o nome vive durante a chamada e o handle é novo e só nosso.
-            close: (!admin)
-                .then(|| unsafe { CreateEventW(None, false, false, &close) })
-                .and_then(Result::ok)
-                .map(|event| unsafe { OwnedHandle::from_raw_handle(event.0) }),
+            close: create(if admin { &leave } else { &close }),
         })
     };
     if let Some(single) = first() {
@@ -67,10 +67,41 @@ pub fn enter(app: &str) -> Option<Single> {
     None
 }
 
+/// Já há um Coolhead aberto como administrador? Então só ele aparece, sem outro pedido do Windows
+/// nem atualização por baixo dele.
+pub fn show_admin(app: &str) -> bool {
+    if is_admin() || !exists(&HSTRING::from(format!(r"Local\{app}-sair"))) {
+        return false;
+    }
+    // SAFETY: sem ponteiros. Sem isto, o outro só piscaria na barra de tarefas.
+    let _ = unsafe { AllowSetForegroundWindow(ASFW_ANY) };
+    signal(&HSTRING::from(format!(r"Local\{app}-mostrar")))
+}
+
+/// Pede ao Coolhead aberto como administrador para fechar, e espera.
+pub fn close_admin(limit: Duration) {
+    let leave = HSTRING::from(format!(r"Local\{APP}-sair"));
+    let start = Instant::now();
+    if signal(&leave) {
+        while exists(&leave) && start.elapsed() < limit {
+            std::thread::sleep(STEP);
+        }
+    }
+}
+
+fn exists(name: &HSTRING) -> bool {
+    // SAFETY: o nome vive durante a chamada e o handle é novo e só nosso.
+    unsafe {
+        OpenEventW(EVENT_MODIFY_STATE, false, name)
+            .map(|event| OwnedHandle::from_raw_handle(event.0))
+            .is_ok()
+    }
+}
+
 /// `None` se já existe.
 fn create(name: &HSTRING) -> Option<OwnedHandle> {
     let mut descriptor = PSECURITY_DESCRIPTOR::default();
-    // O aberto pode ser administrador e o novo não: o novo só pode pedir para mostrar a janela.
+    // O aberto pode ser administrador e o novo não: o novo só pode dar o sinal.
     // SAFETY: os textos e as estruturas vivem durante as chamadas, e o erro é lido antes de outra.
     unsafe {
         ConvertStringSecurityDescriptorToSecurityDescriptorW(

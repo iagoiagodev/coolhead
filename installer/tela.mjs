@@ -92,11 +92,12 @@ export function front() {
 
 let page;
 /**
- * Abre o app e entra na tela dele. `first` passa pela tela de boas-vindas.
- * `limited` abre como numa conta comum: na máquina de teste, tudo é administrador.
+ * Abre o app e entra na tela dele. `first` espera as boas-vindas acabarem sozinhas.
+ * `limited` abre como numa conta comum: na máquina de teste, tudo é administrador. Uma função abre de outro jeito.
  */
 export async function open(first, limited) {
-  if (limited) execFileSync("runas.exe", ["/machine:amd64", "/trustlevel:0x20000", `"${app}\\Coolhead.exe"`]);
+  if (typeof limited === "function") limited();
+  else if (limited) execFileSync("runas.exe", ["/machine:amd64", "/trustlevel:0x20000", `"${app}\\Coolhead.exe"`]);
   else spawn(`${app}\\Coolhead.exe`, { detached: true, stdio: "ignore" }).unref();
   const target = await until(async () => {
     try {
@@ -127,8 +128,10 @@ export async function open(first, limited) {
   // A janela aparece na lista antes de a página dela chegar, e o que se põe na página vazia se perde.
   const ready = 'document.readyState === "complete" && !!window.__TAURI_INTERNALS__ && !!document.querySelector("button")';
   if (!(await until(() => run(ready), 60))) throw Error("a tela do Coolhead não carregou");
-  if (first) await click("Abrir o Coolhead");
+  if (first) check("as boas-vindas entram no app sozinhas", await entered());
 }
+/** Já passou das boas-vindas, sem clique nenhum. */
+export const entered = () => until(() => run('!!localStorage.getItem("coolhead-abertura") && !!document.querySelector("nav")'), 40);
 export const run = async (expression) =>
   (await page("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }))?.result?.value;
 export async function click(text) {

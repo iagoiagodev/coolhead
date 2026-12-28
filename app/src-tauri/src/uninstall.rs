@@ -3,6 +3,7 @@
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
 use pcmon_tweaks::{Journal, Outcome, Tweak};
 use windows::Win32::System::Threading::CREATE_NO_WINDOW;
@@ -14,20 +15,25 @@ use windows::core::{HSTRING, w};
 
 use crate::ai::apps::{AiKind, Places};
 use crate::tweaks::{HELPER, Pc};
-use crate::{game_mode, permission};
+use crate::{game_mode, permission, single};
 
 const UNDO: &str = "--desfazer-ajustes";
 /// A cópia do app que pergunta sobre os ajustes, porque a pasta dele some.
 const COPY_FOLDER: &str = "Coolhead-desinstalar";
+/// O Velopack espera um minuto por tudo.
+const CLOSING: Duration = Duration::from_secs(20);
 
 /// A pasta em que o Tauri guarda os dados. Aqui ele ainda não abriu.
 fn data_folder() -> Option<PathBuf> {
     let roaming = std::env::var_os("APPDATA")?;
-    Some(Path::new(&roaming).join("local.pcmon.desktop"))
+    Some(Path::new(&roaming).join(single::APP))
 }
 
 /// O Velopack só espera um minuto: o que depende da pessoa roda por fora.
 pub fn clean() {
+    // Aberto como administrador, o Velopack não consegue fechar o app.
+    single::close_admin(CLOSING);
+    permission::forget_choice();
     permission::remove_service();
     let Some(data) = data_folder() else {
         return;

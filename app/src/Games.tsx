@@ -170,7 +170,7 @@ function NowCard(props: Props & { info: SessionsInfo; open: (key: string) => voi
           tone="atencao"
           state="Falta permissão"
           title={name}
-          note="O Windows só libera a leitura do FPS com a sua permissão, uma vez."
+          note="O Windows só libera a leitura do FPS com a sua permissão."
         >
           <TurnOn />
         </Card>

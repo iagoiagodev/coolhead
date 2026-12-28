@@ -64,6 +64,9 @@ test("sem leitura diz o motivo e uma peça não derruba a outra", () => {
   const points = [toPoint(example({ cpuTemp: null })), toPoint(off)];
   assert.equal(partStatus("cpu", off, points, false).canTurnOn, true);
   assert.equal(partStatus("gpu", off, points, false).word, "Fria");
+  off.cpu.driver = "not_installed";
+  assert.equal(partStatus("cpu", off, points, false).canTurnOn, true);
+  off.cpu.driver = "needs_service";
   // Recém-aberto, o serviço ainda pode responder: não oferece o botão.
   assert.equal(partStatus("cpu", off, [toPoint(off)], false).state, "carregando");
 });

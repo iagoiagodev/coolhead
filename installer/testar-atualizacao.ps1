@@ -41,6 +41,15 @@ if ($Package) {
     if (-not $apply.WaitForExit(120000)) { throw 'a atualização travou' }
     Write-Result "aplicou o pacote: versão $(Get-Installed)"
     if ((Get-Installed) -ne $Expected) { throw 'não atualizou' }
+    # Com o serviço antigo, quem abre é o testar-servico.mjs: aberto aqui, o app já atualizaria o serviço.
+    if ($command -notmatch ' servico$') {
+        Start-Process $app
+        $open = Wait-Until { Get-Process Coolhead -ErrorAction Ignore | Where-Object MainWindowHandle -ne 0 } 60
+        Start-Sleep 8
+        $alive = @(Get-Process Coolhead -ErrorAction Ignore).Count
+        Write-Result "abre depois de atualizar: $open, processos: $alive"
+        if (-not $open -or $alive -ne 1) { throw 'não abriu depois de atualizar' }
+    }
 } else {
     Start-Process $app
     $downloaded = Wait-Until { Test-Path "$base\packages\Coolhead-$Expected-full.nupkg" } 180

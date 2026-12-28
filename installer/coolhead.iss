@@ -1,5 +1,6 @@
 ﻿; Setup completo, para PC sem internet. Quem instala e atualiza o app é o Velopack; este arquivo leva
-; o que o app precisa. Roda como usuário comum: só o serviço que lê o PC pede administrador.
+; o que o app precisa. Roda como usuário comum e não pede administrador: quem pede é o app,
+; ao abrir, e aí ele liga o serviço que lê o PC.
 ; Não cria entrada de desinstalação, porque o Velopack já cria a dele. Montado por montar.ps1.
 
 [Setup]
@@ -24,7 +25,7 @@ Compression=lzma2/fast
 Name: "pt"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
 
 [Tasks]
-Name: "leitura"; Description: "Ler FPS, saúde dos discos e temperatura do processador (o Windows vai pedir permissão)"
+Name: "leitura"; Description: "Ler FPS, saúde dos discos e temperatura do processador, com a permissão que o Windows pede ao abrir"
 
 [Files]
 ; Já são comprimidos.
@@ -35,8 +36,35 @@ Source: "{#App}"; DestDir: "{tmp}"; DestName: "app.exe"; Flags: deleteafterinsta
 Filename: "{localappdata}\Coolhead\current\Coolhead.exe"; Description: "Abrir o Coolhead"; Flags: postinstall nowait skipifsilent; Check: AppInstalled
 
 [Code]
+const
+  EVENT_MODIFY_STATE = 2;
+
 var
   Failed: Boolean;
+
+function OpenEvent(Access: LongWord; Inherit: BOOL; Name: String): LongWord;
+  external 'OpenEventW@kernel32.dll stdcall';
+function SetEvent(Event: LongWord): BOOL;
+  external 'SetEvent@kernel32.dll stdcall';
+function CloseHandle(Event: LongWord): BOOL;
+  external 'CloseHandle@kernel32.dll stdcall';
+
+{ Aberto como administrador, o Coolhead só fecha se ele mesmo quiser. }
+procedure CloseAdminApp;
+var
+  Event: LongWord;
+  I: Integer;
+begin
+  for I := 1 to 75 do begin
+    Event := OpenEvent(EVENT_MODIFY_STATE, False, 'Local\local.pcmon.desktop-sair');
+    if Event = 0 then
+      Exit;
+    if I = 1 then
+      SetEvent(Event);
+    CloseHandle(Event);
+    Sleep(200);
+  end;
+end;
 
 function HasWebView(Root: Integer): Boolean;
 var
@@ -79,19 +107,19 @@ begin
   end;
 
   WizardForm.StatusLabel.Caption := 'Instalando o Coolhead...';
+  CloseAdminApp;
   if not Exec(ExpandConstant('{tmp}\app.exe'), '--silent', '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0)
     or not FileExists(ExpandConstant('{localappdata}\Coolhead\current\Coolhead.exe')) then begin
     Fail(Format('O Coolhead não instalou (código %d).', [Code]));
     Exit;
   end;
 
-  if WizardIsTaskSelected('leitura') then begin
-    WizardForm.StatusLabel.Caption := 'Ligando a leitura do PC...';
-    if not ShellExec('runas', ExpandConstant('{localappdata}\Coolhead\current\coolhead-sensores.exe'), 'ligar', '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then begin
-      Log(Format('Leitura do PC desligada (código %d).', [Code]));
-      SuppressibleMsgBox('O Coolhead está instalado, mas sem o FPS, a saúde dos discos e a temperatura do processador. Para ligar depois, abra o Coolhead no Avançado e clique em "Ligar leitura".', mbInformation, MB_OK, IDOK);
-    end;
-  end;
+  { O app liga a leitura quando abre com a permissão, e respeita quem desmarcou. }
+  if WizardIsTaskSelected('leitura') then
+    Code := 1
+  else
+    Code := 0;
+  RegWriteDWordValue(HKCU, 'Software\Coolhead', 'Leitura', Code);
 end;
 
 function GetCustomSetupExitCode: Integer;
