@@ -135,8 +135,9 @@ async function overlay() {
   check("janela na lista", window, window?.title);
   if (!window) return;
   await call("pick_window", { id: window.id });
-  const shown = await until(async () => (await call("floating"))?.view.fps, 20);
-  check("FPS no overlay por cima da janela", close(Number.parseFloat(shown), drawn.at(-1).fps, 0.2), `${shown}`);
+  // Antes dos primeiros quadros ele mostra um traço.
+  const shown = await until(async () => Number.parseFloat((await call("floating"))?.view.fps), 20);
+  check("FPS no overlay por cima da janela", close(shown, drawn.at(-1).fps, 0.2), `${shown}`);
   await sleep(1500);
   powershell(`
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
