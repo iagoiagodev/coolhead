@@ -5,6 +5,12 @@ import { DEMO } from "./useBench";
 const SEEN_KEY = "coolhead-novidades";
 /** O que mudou em cada versão, em até quatro linhas. */
 const NEWS: Record<string, string[]> = {
+  "0.12.0": [
+    "Overlay dentro do jogo agora também em DirectX 12 e Vulkan, de 64 bits.",
+    "Continua experimental e desligado. Você liga jogo por jogo, e ele recusa jogos com anti-cheat.",
+    "Se não der certo por dentro, o painel vai para cima da janela do jogo.",
+    "Esses dois ainda não foram testados em jogos reais. Viu algo estranho? Conte para a gente.",
+  ],
   "0.11.0": [
     "A IA conectada pode montar um plano com os ajustes do Coolhead e dizer o porquê de cada um.",
     "Nada muda sem o seu clique. Tire o que não quiser, veja antes e depois e aplique, ou recuse.",

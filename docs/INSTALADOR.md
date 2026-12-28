@@ -65,7 +65,7 @@ Cuidados:
 | Visual C++ | Dispensado: `+crt-static` em `.cargo/config.toml`. `montar.ps1` para se um programa ainda pedir. |
 | PresentMon | MIT. Já está no projeto, com a licença. |
 | PawnIO | Instalador oficial, sem mudar nada: binário proprietário, [redistribuição permitida; o autor recomenda mandar baixar em pawnio.eu](https://github.com/namazso/PawnIO.Modules/wiki/Using-PawnIO-Modules). Se já houver versão igual ou mais nova, não mexer. Silencioso: `-install -silent`. |
-| Licenças | PresentMon, Figtree, hudhook, MinHook, módulos do PawnIO, tabelas do LibreHardwareMonitor (MPL-2.0) e o próprio Velopack (MIT). |
+| Licenças | PresentMon, Figtree, hudhook, MinHook, ash (entra sozinha em `Bibliotecas.txt`), módulos do PawnIO, tabelas do LibreHardwareMonitor (MPL-2.0) e o próprio Velopack (MIT). |
 | RTSS | Não entra. |
 
 O uso de um serviço para ler o PawnIO sem administrador é a

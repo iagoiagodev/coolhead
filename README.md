@@ -36,7 +36,7 @@ computador": clique em Mais informações e em Executar assim mesmo. Depois de i
 - **Meu PC:** processador, placa-mãe, BIOS, memória, placa de vídeo e discos.
 - **Sem invenção:** sensor sem leitura aparece sem leitura e diz o motivo, nunca com zero ou estimativa.
 - **Overlay no jogo (experimental):** FPS, média, 1% e 0,1% low e temperaturas, em cinco estilos, com
-  atalhos. Só DirectX 11 de 64 bits. Desligado por padrão e recusado em jogo com anti-cheat.
+  atalhos. Jogos de 64 bits em DirectX 11, DirectX 12 ou Vulkan. Desligado por padrão e recusado em jogo com anti-cheat.
 - **Overlay em qualquer janela:** a pessoa escolhe um app aberto e o overlay fica por cima dele, sem
   entrar no programa. Não aparece em tela cheia exclusiva. Jogo em OpenGL, DirectX 9 ou 32 bits, ou
   com regras que proíbem mexer nele, usa este modo sozinho quando a pessoa liga.
@@ -57,7 +57,7 @@ As imagens usam dados de exemplo.
 | Temperatura e consumo do processador AMD | Ryzen e administrador |
 | Temperatura e consumo do processador Intel | Modelo com sensor do processador inteiro e administrador. **Ainda não testado em hardware real** |
 | Ventoinhas, temperaturas e 3,3 V da placa-mãe | Computador de mesa, chip Nuvoton ou ITE conhecido e administrador. **Ainda não testado em hardware real** |
-| FPS no overlay | Jogo em DirectX 11, de 64 bits |
+| FPS no overlay | Jogo em DirectX 11, DirectX 12 ou Vulkan, de 64 bits |
 | FPS na tela do app, em Jogos e no overlay por cima da janela | Administrador |
 
 Na placa-mãe, o chip não diz o que está ligado em cada entrada. Por isso os nomes são "Ventoinha 1" e "Sensor 1", e uma
@@ -137,7 +137,7 @@ O código do Coolhead usa a licença [MIT](LICENSE), menos `crates/pcmon-core/sr
 [ADLX](https://github.com/GPUOpen-LibrariesAndSDKs/ADLX) da AMD (MIT),
 [Level Zero](https://github.com/oneapi-src/level-zero) da Intel (MIT),
 [Tauri](https://tauri.app), [Velopack](https://velopack.io) (MIT),
-[hudhook](https://github.com/veeenu/hudhook) (MIT),
+[hudhook](https://github.com/veeenu/hudhook) (MIT), [ash](https://github.com/ash-rs/ash) (MIT ou Apache-2.0),
 [rmcp](https://github.com/modelcontextprotocol/rust-sdk) (Apache-2.0), o kit oficial do MCP,
 [toml_edit](https://github.com/toml-rs/toml) (MIT ou Apache-2.0) e a fonte
 [Figtree](third_party/figtree/OFL.txt) (OFL).

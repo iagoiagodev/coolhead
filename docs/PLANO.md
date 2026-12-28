@@ -209,16 +209,17 @@ Requisito: aparecer também em tela cheia exclusiva. O painel dentro do jogo é 
 de banimento em jogo on-line.
 
 1. Janela nossa, transparente, sempre por cima e que deixa o clique passar. Sem injeção e sem
-   instalar nada. Serve para jogo em janela, sem borda e "tela cheia" otimizada pelo Windows. Jogo em
-   DirectX 12 deve cair aqui: o DirectX 12
-   [não tem tela cheia exclusiva](https://learn.microsoft.com/windows/win32/direct3d12/swap-chains).
+   instalar nada. Serve para jogo em janela, sem borda e "tela cheia" otimizada pelo Windows. É também para onde o
+   overlay volta quando o de dentro do jogo não dá certo.
    Feita para a janela que a pessoa escolher em Ajustes > Overlay > Jogos, ou com Ctrl + Alt + F5
    (`app/src-tauri/src/floating.rs`). Vale até a janela fechar. Testada com uma janela própria: anda
    junto, some ao minimizar, fica atrás do que cobrir a janela e deixa o clique passar. Falta testar
    por cima de um jogo de verdade e a tecla.
 2. Painel dentro do jogo, só para tela cheia exclusiva. EXPERIMENTAL. Código em `pcmon-overlay` (lado
-   do Coolhead) e `pcmon-ingame` (a DLL). Base: `hudhook`, licença MIT, com MinHook, BSD de 2
-   cláusulas. Os dois avisos de licença precisam ir no instalador.
+   do Coolhead) e `pcmon-ingame` (a DLL). O DirectX 12 usa a `hudhook`, licença MIT, com MinHook, BSD de 2
+   cláusulas. O DirectX 11 e o Vulkan são código nosso, este com as definições da `ash` (MIT ou Apache 2.0): no
+   DirectX 11, a `hudhook` não refaz o desenho quando o jogo recria a placa, e o painel sumia. Os avisos de licença
+   vão no instalador.
 
 Estado do painel dentro do jogo:
 
@@ -243,7 +244,17 @@ Estado do painel dentro do jogo:
   de teste em exclusiva de verdade. Para forçar a exclusiva no programa de teste sem mexer no registro,
   abra com `__COMPAT_LAYER=DISABLEDXMAXIMIZEDWINDOWEDMODE`.
 - A prévia em Ajustes não mostra FPS: esses números só existem dentro do jogo.
-- Só DirectX 11 de 64 bits. Faltam DirectX 9, OpenGL e 32 bits. A base não tem Vulkan nem DirectX 10.
+- DirectX 11, DirectX 12 e Vulkan, de 64 bits. Faltam DirectX 9 e 10, OpenGL e 32 bits.
+- A DLL espera o jogo mostrar quadros e escolhe pelo que viu: Vulkan, DirectX 12 e só então DirectX 11, porque um jogo
+  pode carregar mais de um. Se nada aparecer em 15 s com o jogo na frente, sai e o overlay vai para cima da janela.
+- Vulkan: desvia as funções que mostram o quadro e desenha com a placa e a fila do próprio jogo. Se houver outra camada
+  entre o jogo e o nosso desvio, não desenha. O desenho (`src/vulkan/overlay.wgsl`) já vai compilado em `overlay.spv`;
+  quem mudar um gera o outro com a [naga](https://github.com/gfx-rs/wgpu/tree/trunk/naga) 27.
+- Em HDR as cores do painel podem sair erradas: no DirectX 12 a DLL não tem como saber em que modo a tela está.
+- Teste dos três: fluxo "Testar overlay", só com programas nossos (`crates/pcmon-ingame/examples`), numa máquina
+  descartável com placa por software (WARP e lavapipe). Cobre aparecer e sair, redimensionar, tela cheia, recriar a
+  tela, perder a placa, entrar duas vezes, queda do jogo e queda do Coolhead. Um dos trabalhos liga a camada de
+  validação do Vulkan. **Falta ver numa placa de verdade e num jogo de verdade, em DirectX 12 e em Vulkan.**
 - Ligado ao aplicativo, em Ajustes: desligado por padrão, ativado por jogo, com aviso do risco de
   banimento sempre visível. A configuração fica em `overlay.json`, na pasta de dados do app.
 - FPS, média, 1% e 0,1% low são medidos pela DLL, sem administrador, desde que o jogo abriu ou desde a
@@ -259,9 +270,8 @@ Meta: chegar ao nível do FPS Monitor, que desenha dentro do jogo com motor pró
 
 1. DirectX 11 no programa de teste, depois num jogo offline sem anti-cheat. Antes do primeiro jogo,
    explicar a quem testa como funciona e o risco.
-2. DirectX 12, que a base já aceita.
+2. DirectX 12 e Vulkan nos programas de teste (feito), depois num jogo offline sem anti-cheat.
 3. DirectX 9, OpenGL e jogos de 32 bits.
-4. Vulkan, que a base não tem: precisa de código nosso.
 
 O fabricante do FPS Monitor diz ser compatível com alguns anti-cheats. Isso não vale para o nosso:
 com anti-cheat, o painel de dentro continua recusando e fica só a janela por cima.
