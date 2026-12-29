@@ -98,7 +98,9 @@ async function main() {
   check("e os três da prova podem entrar", ["gravacao", "extensoes", "entrega"].every((name) => can.includes(name)));
 
   await refused(ai, "fora da lista: recusa", plan(["gravacao", "a"], ["reg delete HKLM", "a"]));
-  await refused(ai, "ajuste da placa: recusa", plan(["placa-energia", "a"]));
+  for (const tweak of ["placa-energia", "placa-clock", "placa-nucleo", "placa-ventoinha"]) {
+    await refused(ai, `${tweak}: recusa`, plan([tweak, "a"]));
+  }
   await refused(ai, "repetido: recusa", plan(["gravacao", "a"], ["gravacao", "b"]));
   await refused(ai, "sem motivo: recusa", plan(["gravacao", " \u200b "]));
   await refused(ai, "vazio: recusa", plan());

@@ -164,7 +164,11 @@ async function main() {
   await previews(before);
   const chosen = await choose(true);
   check("os quatorze ajustes na lista", chosen === TOTAL, `${chosen}`);
-  check("a placa de vídeo fica de fora", !(await text()).includes("Placa de vídeo"));
+  await click("Placa de vídeo");
+  const offered = await run(`document.querySelectorAll(".choices input").length`);
+  const explains = (await text()).includes("só funcionam em placas NVIDIA");
+  check("sem placa NVIDIA: explica e não oferece", explains && offered === 0, `${offered}`);
+  await picture("1-placa-de-video");
   await click("Aplicar");
   same("escolher não muda nada", before);
   await picture("2-confirma");
