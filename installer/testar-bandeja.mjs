@@ -177,12 +177,12 @@ async function withWindows() {
   await sleep(4000);
   let seen = look();
   id = seen.ids;
-  check("abre direto ao lado do relógio, sem janela", seen.state === "bandeja" && seen.icon.startsWith("sim") && !seen.front, say(seen));
+  check("abre direto ao lado do relógio, sem janela nem roubar o teclado", seen.state === "bandeja" && seen.icon.startsWith("sim") && !seen.front, say(seen));
   check("a tela sabe que está escondida", (await run("document.hidden")) === true);
   signIn();
   await until(() => look().ids === id, 10);
   seen = look();
-  check("aberto de novo pelo Windows, continua um só e quieto", seen.state === "bandeja" && seen.ids === id, say(seen));
+  check("aberto de novo pelo Windows, continua um só e quieto", seen.state === "bandeja" && seen.ids === id && !seen.front, say(seen));
   icon(LEFT_CLICK);
   seen = await becomes("normal");
   check("o clique no ícone abre a janela", seen.state === "normal" && seen.ids === id, say(seen));

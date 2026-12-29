@@ -197,6 +197,8 @@ fn main() {
     if quiet {
         for window in &mut context.config_mut().app.windows {
             window.visible = false;
+            // Escondida, ela ainda roubaria o teclado de quem já está digitando.
+            window.focus = false;
         }
     }
     permission::prepare_service();
