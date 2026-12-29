@@ -3,6 +3,18 @@ import type { BoardReading, BoardSample, DiskHealth, GpuVendor, Snapshot } from 
 
 export type Reading = number | null;
 
+/** A RAM roda abaixo do que o pente anuncia. `null`: está certa, ou a leitura não deixa claro. */
+export function slowMemory(modules: { configured_speed: Reading; rated_speed: Reading }[]) {
+  const now = modules.map((module) => module.configured_speed || Infinity);
+  // Todos andam na velocidade do pente mais lento.
+  const rated = modules.map((module) => module.rated_speed || 0);
+  const [slowest, limit] = [Math.min(...now), Math.min(...rated)];
+  if (slowest === Infinity || limit === Infinity) return null;
+  // 2666 e 2667 são a mesma. O dobro certo é placa-mãe que informa a metade.
+  if (limit - slowest <= 50 || limit >= slowest * 2 - 10) return null;
+  return { now: slowest, rated: limit };
+}
+
 export interface Point {
   t: number;
   cpuTemp: Reading;

@@ -13,9 +13,9 @@ use serde_json::{Value, json};
 use tauri::State;
 
 use crate::ai::answers::Privacy;
-use crate::game_mode::GameMode;
+use crate::game_mode::{Did, GameMode};
 use crate::sessions::now_ms;
-use crate::tweaks::Tweaks;
+use crate::tweaks::{Changed, Tweaks};
 
 pub const TEST_S: f64 = 60.0;
 const PER_SIDE: usize = 3;
@@ -37,6 +37,19 @@ struct Measure {
     low_1pct_fps: Option<f64>,
     low_01pct_fps: Option<f64>,
     gpu_celsius: Option<f64>,
+    /// Faltam nos testes de antes da 0.15.
+    #[serde(default)]
+    gpu_watts: Option<f64>,
+    #[serde(default)]
+    gpu_usage: Option<f64>,
+}
+
+/// O que estava mudado nos testes "com". Vai para o recibo.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "list", rename_all = "kebab-case")]
+pub enum What {
+    GameMode(Did),
+    Tweaks(Vec<Changed>),
 }
 
 impl From<&SessionStats> for Measure {
@@ -46,6 +59,8 @@ impl From<&SessionStats> for Measure {
             low_1pct_fps: stats.low_1pct_fps,
             low_01pct_fps: stats.low_01pct_fps,
             gpu_celsius: stats.gpu_temperature_c.map(|range| range.average),
+            gpu_watts: stats.gpu_power_w.map(|range| range.average),
+            gpu_usage: stats.gpu_usage_pct.map(|range| range.average),
         }
     }
 }
@@ -61,6 +76,8 @@ struct Test {
     without: Vec<Measure>,
     with: Vec<Measure>,
     pc: Option<PcSetup>,
+    #[serde(default)]
+    what: Option<What>,
 }
 
 impl Test {
@@ -116,7 +133,12 @@ impl Test {
         }
     }
 
-    fn add(&mut self, session: &Session, side: Option<bool>) -> Result<(), &'static str> {
+    fn add(
+        &mut self,
+        session: &Session,
+        side: Option<bool>,
+        what: Option<What>,
+    ) -> Result<(), &'static str> {
         let summary = &session.summary;
         if summary.end != SessionEnd::TimeLimit {
             return Err("O teste parou antes de 1 minuto e não contou.");
@@ -129,6 +151,24 @@ impl Test {
         }
         if self.pc.as_ref().is_some_and(|pc| *pc != summary.pc) {
             return Err("O PC ou o driver mudou desde o primeiro teste. Comece de novo.");
+        }
+        if side && what.is_none() && matches!(self.subject, Subject::Tweaks(_)) {
+            return Err(
+                "O Coolhead não tem certeza de que o ajuste ainda vale. Desfaça e aplique de novo.",
+            );
+        }
+        // Com 90 W num teste e 100 W no outro, a média não diria nada.
+        if side
+            && let Some(What::Tweaks(first)) = &self.what
+            && what != Some(What::Tweaks(first.clone()))
+        {
+            return Err("O valor do ajuste mudou desde o primeiro teste com ele. Comece de novo.");
+        }
+        match (&mut self.what, what) {
+            _ if !side => {}
+            (Some(What::GameMode(did)), Some(What::GameMode(more))) => did.join(more),
+            (_, None) => {}
+            (now, what) => *now = what,
         }
         self.pc.get_or_insert_with(|| summary.pc.clone());
         self.side(side).push(Measure::from(&summary.stats));
@@ -208,6 +248,15 @@ impl Comparisons {
         }
     }
 
+    /// O que está mudado agora, para o recibo.
+    fn what(&self) -> Option<What> {
+        let subject = self.lock().saved.open.as_ref()?.subject.clone();
+        match subject {
+            Subject::GameMode => self.mode.did().map(What::GameMode),
+            Subject::Tweaks(list) => self.tweaks.changed(&list).map(What::Tweaks),
+        }
+    }
+
     /// `started_on` é o lado de quando a gravação começou.
     /// Devolve o recado para mostrar em cima do jogo.
     pub fn add(&self, session: &Session, started_on: Option<bool>) -> Option<String> {
@@ -215,9 +264,10 @@ impl Comparisons {
             return None;
         }
         let side = self.side().filter(|side| Some(*side) == started_on);
+        let what = self.what().filter(|_| side == Some(true));
         let mut shared = self.lock();
         let test = shared.saved.open.as_mut()?;
-        let added = test.add(session, side);
+        let added = test.add(session, side, what);
         let done = test.is_done();
         let told = match added {
             Err(_) => "Este teste não contou: veja o Coolhead".into(),
@@ -294,6 +344,7 @@ pub fn start_comparison(
         without: Vec::new(),
         with: Vec::new(),
         pc: None,
+        what: None,
     });
     comparisons.guide(&shared);
     save_settings(&comparisons.file, &shared.saved).map_err(|e| format!("{e:#}"))?;
@@ -340,22 +391,68 @@ mod tests {
             without: Vec::new(),
             with: Vec::new(),
             pc: None,
+            what: None,
         };
-        assert!(test.add(&session("stopped", "A"), Some(false)).is_err());
-        assert!(test.add(&whole, None).is_err());
-        assert!(test.add(&whole, Some(true)).is_err());
+        assert!(
+            test.add(&session("stopped", "A"), Some(false), None)
+                .is_err()
+        );
+        assert!(test.add(&whole, None, None).is_err());
+        assert!(test.add(&whole, Some(true), None).is_err());
         for _ in 0..PER_SIDE {
             assert!(!test.next());
-            test.add(&whole, Some(false)).unwrap();
+            test.add(&whole, Some(false), None).unwrap();
         }
         assert!(test.next() && !test.is_done());
         // Outra placa no meio não vale.
-        assert!(test.add(&session("time_limit", "B"), Some(true)).is_err());
+        assert!(
+            test.add(&session("time_limit", "B"), Some(true), None)
+                .is_err()
+        );
         for _ in 0..PER_SIDE {
-            test.add(&whole, Some(true)).unwrap();
+            test.add(&whole, Some(true), None).unwrap();
         }
         assert!(test.is_done());
         assert_eq!((test.without.len(), test.with.len()), (3, 3));
+    }
+
+    #[test]
+    fn the_receipt_keeps_the_value_and_refuses_another_one() {
+        let whole = session("time_limit", "A");
+        let mut test: Test = serde_json::from_value(json!({
+            "id": 1, "subject": {"kind": "tweaks", "tweaks": ["placa-energia"]},
+            "game": {"name": "Jogo", "path": null}, "with_first": true,
+            "without": [], "with": [], "pc": null
+        }))
+        .unwrap();
+        let watts = |after| {
+            Some(What::Tweaks(vec![Changed {
+                tweak: Tweak::PowerLimit,
+                before: pcmon_tweaks::Value::Number(115_000),
+                after: pcmon_tweaks::Value::Number(after),
+            }]))
+        };
+        test.add(&whole, Some(true), watts(100_000)).unwrap();
+        assert!(test.add(&whole, Some(true), watts(95_000)).is_err());
+        assert!(test.add(&whole, Some(true), None).is_err());
+        assert_eq!(test.with.len(), 1);
+        test.add(&whole, Some(true), watts(100_000)).unwrap();
+        test.add(&whole, Some(true), watts(100_000)).unwrap();
+        test.add(&whole, Some(false), None).unwrap();
+        assert_eq!(test.what, watts(100_000));
+        let saved = serde_json::to_string(&test).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Test>(&saved).unwrap().what,
+            test.what
+        );
+    }
+
+    #[test]
+    fn a_test_from_before_the_receipt_still_opens() {
+        let old = json!({"average_fps": 100.0, "low_1pct_fps": null, "low_01pct_fps": null,
+                         "gpu_celsius": 60.0});
+        let old: Measure = serde_json::from_value(old).unwrap();
+        assert_eq!((old.gpu_watts, old.gpu_usage), (None, None));
     }
 
     #[test]
@@ -366,6 +463,8 @@ mod tests {
                 low_1pct_fps: None,
                 low_01pct_fps: None,
                 gpu_celsius: None,
+                gpu_watts: None,
+                gpu_usage: None,
             };
             list.map(fps).to_vec()
         };
@@ -377,6 +476,7 @@ mod tests {
             without: measures([100.0, 101.0, 102.0]),
             with: measures([110.0, 111.0, 112.0]),
             pc: None,
+            what: None,
         };
         let privacy = Privacy::of_user();
         let seen = test.for_ai(&privacy);

@@ -45,6 +45,7 @@ struct WmiMemory {
     part_number: Option<String>,
     capacity: Option<u64>,
     configured_clock_speed: Option<u32>,
+    speed: Option<u32>,
     configured_voltage: Option<u32>,
 }
 
@@ -111,12 +112,13 @@ pub fn read_system_info() -> SystemInfo {
             });
             info.memory_modules = query::<WmiMemory>(
                 &wmi,
-                "SELECT DeviceLocator, Manufacturer, PartNumber, Capacity, \
+                "SELECT DeviceLocator, Manufacturer, PartNumber, Capacity, Speed, \
                  ConfiguredClockSpeed, ConfiguredVoltage FROM Win32_PhysicalMemory",
                 warnings,
             )
             .into_iter()
             .map(|m| MemoryModule {
+                rated_speed: rated_speed(m.speed, m.part_number.as_deref()),
                 slot: clean(m.device_locator),
                 manufacturer: clean(m.manufacturer),
                 part_number: clean(m.part_number),
@@ -226,9 +228,42 @@ fn cpuid() -> CpuInfo {
     info
 }
 
+/// O "Speed" da SMBIOS é a maior velocidade do pente, em MT/s. Com o perfil do kit desligado,
+/// muitas placas-mãe põem ali a velocidade básica. A G.Skill documenta a do kit no código da peça:
+/// F4-3200C16, F5-6000J3038. Das outras marcas, falta fonte para ler o código.
+fn rated_speed(speed: Option<u32>, part_number: Option<&str>) -> Option<u32> {
+    let kit = part_number.and_then(|part| {
+        let part = part.trim();
+        let rest = part.strip_prefix("F4-").or(part.strip_prefix("F5-"))?;
+        let digits = rest.find(|c: char| !c.is_ascii_digit())?;
+        (digits == 4).then(|| rest[..4].parse().ok())?
+    });
+    // 0 e 65535: a placa-mãe não sabe.
+    speed.filter(|s| (1..65_535).contains(s)).max(kit)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rated_speed_comes_from_the_board_or_the_gskill_code() {
+        assert_eq!(
+            rated_speed(Some(2133), Some("F4-3200C16-8GVKB ")),
+            Some(3200)
+        );
+        assert_eq!(
+            rated_speed(Some(4800), Some("F5-6000J3038F16G")),
+            Some(6000)
+        );
+        assert_eq!(
+            rated_speed(Some(3200), Some("CMK8GX4M1E3200C16")),
+            Some(3200)
+        );
+        assert_eq!(rated_speed(Some(2133), Some("F4-19200C15")), Some(2133));
+        assert_eq!(rated_speed(Some(0), Some("F4-32")), None);
+        assert_eq!(rated_speed(None, None), None);
+    }
 
     #[test]
     fn blank_text_is_no_reading() {

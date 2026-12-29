@@ -1,6 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { compare, place, resultText, shortResult, testNumber, type Measure, type Test } from "./comparison.ts";
+import {
+  canTest,
+  canTestBefore,
+  changesOf,
+  compare,
+  limitText,
+  measuresOf,
+  place,
+  resultText,
+  shortResult,
+  testNumber,
+  type Measure,
+  type Test,
+} from "./comparison.ts";
 
 const side = (fps: number[], low: (number | null)[] = [80, 80, 80]): Measure[] =>
   fps.map((average_fps, index) => ({
@@ -57,4 +70,51 @@ test("diferença pequena fica perto na linha", () => {
 test("conta os testes de 1 a 6", () => {
   assert.equal(testNumber(make([], [])), 1);
   assert.equal(testNumber(make(side([1, 2, 3]), side([1, 2]))), 6);
+});
+
+test("o recibo mostra o valor de antes e o de depois", () => {
+  const card: Test = {
+    ...make([], []),
+    what: {
+      kind: "tweaks",
+      list: [{ tweak: "placa-energia", before: { number: 115_000 }, after: { number: 100_000 } }],
+    },
+  };
+  assert.deepEqual(changesOf(card).map(([, value]) => value), ["115 W → 100 W"]);
+  const mode = (closed: string[], priority: boolean): Test => ({
+    ...card,
+    what: { kind: "game-mode", list: { priority, power: false, closed } },
+  });
+  assert.deepEqual(changesOf(mode(["Navegador"], true)), [
+    ["Prioridade do jogo", "Alta"],
+    ["Programa fechado", "Navegador"],
+  ]);
+  assert.deepEqual(changesOf(mode([], false)), [["Modo Jogo", "Nada precisou mudar"]]);
+  // Teste de antes do recibo.
+  assert.deepEqual(changesOf(make([], [])), []);
+});
+
+test("o consumo só aparece quando houve leitura", () => {
+  const old = make(side([1, 2, 3]), side([1, 2, 3]));
+  assert.equal(measuresOf(old).length, 4);
+  const watts = (list: Measure[], value: number) => list.map((one) => ({ ...one, gpu_watts: value }));
+  const read = make(watts(old.without, 114), watts(old.with, 99));
+  assert.equal(measuresOf(read).length, 5);
+  assert.equal(compare(read, "gpu_watts")?.gain, -15);
+});
+
+test("só diz o que segura o FPS quando a leitura deixa claro", () => {
+  const used = (without: number, after: number) => {
+    const at = (value: number) => side([1, 2, 3]).map((one) => ({ ...one, gpu_usage: value }));
+    return limitText(make(at(without), at(after)));
+  };
+  assert.match(used(98, 96)!, /ela segura o FPS/);
+  assert.match(used(60, 85)!, /^Sobrou placa/);
+  assert.equal(used(60, 98), null);
+  assert.equal(limitText(make(side([1, 2, 3]), side([1, 2, 3]))), null);
+});
+
+test("os da placa só são testados depois de aplicados", () => {
+  assert.ok(canTest("placa-energia") && !canTestBefore("placa-energia"));
+  assert.ok(canTestBefore("gravacao"));
 });

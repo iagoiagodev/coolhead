@@ -113,6 +113,9 @@ pub struct SessionStats {
     pub gpu_usage_pct: Option<Range>,
     pub gpu_temperature_c: Option<Range>,
     pub gpu_clock_mhz: Option<Range>,
+    /// Falta nas gravações de antes da 0.15.
+    #[serde(default)]
+    pub gpu_power_w: Option<Range>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -131,6 +134,8 @@ pub struct SessionReading {
     pub gpu_usage_pct: Option<f64>,
     pub gpu_temperature_c: Option<f64>,
     pub gpu_clock_mhz: Option<f64>,
+    #[serde(default)]
+    pub gpu_power_w: Option<f64>,
 }
 
 /// Andamento, para a tela e o painel.
@@ -213,6 +218,7 @@ impl Recording {
             gpu_usage_pct: gpu.and_then(|g| g.usage_pct),
             gpu_temperature_c: gpu.and_then(|g| g.temperature_c),
             gpu_clock_mhz: gpu.and_then(|g| g.core_clock_mhz),
+            gpu_power_w: gpu.and_then(|g| g.power_w),
         });
     }
 
@@ -324,6 +330,7 @@ fn stats(frames: &[f64], readings: &[SessionReading]) -> SessionStats {
         gpu_usage_pct: range(|r| r.gpu_usage_pct),
         gpu_temperature_c: range(|r| r.gpu_temperature_c),
         gpu_clock_mhz: range(|r| r.gpu_clock_mhz),
+        gpu_power_w: range(|r| r.gpu_power_w),
     }
 }
 
@@ -474,6 +481,17 @@ pub(crate) mod tests {
             })
         );
         assert_eq!(stats.cpu_temperature_c, None);
+    }
+
+    #[test]
+    fn recordings_from_before_the_power_reading_still_open() {
+        let mut old = serde_json::to_value(session()).unwrap();
+        let stats = old["summary"]["stats"].as_object_mut().unwrap();
+        assert!(stats.remove("gpu_power_w").is_some());
+        for reading in old["readings"].as_array_mut().unwrap() {
+            reading.as_object_mut().unwrap().remove("gpu_power_w");
+        }
+        assert_eq!(serde_json::from_value::<Session>(old).unwrap(), session());
     }
 
     #[test]

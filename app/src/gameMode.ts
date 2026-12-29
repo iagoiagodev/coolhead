@@ -34,6 +34,16 @@ export interface GameModeInfo {
   problem: string | null;
 }
 
+/** Quem mais usou o processador com o jogo na frente. O espelho de background.rs. */
+export interface InGame {
+  game: string;
+  programs: (Named & { cpu_pct: number; memory_bytes: number | null; can_close: boolean })[];
+}
+
+/** Abaixo de 10%, com uma casa: "8,4% do processador". */
+export const cpuText = (value: number) =>
+  `${value.toLocaleString("pt-BR", { maximumFractionDigits: value < 10 ? 1 : 0 })}% do processador`;
+
 export const PRIORITY: Record<Step, string> = {
   off: "Desligada",
   on: "Ligada agora",

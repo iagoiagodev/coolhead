@@ -14,6 +14,7 @@ import {
   partStatus,
   peak,
   readings,
+  slowMemory,
   toPoint,
   trace,
   visible,
@@ -242,4 +243,18 @@ test("só oferece ligar a leitura quando falta e depois de esperar o serviço", 
   assert.equal(needsService(data, [point(0, 50), toPoint(data)]), true);
   data.fps_state = "ready";
   assert.equal(needsService(data, [point(0, 50), toPoint(data)]), false);
+});
+
+test("avisa da RAM lenta só quando é certo", () => {
+  const module = (configured_speed: number | null, rated_speed: number | null) => ({ configured_speed, rated_speed });
+  assert.deepEqual(slowMemory([module(2133, 3200), module(2133, 3200)]), { now: 2133, rated: 3200 });
+  assert.equal(slowMemory([module(3200, 3200)]), null);
+  assert.equal(slowMemory([module(2666, 2667)]), null);
+  // Metade certa: a placa-mãe informou em MHz.
+  assert.equal(slowMemory([module(1600, 3200)]), null);
+  assert.equal(slowMemory([module(2133, 3200), module(2133, null)]), null);
+  assert.equal(slowMemory([module(null, 3200)]), null);
+  // Um pente mais lento segura o outro.
+  assert.equal(slowMemory([module(2666, 3200), module(2666, 2666)]), null);
+  assert.equal(slowMemory([]), null);
 });

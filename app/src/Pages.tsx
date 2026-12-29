@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { THEMES, useMainGpu, useSystemInfo, type Mode, type Sensors, type Settings } from "./hooks";
-import { boardFacts, degrees, diskFacts, gpuNames, partStatus, trace, untested } from "./logic";
+import { boardFacts, degrees, diskFacts, gpuNames, partStatus, slowMemory, trace, untested } from "./logic";
 import { ConnectAi } from "./ConnectAi";
 import { HotkeySettings } from "./HotkeySettings";
 import { PanelSettings } from "./PanelSettings";
@@ -167,6 +167,7 @@ export function ThisPc(props: { sensors: Sensors; fahrenheit: boolean; openSenso
     parts.filter((part) => part != null && part !== "").join(" ") || "—";
   const size = (bytes: number | null) => (bytes == null ? null : `${Math.round(bytes / GB)} GB`);
 
+  const slow = slowMemory(info?.memory_modules ?? []);
   const groups: [string, [string, string][]][] = info
     ? [
         [
@@ -235,6 +236,15 @@ export function ThisPc(props: { sensors: Sensors; fahrenheit: boolean; openSenso
       </header>
       {!info && (
         <p>{failed ? "Não consegui ler as informações do PC." : "Lendo as informações do PC..."}</p>
+      )}
+      {slow && (
+        <p className="notice">
+          <Icon name="atencao" />
+          <span>
+            Sua memória RAM está a {slow.now} MT/s, mas os pentes anunciam {slow.rated} MT/s. Isso se liga na BIOS, no
+            perfil XMP ou EXPO, se o processador e a placa-mãe aceitarem. O Coolhead não mexe na BIOS.
+          </span>
+        </p>
       )}
       <MainGpu gpus={sensors.data?.gpus ?? []} />
       <div className="specs">

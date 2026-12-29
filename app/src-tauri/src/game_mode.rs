@@ -82,6 +82,27 @@ struct Stopped {
     state: Stop,
 }
 
+/// O que ficou diferente de verdade: o que já estava assim não conta.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Did {
+    priority: bool,
+    power: bool,
+    closed: Vec<String>,
+}
+
+impl Did {
+    /// Um programa fechado no primeiro teste pode já não estar aberto no segundo.
+    pub fn join(&mut self, more: Did) {
+        self.priority |= more.priority;
+        self.power |= more.power;
+        for name in more.closed {
+            if !self.closed.contains(&name) {
+                self.closed.push(name);
+            }
+        }
+    }
+}
+
 /// O que está mudado agora, com o valor de antes.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Active {
@@ -252,6 +273,11 @@ impl GameMode {
         self.wake.notify_all();
     }
 
+    pub fn open_games(&self) -> Vec<Named> {
+        let shared = self.lock();
+        shared.open.iter().map(|open| open.game.clone()).collect()
+    }
+
     pub fn set_test(&self, test: Option<(PathBuf, bool)>) {
         self.lock().test = test;
         self.wake.notify_all();
@@ -265,6 +291,18 @@ impl GameMode {
             return None;
         }
         Some(active.is_some_and(|active| same_program(&active.game.path, path)))
+    }
+
+    /// O que ele mudou no jogo aberto, para o recibo do teste.
+    pub fn did(&self) -> Option<Did> {
+        let shared = self.lock();
+        let active = shared.saved.active.as_ref()?;
+        let closed = active.programs.iter().filter(|p| p.state == Stop::Closed);
+        Some(Did {
+            priority: active.priority == Step::On,
+            power: active.power == Step::On,
+            closed: closed.map(|program| program.name.clone()).collect(),
+        })
     }
 
     /// Ao fechar o app: quem chama espera a thread, que desfaz antes de sair.
@@ -553,7 +591,7 @@ fn restore_plan(before: &str) -> anyhow::Result<()> {
 }
 
 /// Nunca o Windows, antivírus, anti-cheat, driver ou o próprio Coolhead.
-fn can_close(path: &Path, limits: &OffLimits) -> bool {
+pub fn can_close(path: &Path, limits: &OffLimits) -> bool {
     let text = key(path);
     let own = std::env::current_exe()
         .ok()

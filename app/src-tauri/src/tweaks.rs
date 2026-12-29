@@ -9,7 +9,7 @@ use pcmon_tweaks::guard::{self, Signals};
 use pcmon_tweaks::watch::{self, End};
 use pcmon_tweaks::{Answer, Entry, Journal, Machine, Order, Outcome, Status, Tweak};
 use pcmon_tweaks::{Value, WATCH_READY, system, user};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 
 use crate::permission::{self, Started};
@@ -232,6 +232,14 @@ pub struct TweaksInfo {
     recovered: bool,
 }
 
+/// Um ajuste ligado, para o recibo do teste.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Changed {
+    pub tweak: Tweak,
+    pub before: Value,
+    pub after: Value,
+}
+
 /// O registro fica aberto depois da primeira leitura. A trava faz um pedido esperar o outro.
 pub struct Tweaks {
     path: PathBuf,
@@ -288,6 +296,32 @@ impl Tweaks {
             .map(|status| (!status.changed).then_some(status.on));
         let first = states.next()??;
         states.all(|state| state == Some(first)).then_some(first)
+    }
+
+    /// O valor de antes e o de agora de cada ajuste ligado da lista. `None` se falta algum ou se
+    /// um deles pode não valer mais.
+    pub fn changed(&self, list: &[Tweak]) -> Option<Vec<Changed>> {
+        let status = self.status()?;
+        let sure = |tweak: &Tweak| {
+            let mut status = status.iter();
+            status.any(|s| s.tweak == *tweak && s.on && !s.changed && !s.unsure)
+        };
+        if !list.iter().all(sure) {
+            return None;
+        }
+        let open = self.open.lock().unwrap_or_else(|error| error.into_inner());
+        let (journal, _) = open.as_ref()?;
+        list.iter()
+            .map(|tweak| {
+                // Do mais novo para o mais antigo: o primeiro é o que vale.
+                let entry = journal.entries().find(|entry| entry.tweak == *tweak)?;
+                Some(Changed {
+                    tweak: *tweak,
+                    before: entry.before,
+                    after: entry.after,
+                })
+            })
+            .collect()
     }
 
     /// A pessoa já confirmou na tela.

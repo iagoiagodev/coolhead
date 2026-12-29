@@ -5,6 +5,12 @@ import { DEMO } from "./useBench";
 const SEEN_KEY = "coolhead-novidades";
 /** O que mudou em cada versão, em até quatro linhas. */
 const NEWS: Record<string, string[]> = {
+  "0.15.0": [
+    "Testar FPS no jogo mostra o que mudou, o consumo da placa e, quando dá para saber, se é ela que segura o FPS.",
+    "O limite de energia e o teto de clock da placa também entram nesse teste.",
+    "Modo Jogo: veja quais programas mais usaram o processador durante o jogo.",
+    "Meu PC avisa quando a memória RAM está abaixo da velocidade que ela anuncia.",
+  ],
   "0.14.0": [
     "Placa NVIDIA: agora dá para baixar o limite de energia e pôr um teto de clock, em Otimizações, Avançado.",
     "Menos calor, consumo e barulho. Em jogo pesado, pode perder um pouco de desempenho.",

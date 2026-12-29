@@ -277,6 +277,8 @@ pub struct MemoryModule {
     pub capacity_bytes: Option<u64>,
     /// Velocidade em uso, em MT/s.
     pub configured_speed: Option<u32>,
+    /// A maior que o pente anuncia, em MT/s.
+    pub rated_speed: Option<u32>,
     pub voltage_mv: Option<u32>,
 }
 

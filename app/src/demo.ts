@@ -14,7 +14,7 @@ import type { AiApp, AiInfo } from "./ai";
 import type { Now, Played, SessionsInfo } from "./played";
 import type { Snapshot, SystemInfo } from "./types";
 import type { ComparisonInfo, Measure, Test } from "./comparison";
-import type { GameModeInfo, Program } from "./gameMode";
+import type { GameModeInfo, InGame, Program } from "./gameMode";
 import type { Found, StartupInfo } from "./maintenance";
 import type { Entry, TweakId, TweaksInfo, TweakStatus } from "./tweaks";
 import type { BenchInfo, BenchPc } from "./useBench";
@@ -493,7 +493,8 @@ export const EXAMPLE_INFO: SystemInfo = {
     manufacturer: null,
     part_number: null,
     capacity_bytes: 8 * 2 ** 30,
-    configured_speed: 3200,
+    configured_speed: 2133,
+    rated_speed: 3200,
     voltage_mv: null,
   })),
   gpus: [
@@ -710,32 +711,64 @@ export function demoGameMode(state: string): GameModeInfo {
     problem: null,
   };
 }
+/** `?fundo=`: vazio, livre. */
+export const demoBackground = (state: string): InGame | null => {
+  if (state === "vazio") return null;
+  const heavy = (name: string, cpu_pct: number, can_close: boolean) => ({
+    path: `C:\\Exemplo\\${name}.exe`,
+    name,
+    cpu_pct,
+    memory_bytes: 2 ** 30,
+    can_close,
+  });
+  return {
+    game: "Jogo de exemplo",
+    programs:
+      state === "livre"
+        ? []
+        : [heavy("Gravador", 8.4, true), heavy("Antivírus de exemplo", 3.1, false), heavy("Música", 1.2, true)],
+  };
+};
 export const demoPrograms = (): Program[] =>
   demoGameMode("").programs.map((program) => ({ ...program, name: `${program.name} 2`, path: `${program.path}2` }));
 
 /** `?comparar=`: andamento, ajuste, pronto, igual. */
 export function demoComparison(state: string): ComparisonInfo {
-  const side = (fps: number[], low: number[], lowest: number[], heat: number[]): Measure[] =>
+  const side = (
+    fps: number[],
+    low: number[],
+    lowest: number[],
+    heat: number[],
+    watts: number[],
+    usage: number,
+  ): Measure[] =>
     fps.map((average_fps, index) => ({
       average_fps,
       low_1pct_fps: low[index],
       low_01pct_fps: lowest[index],
       gpu_celsius: heat[index],
+      gpu_watts: watts[index],
+      gpu_usage: usage,
     }));
   const test: Test = {
     id: Date.now() - 1_200_000,
     subject: { kind: "game-mode" },
     game: { path: "C:\\Exemplo\\jogo.exe", name: "Jogo de exemplo" },
     with_first: false,
-    without: side([117, 118, 119], [82, 84, 86], [48, 52, 56], [67, 68, 69]),
-    with: side([126, 127, 128], [90, 92, 94], [50, 54, 58], [68, 69, 70]),
+    without: side([117, 118, 119], [82, 84, 86], [48, 52, 56], [67, 68, 69], [104, 105, 107], 78),
+    with: side([126, 127, 128], [90, 92, 94], [50, 54, 58], [68, 69, 70], [106, 108, 109], 82),
+    what: { kind: "game-mode", list: { priority: true, power: true, closed: ["Navegador", "Loja de jogos"] } },
   };
   const same: Test = {
     ...test,
     id: test.id - 9_000_000,
-    subject: { kind: "tweaks", tweaks: ["gravacao"] },
-    without: side([116, 118, 120], [82, 84, 86], [48, 52, 56], [67, 68, 69]),
-    with: side([117, 119, 121], [81, 84, 87], [49, 53, 57], [68, 68, 68]),
+    subject: { kind: "tweaks", tweaks: ["placa-energia"] },
+    without: side([116, 118, 120], [82, 84, 86], [48, 52, 56], [67, 68, 69], [113, 114, 115], 98),
+    with: side([115, 117, 119], [81, 84, 87], [49, 53, 57], [62, 63, 64], [98, 99, 100], 98),
+    what: {
+      kind: "tweaks",
+      list: [{ tweak: "placa-energia", before: { number: 115_000 }, after: { number: 100_000 } }],
+    },
   };
   const quiet: ComparisonInfo = { open: null, next: null, now: null, done: [], note: null };
   if (state === "andamento") {
@@ -743,5 +776,5 @@ export function demoComparison(state: string): ComparisonInfo {
     return { ...quiet, open, next: false, now: false, done: [same] };
   }
   if (state === "ajuste") return { ...quiet, open: { ...same, with: [] }, next: true, now: false };
-  return state === "pronto" ? { ...quiet, done: [test, same] } : quiet;
+  return state === "pronto" || state === "igual" ? { ...quiet, done: state === "igual" ? [same, test] : [test, same] } : quiet;
 }

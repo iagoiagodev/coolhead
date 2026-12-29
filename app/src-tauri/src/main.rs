@@ -2,6 +2,7 @@
 
 mod admin;
 mod ai;
+mod background;
 mod comparison;
 mod floating;
 mod game_mode;
@@ -239,6 +240,7 @@ fn main() {
             game_mode::set_game_mode_game,
             game_mode::set_game_mode_program,
             game_mode::undo_game_mode,
+            background::background_info,
             comparison::comparison_info,
             comparison::start_comparison,
             comparison::cancel_comparison,
@@ -298,6 +300,7 @@ fn main() {
             let data = app.path().app_data_dir()?;
             let (mode, playing) = game_mode::open(&data, Arc::clone(&panel));
             app.manage(Arc::clone(&mode));
+            app.manage(background::open(Arc::clone(&mode)));
             let comparisons = comparison::open(&data, Arc::clone(&mode), Arc::clone(&tweaks));
             app.manage(Arc::clone(&comparisons));
             let tuning = (tweaks, Arc::clone(&comparisons));

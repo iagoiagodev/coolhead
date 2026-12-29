@@ -359,7 +359,7 @@ O código fica em `crates/pcmon-tweaks`.
     ele recusa antes de mexer.
   - O teste não prova que todo jogo vai ficar estável. A tela diz isso.
   - Memória de vídeo ficou de fora: ela pode corrigir erros em silêncio, e a imagem certa não provaria nada. O que falta
-    estudar está em [Próxima versão](#próxima-versão-mais-fps).
+    estudar está em [Mais FPS](#mais-fps).
 - Inicialização: usa a mesma chave do Gerenciador de Tarefas (`Explorer\StartupApproved`), que não tem documentação da
   Microsoft. Os de todas as contas passam pelo `coolhead-ajustes`, com confirmação. O valor de antes fica guardado, mas
   não cria ponto de restauração.
@@ -554,26 +554,42 @@ Quem quiser usar tem a ferramenta da própria AMD, o Ryzen Master, que
 [faz isso em computadores de mesa com Ryzen 5000](https://www.amd.com/content/dam/amd/en/documents/products/software-tools/faq-curve-optimizer.pdf),
 ou a BIOS. O risco e a garantia são os mesmos. Reavaliar só se a AMD publicar a função ou a documentação dos comandos.
 
-## Próxima versão: mais FPS
+## Mais FPS
 
-Só plano, nada feito. O foco é FPS, não economia: o limite de energia e o teto de clock continuam na tela, mas não ajudam
+O foco é FPS, não economia: o limite de energia e o teto de clock continuam na tela, mas não ajudam
 nisso. Nenhum número abaixo é promessa. Cada ganho é medido com o Testar FPS no jogo, e "Sem diferença" é uma resposta
 válida.
+
+**Pronto na 0.15.0:**
+
+- O resultado do Testar FPS no jogo é um recibo: o que mudou, com o valor de antes e o de depois, e só o que foi medido
+  (FPS médio, 1% e 0,1% mais lentos, temperatura e consumo da placa). O botão de desligar fica na mesma tela. Se o valor
+  do ajuste mudar no meio, o teste é recusado, para não misturar duas coisas.
+- O limite de energia e o teto de clock da placa também podem ser testados assim.
+- Quem segura o FPS: com a placa em 95% ou mais nas seis gravações, a tela diz que é ela. Com 85% ou menos em todas, diz
+  que sobrou placa. No meio disso, não diz nada. As duas faixas são escolha nossa.
+- Modo Jogo: os programas de fundo que mais usaram o processador, só com o jogo na frente. A lista não fecha nada sozinha.
+- Meu PC: aviso de memória RAM abaixo do que o pente anuncia. O Coolhead não mexe na BIOS.
 
 **Placa de vídeo: é onde há mais a ganhar.** O limite de energia da RTX 4060 testada já vem no máximo (115 W).
 
 1. **Clock a mais.** Pronto e desligado. Primeiro, a [rodada final pela tela](TESTES-REAIS.md); depois, liberar. A faixa
    continua de 15 a 90 MHz, com teste a cada passo. Num teste, +100 MHz e mais energia deram
    [2% num jogo](https://www.tomshardware.com/news/to-no-ones-surprise-the-rtx-4060-is-an-unimpressive-overclocker).
-2. **Clock da memória de vídeo, a estudar.** O caminho é o mesmo, `nvmlDeviceSetClockOffsets` com o tipo memória
-   ([NVML](https://github.com/NVIDIA/go-nvml/blob/main/gen/nvml/nvml.h)), e pede administrador. O vigia, o Desfazer e a
-   volta automática também seriam os mesmos. Um guia que levou núcleo, memória e a curva de voltagem ao extremo teve de
+2. **Clock da memória de vídeo: estudo.** O app não usa e não oferece. O caminho é `nvmlDeviceSetClockOffsets` com o tipo
+   memória ([NVML](https://github.com/NVIDIA/go-nvml/blob/main/gen/nvml/nvml.h)), e pede administrador. Um guia que levou
+   núcleo, memória e a curva de voltagem ao extremo teve de
    [6,5% a 10% em três jogos](https://en.overclocking.com/tweak-league-tutorial-overclock-your-rtx-4060-and-get-10-fps/),
-   e avisa que esse ajuste perde estabilidade. Aqui a faixa será bem menor, e o ganho também. Antes de escrever código:
-   - Conferir na placa quanto o clock lido sobe para cada MHz pedido. A documentação não explica.
-   - Criar um teste que mede a velocidade da memória e confere os dados. Se um passo ficar mais lento que o anterior, volta:
-     pode ser a memória repetindo leituras com erro. Falta confirmar na NVIDIA se a GDDR6 da RTX 4060 faz isso.
-   - Definir a faixa curta e o passo, e testar a memória sozinha antes de juntar com o clock.
+   e avisa que esse ajuste perde estabilidade. Aqui a faixa será bem menor, e o ganho também.
+   - Pronto: um teste (`crates/pcmon-bench/src/vram.rs`) que grava e confere metade da memória livre, até 4 GB, conta os
+     bits errados e mede a velocidade. Não muda ajuste nenhum. A regra para um passo ficar: nenhum erro e no máximo 2%
+     mais lento que o anterior. Ficar mais lento pode ser a memória repetindo leituras com erro. O
+     [Notebookcheck](https://www.notebookcheck.net/Nvidia-GeForce-RTX-5090-departs-from-RTX-3090-Ti-and-RTX-4090-flagship-tradition-drops-VRAM-ECC-for-pro-workloads.958141.0.html)
+     diz que a GDDR6 faz isso. Não achamos um texto da NVIDIA sobre a RTX 4060.
+   - Falta saber quanto o clock lido sobe para cada MHz pedido. Num
+     [fórum da NVIDIA](https://forums.developer.nvidia.com/t/nvmldevicegetminmaxclockofpstate-nvmldevicesetclockoffsets-issues/318332),
+     um usuário manda o dobro do valor, e ninguém da empresa explica. Só medindo na placa.
+   - Falta definir a faixa curta e o passo, e testar a memória sozinha antes de juntar com o clock.
    - A RTX 4060 testada não informa a temperatura da memória. O corte por calor usaria só a do chip, e a tela diria isso.
 3. **Ventoinha.** Não dá FPS sozinha. Ajuda se o calor estiver segurando o clock.
 
@@ -581,19 +597,46 @@ válida.
 
 | Caminho | Ganho | Decisão |
 |---|---|---|
-| Prioridade do jogo, plano de energia e fechar programas pesados (Modo Jogo) | Pode ajudar quando outro programa disputa o processador. Sem isso, espere pouco ou nada | Já existe. Mostrar quem mais usa o processador durante o jogo e oferecer medir |
+| Prioridade do jogo, plano de energia e fechar programas pesados (Modo Jogo) | Pode ajudar quando outro programa disputa o processador. Sem isso, espere pouco ou nada | Feito, com a lista de quem mais usa o processador durante o jogo |
 | PBO, que deixa o processador passar do limite de fábrica | [2% em jogos num 5600](https://www.techpowerup.com/review/amd-ryzen-5-5600/22.html), com uma RTX 3080 | Fora. A [AMD diz](https://www.amd.com/en/products/software/ryzen-master.html) que o uso tira a garantia |
 | Clock fixo em todos os núcleos | O mesmo teste chegou a 4,6 GHz, contra 4,4 GHz de fábrica, gastando bem mais | Fora: mexe na voltagem |
 | Curve Optimizer | Não medido por nós | Fora. Ver [a avaliação](#curve-optimizer-avaliação) |
-| Memória RAM abaixo da velocidade do kit | Muda de PC para PC | Só avisar. Corrigir é na BIOS, com a pessoa |
+| Memória RAM abaixo da velocidade do kit | Muda de PC para PC | Feito: só avisa. Corrigir é na BIOS, com a pessoa |
 | Desligar a Integridade da memória do Windows | [Uns 3% num Ryzen 7 5800X](https://www.tomshardware.com/news/windows-11-gaming-benchmarks-performance-vbs-hvci-security) | Fora: é proteção do Windows |
 
-**Primeiro, saber quem segura o FPS.** Se a placa fica perto de 100% no jogo, o ganho vem dela, e mexer no processador muda
-pouco. Se ela fica folgada, sem limite de FPS nem sincronia vertical, quem segura costuma ser o processador ou o próprio
-jogo. O Coolhead já lê esses números: falta dizer isso em palavras simples no resultado do Testar FPS no jogo.
+**Velocidade da RAM.** O Windows informa a velocidade em uso e a que o pente declara
+([Win32_PhysicalMemory](https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-physicalmemory),
+[SMBIOS 3.7, tipo 17](https://www.dmtf.org/sites/default/files/standards/documents/DSP0134_3.7.0.pdf)). Um pente com XMP ou
+EXPO pode declarar só a velocidade básica. Por isso também lemos o código da peça da G.Skill, que
+[traz a velocidade](https://www.gskill.com/faq). Corsair, Kingston e outras: só o que o pente declara, então pode faltar
+aviso.
 
-Ordem: rodada final do clock e da ventoinha; liberar os dois; aviso de quem segura o FPS; estudo da memória de vídeo, com um
+Ordem: [rodada final](TESTES-REAIS.md) do clock e da ventoinha; liberar os dois; medir o ajuste da memória de vídeo, com um
 sim específico antes de cada escrita na placa. Fora: BIOS, PBO e voltagem.
+
+## Assinatura do programa
+
+Só pesquisa, de dezembro de 2026. Nada foi contratado. Sem assinatura, o Windows avisa que não conhece o programa.
+
+| Opção | Custo | Para este projeto |
+|---|---|---|
+| [SignPath Foundation](https://signpath.org/terms) | Grátis | **Primeira escolha.** O nome que aparece é o da fundação |
+| [Certum, na nuvem](https://shop.certum.eu/open-source-code-signing-on-simplysign.html) | 49 euros | Plano B. Mostra o nome real de quem assina |
+| [Certum, com cartão próprio](https://shop.certum.eu/open-source-code-signing-code.html) | 25 euros, mais cartão e leitor | Pior: precisa do cartão ligado ao PC |
+| [Azure Artifact Signing](https://learn.microsoft.com/en-us/azure/artifact-signing/quickstart) | Uns 10 dólares por mês | Não atende o Brasil |
+| [Certificado comum (OV ou EV)](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/code-signing-options) | De 150 a mais de 400 dólares por ano | Caro, e o EV não tira mais o aviso na hora |
+| [Microsoft Store, em MSIX](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/code-signing-options) | Grátis | Única sem aviso. O serviço e o ajudante de administrador podem não caber: falta estudar |
+
+- **Nenhuma assinatura fora da Store tira o aviso na hora.** A reputação
+  [pode levar semanas e centenas de instalações](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation),
+  sempre com a mesma identidade.
+- A SignPath pede licença aberta, nada de componente fechado, reputação que dê para conferir, verificação em duas etapas,
+  desinstalação e uma página com a regra de assinatura. Ela também [compila a partir do
+  repositório](https://signpath.io/product/open-source): hoje o instalador é montado num PC, então isso teria de ir para o
+  GitHub Actions. O projeto é novo, e a reputação pode ser o motivo de um não.
+
+Recomendação: levar a montagem para o GitHub Actions e pedir a SignPath. Se ela recusar, decidir se vale pagar a Certum e
+mostrar o nome. A inscrição é do dono do projeto.
 
 ## Conectar IA (MCP)
 
@@ -667,6 +710,6 @@ muda de estado no topo quando há teste rodando ou peça quente. Tudo usa leitur
 9. Otimizações do Windows, limite de energia e teto de clock da placa (feito; o clock a mais e a ventoinha estão prontos e
    desligados, falta [prová-los](TESTES-REAIS.md)).
 10. Conectar IA: leitura, pedido de teste e plano de ajustes do Windows (feito).
-11. [Mais FPS](#próxima-versão-mais-fps): só plano.
+11. [Mais FPS](#mais-fps): recibo, processador e RAM feitos; clock a mais e memória de vídeo faltam.
 
 As telas das etapas 4 a 7 dependem de desenho aprovado. O núcleo de cada uma pode ser feito antes.

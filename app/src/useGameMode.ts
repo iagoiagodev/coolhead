@@ -1,10 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useState } from "react";
 import type { ComparisonInfo, Subject } from "./comparison";
-import type { GameModeInfo, Named, Program } from "./gameMode";
+import type { GameModeInfo, InGame, Named, Program } from "./gameMode";
 import { DEMO } from "./useBench";
 
 const EVERY_MS = 2000;
+const BACKGROUND_MS = 10_000;
 
 /** Lê, e continua lendo enquanto `live`. `demo` é o exemplo fora do app. */
 function useLive<T>(command: string, live: boolean, demo: () => Promise<T>) {
@@ -43,9 +44,23 @@ export function useGameMode(live: boolean) {
   const { info, problem, send } = useLive<GameModeInfo>("game_mode_info", live, async () =>
     (await import("./demo")).demoGameMode(query("modo")),
   );
+  const [background, setBackground] = useState<InGame | null>(null);
+  useEffect(() => {
+    if (!live) return;
+    const load = async () =>
+      setBackground(
+        DEMO
+          ? (await import("./demo")).demoBackground(query("fundo"))
+          : await invoke<InGame | null>("background_info").catch(() => null),
+      );
+    void load();
+    const timer = setInterval(() => void load(), BACKGROUND_MS);
+    return () => clearInterval(timer);
+  }, [live]);
   return {
     info,
     problem,
+    background,
     set: (part: "all" | "priority" | "power", on: boolean) => send("set_game_mode", { part, on }),
     setGame: ({ path, name }: Named, on: boolean) => send("set_game_mode_game", { game: { path, name }, on }),
     /** `null` tira da lista. */

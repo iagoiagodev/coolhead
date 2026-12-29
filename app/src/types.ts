@@ -117,6 +117,7 @@ export interface SystemInfo {
     part_number: Text;
     capacity_bytes: Reading;
     configured_speed: Reading;
+    rated_speed: Reading;
     voltage_mv: Reading;
   }[];
   gpus: {

@@ -3,6 +3,34 @@
 As máquinas de nuvem não têm placa NVIDIA nem jogos. O que está aqui fica desligado, ou marcado como experimental, até
 alguém fazer estes testes e anotar o resultado.
 
+## Tudo numa rodada só
+
+Umas 2 horas, com a pessoa clicando. Dá para parar entre uma parte e outra. Antes: trabalho salvo, jogos, MSI Afterburner e
+parecidos fechados. A imagem pode piscar, e o PC pode travar ou reiniciar.
+
+| Parte | Tempo | O que fazer |
+|---|---|---|
+| 1. Memória da placa, sem mudar nada | 5 min | [A conferência](#memória-da-placa-de-vídeo), com a placa de fábrica |
+| 2. Clock a mais e ventoinha | 45 min | [Os 7 passos](#clock-a-mais-e-ventoinha-da-placa-nvidia), na versão de teste. É a parte que libera os dois |
+| 3. Limite de energia, teto de clock e overlay em DirectX 12 | 45 min | [Os 6 passos](#limite-de-energia-e-teto-de-clock), no Coolhead publicado. A partida de 20 minutos do passo 2 também serve para [o overlay](#overlay-dentro-do-jogo-em-directx-12-e-vulkan) |
+| 4. Overlay em Vulkan | 25 min | Os mesmos passos do overlay, num jogo em Vulkan. Pode ficar para outro dia |
+
+Entre as partes 2 e 3, desfaça tudo e feche a versão de teste pelo Sair do ícone.
+
+## Memória da placa de vídeo
+
+Só confere e mede. Não muda nenhum ajuste e não pede administrador, mas usa a placa no máximo por 1 minuto de cada vez. Feche
+os jogos. Com `cargo build --release --locked -p pcmon-cli`, rode três vezes seguidas:
+
+```powershell
+target\release\pcmon-cli.exe vram 60
+```
+
+Esperado: 0 bits errados nas três, e a velocidade variando menos de 2% entre elas. Se variar mais, a regra do teste precisa
+mudar antes de qualquer ajuste. Um bit errado com a placa de fábrica é sinal de problema na placa: pare aqui.
+
+Medir quanto o clock da memória sobe para cada MHz pedido escreve na placa. Fica para depois, com um sim só para isso.
+
 ## Limite de energia e teto de clock
 
 Feito numa RTX 4060, sem carga pesada, direto no `coolhead-ajustes`, lendo a placa com o `nvidia-smi`. Passou, e por isso

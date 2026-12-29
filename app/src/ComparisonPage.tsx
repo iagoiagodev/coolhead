@@ -1,7 +1,9 @@
 import { useState, type CSSProperties } from "react";
 import {
+  changesOf,
   compare,
-  MEASURES,
+  limitText,
+  measuresOf,
   PER_SIDE,
   place,
   resultText,
@@ -114,6 +116,8 @@ export function Result(props: {
   const { test, back, choices } = props;
   const [undo, keep] = choices;
   const average = compare(test, "average_fps");
+  const changes = changesOf(test);
+  const limit = limitText(test);
   return (
     <>
       <Head test={test} back={back} action={["Testar de novo", props.again]} />
@@ -128,15 +132,29 @@ export function Result(props: {
             </p>
           )}
           <p>{resultText(test)}</p>
+          {changes.length > 0 && (
+            <div className="receipt">
+              <h3>O que mudou</h3>
+              <dl>
+                {changes.map(([name, value]) => (
+                  <div key={name}>
+                    <dt>{name}</dt>
+                    <dd>{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          )}
+          {limit && <p className="limit">{limit}</p>}
         </div>
         <div className="lines">
           <Legend names={sideNames(test.subject)} />
           <ul>
-            {MEASURES.map(([measure, name], order) => (
+            {measuresOf(test).map(([measure, name, unit], order) => (
               <Line
                 key={measure}
                 name={name}
-                unit={measure === "gpu_celsius" ? " °C" : ""}
+                unit={unit}
                 measure={measure}
                 compared={compare(test, measure)}
                 order={order}

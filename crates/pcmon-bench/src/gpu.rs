@@ -20,6 +20,7 @@ use windows::core::{Interface, PCSTR, s};
 use crate::Score;
 use crate::probe::{CHART_POINTS, Phase, Probe, SLICES, Window, worst_slices};
 
+const SCENE: &str = include_str!("scene.hlsl");
 const WIDTH: u32 = 1920;
 const HEIGHT: u32 = 1080;
 const SHADOW: u32 = 4096;
@@ -108,7 +109,7 @@ pub fn is_steady(vendor: u32, duration: Duration) -> Result<bool> {
 
 /// A placa mais forte do PC, ou a mais forte de um fabricante. O desenho por software do Windows
 /// não conta.
-fn best_adapter(vendor: Option<u32>) -> Result<(IDXGIAdapter1, String)> {
+pub fn best_adapter(vendor: Option<u32>) -> Result<(IDXGIAdapter1, String)> {
     // SAFETY: chamadas COM comuns, com ponteiros que a biblioteca controla.
     unsafe {
         let factory: IDXGIFactory6 = CreateDXGIFactory1()?;
@@ -186,13 +187,13 @@ impl Scene {
             let context = context.context("DirectX sem placa")?;
 
             let vertex = |entry| -> Result<ID3D11VertexShader> {
-                let code = compile(entry, s!("vs_5_0"))?;
+                let code = compile(SCENE, entry, s!("vs_5_0"))?;
                 let mut shader = None;
                 device.CreateVertexShader(bytes(&code), None, Some(&mut shader))?;
                 shader.context("sombreador vazio")
             };
             let pixel = |entry| -> Result<ID3D11PixelShader> {
-                let code = compile(entry, s!("ps_5_0"))?;
+                let code = compile(SCENE, entry, s!("ps_5_0"))?;
                 let mut shader = None;
                 device.CreatePixelShader(bytes(&code), None, Some(&mut shader))?;
                 shader.context("sombreador vazio")
@@ -513,15 +514,14 @@ fn texture(
     texture.context("imagem não criada")
 }
 
-fn compile(entry: PCSTR, model: PCSTR) -> Result<ID3DBlob> {
-    const SOURCE: &str = include_str!("scene.hlsl");
+pub fn compile(source: &str, entry: PCSTR, model: PCSTR) -> Result<ID3DBlob> {
     let (mut code, mut problem) = (None, None);
     // SAFETY: o texto e as saídas vivem durante a chamada.
     let result = unsafe {
         D3DCompile(
-            SOURCE.as_ptr().cast(),
-            SOURCE.len(),
-            s!("scene.hlsl"),
+            source.as_ptr().cast(),
+            source.len(),
+            None,
             None,
             None,
             entry,
@@ -535,12 +535,15 @@ fn compile(entry: PCSTR, model: PCSTR) -> Result<ID3DBlob> {
     if let Err(error) = result {
         // SAFETY: a mensagem é do compilador e vive até o fim deste bloco.
         let text = problem.map(|p| unsafe { String::from_utf8_lossy(bytes(&p)).into_owned() });
-        bail!("montar a cena: {}", text.unwrap_or(error.to_string()));
+        bail!(
+            "montar o programa da placa: {}",
+            text.unwrap_or(error.to_string())
+        );
     }
-    code.context("cena vazia")
+    code.context("programa da placa vazio")
 }
 
-unsafe fn bytes(blob: &ID3DBlob) -> &[u8] {
+pub unsafe fn bytes(blob: &ID3DBlob) -> &[u8] {
     // SAFETY: o bloco pertence a `blob`, que vive tanto quanto a fatia.
     unsafe {
         std::slice::from_raw_parts(blob.GetBufferPointer().cast::<u8>(), blob.GetBufferSize())

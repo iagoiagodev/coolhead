@@ -4263,6 +4263,7 @@ kbd {
   gap: 18px;
 }
 .mode .pair > .card,
+.mode .busiest,
 .mode .games-on {
   min-width: 0;
   padding: 18px 28px 8px;
@@ -4410,6 +4411,32 @@ kbd {
   font-size: 52px;
   letter-spacing: -0.04em;
   line-height: 54px;
+}
+.receipt {
+  align-self: stretch;
+  padding-top: 12px;
+  border-top: 1px solid var(--linha);
+}
+.receipt h3 {
+  margin: 0 0 8px;
+  font-size: 16px;
+  font-weight: 600;
+}
+.receipt dl {
+  display: grid;
+  gap: 8px;
+  overflow-y: auto;
+  max-height: 180px;
+  margin: 0;
+}
+.receipt dt,
+.versus .limit {
+  color: var(--apoio);
+  font-size: 15px;
+}
+.receipt dd {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 .versus .legend {
   display: flex;

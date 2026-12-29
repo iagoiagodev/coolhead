@@ -27,14 +27,17 @@ computador": clique em Mais informações e em Executar assim mesmo. Depois de i
   no [plano](docs/PLANO.md). Com uma placa NVIDIA, também dá para baixar o limite de energia e pôr um teto de clock:
   menos calor, consumo e barulho, com possível perda pequena de desempenho.
 - **Modo Jogo:** quando um jogo escolhido abre, põe prioridade alta e o plano de alto desempenho e pede para fechar os
-  programas que você marcou. Desfaz tudo quando o jogo fecha. Vem desligado.
+  programas que você marcou. Desfaz tudo quando o jogo fecha. Vem desligado. Também mostra quais programas mais usaram o
+  processador durante o jogo.
 - **Testar FPS no jogo:** mede com e sem a mudança, em três gravações de 1 minuto de cada jeito, no seu jogo.
-  Se os números se misturam, diz "Sem diferença".
+  Mostra o que mudou, FPS, temperatura e consumo da placa, com o botão de desligar. Se os números se misturam, diz
+  "Sem diferença".
 - **Inicialização e Limpeza:** desliga e religa o que abre junto com o Windows, sem desinstalar, e apaga arquivos
   temporários sem uso há mais de 7 dias, depois de mostrar a lista. A limpeza não dá para desfazer.
 - **Perto do relógio:** minimizar guarda o Coolhead ao lado do relógio, ainda lendo tudo. Clique no ícone para abrir; o
   botão direito mostra o overlay e Sair. O X fecha de verdade.
-- **Meu PC:** processador, placa-mãe, BIOS, memória, placa de vídeo e discos.
+- **Meu PC:** processador, placa-mãe, BIOS, memória, placa de vídeo e discos. Avisa quando a memória RAM está abaixo da
+  velocidade que ela anuncia.
 - **Sem invenção:** sensor sem leitura aparece sem leitura e diz o motivo, nunca com zero ou estimativa.
 - **Overlay no jogo (experimental):** FPS, média, 1% e 0,1% low e temperaturas, em cinco estilos, com
   atalhos. Jogos de 64 bits em DirectX 11, DirectX 12 ou Vulkan. Desligado por padrão e recusado em jogo com anti-cheat.
@@ -83,7 +86,9 @@ O que falta está no [plano](docs/PLANO.md).
   [PresentMon](https://github.com/GameTechDev/PresentMon) da Intel, saúde dos discos, processador e placa-mãe. Ele só
   envia números ao app, não recebe comandos e fica parado com o app fechado.
 - O processador e a placa-mãe usam o driver [PawnIO](https://pawnio.eu), instalado só em PCs com AMD Ryzen ou com um
-  Intel que o Coolhead sabe ler. O Coolhead não muda ventoinha, tensão nem velocidade.
+  Intel que o Coolhead sabe ler. Por ele, o Coolhead só lê: não muda nada no processador nem na placa-mãe.
+- Na placa de vídeo NVIDIA, e só depois da sua confirmação, o Coolhead pode baixar o limite de energia e pôr um teto de
+  clock. Os dois têm Desfazer. Ele não aumenta o clock e não muda tensão nem ventoinha.
 - O serviço liga e se atualiza quando o Coolhead abre como administrador. Quem desmarca a leitura no instalador fica
   sem ele, até ligar pelo app.
 - Links, programas de IA e o que o Modo Jogo reabre abrem com a sua permissão comum, não como administrador.

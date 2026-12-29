@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { capital } from "./bench";
-import { allOn, canTest, shortResult, subjectTitle, testNumber, type Subject, type Test } from "./comparison";
+import { allOn, canTest, canTestBefore, shortResult, subjectTitle, testNumber, type Subject, type Test } from "./comparison";
 import { Result, Running, StartTest } from "./ComparisonPage";
 import { GameModePage, TurnOnMode } from "./GameModePage";
 import { CleanupList, StartupList } from "./MaintenancePages";
@@ -72,13 +72,20 @@ export function TweaksPage({ sessions, hotkey }: { sessions: SessionList; hotkey
   const openTest = comparison.info?.open;
   const running = shown != null && openTest?.id === shown ? openTest : null;
   const result = (shown != null && comparison.info?.done.find((test) => test.id === shown)) || null;
-  const chooseAll = (list: TweakId[]) => {
-    setChosen(Object.fromEntries(list.map((id) => [id, null])));
+  /** Os da placa voltam com o mesmo valor do teste: com outro, a comparação não valeria. */
+  const chooseAll = ({ what }: Test, list: TweakId[]) => {
+    const last = (id: TweakId) => {
+      const tested = what?.kind === "tweaks" && what.list.find(({ tweak }) => tweak === id)?.after;
+      const value = tested || info?.entries.find(({ tweak }) => tweak === id)?.after;
+      return id.startsWith("placa") && typeof value === "object" && "number" in value ? value.number : null;
+    };
+    setChosen(Object.fromEntries(list.map((id) => [id, last(id)])));
     setConfirming(true);
   };
   const back = () => setShown(null);
   /** Os dois botões do resultado: o de voltar ao que era e o de ficar com o que foi testado. */
-  const choicesFor = ({ subject, game }: Test): [[string, () => void], [string, () => void]] => {
+  const choicesFor = (test: Test): [[string, () => void], [string, () => void]] => {
+    const { subject, game } = test;
     if (subject.kind === "game-mode") {
       const on = mode.info?.on && mode.info.games.some((other) => other.on && other.path === game.path);
       const named = { path: game.path ?? "", name: game.name };
@@ -101,7 +108,7 @@ export function TweaksPage({ sessions, hotkey }: { sessions: SessionList; hotkey
     const some = list.length > 1 ? "ajustes" : "ajuste";
     return info && allOn(info, list)
       ? [[`Desfazer ${some}`, () => void tweaks.undo(list)], ["Manter assim", back]]
-      : [["Deixar desligado", back], ["Ligar de novo", () => chooseAll(list)]];
+      : [["Deixar desligado", back], ["Ligar de novo", () => chooseAll(test, list)]];
   };
 
   return (
@@ -116,7 +123,7 @@ export function TweaksPage({ sessions, hotkey }: { sessions: SessionList; hotkey
           busy={tweaks.busy}
           change={(on) => {
             if (running.subject.kind !== "tweaks") return;
-            if (on) chooseAll(running.subject.tweaks);
+            if (on) chooseAll(running, running.subject.tweaks);
             else void tweaks.undo(running.subject.tweaks);
           }}
         />
@@ -328,7 +335,7 @@ function List(props: {
   const here = groups.flatMap(({ items }) => items).filter(({ tweak }) => chosen[tweak] !== undefined).length;
   const elsewhere = total - here;
   const missing = recommended(info).filter((id) => chosen[id] === undefined);
-  const testable = (Object.keys(chosen) as TweakId[]).filter(canTest);
+  const testable = (Object.keys(chosen) as TweakId[]).filter(canTestBefore);
   const toggle = (id: TweakId, value: number | null) => {
     const { [id]: old, ...others } = chosen;
     choose(old === undefined ? { ...chosen, [id]: value } : others);

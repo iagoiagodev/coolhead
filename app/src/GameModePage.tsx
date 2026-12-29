@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { activeText, activeTitle, POWER, PRIORITY, STOPS, waitingText, type Program } from "./gameMode";
+import { activeText, activeTitle, cpuText, POWER, PRIORITY, STOPS, waitingText, type Program } from "./gameMode";
 import { sizeText } from "./maintenance";
 import { Icon, Switch, type IconName } from "./parts";
 import { Dialog, Notes, Problem } from "./TweaksParts";
@@ -12,6 +12,10 @@ export function GameModePage(props: { mode: GameMode; turnOn: () => void; test: 
   const [adding, setAdding] = useState<Program[] | null>(null);
   if (!info) return mode.problem ? <Problem text={mode.problem} /> : <p>Lendo o Modo Jogo...</p>;
   const { active } = info;
+  const heavy = mode.background?.programs ?? [];
+  const listed = (path: string) =>
+    info.programs.find((program) => program.path.toLowerCase() === path.toLowerCase());
+  const closable = heavy.filter(({ path, can_close }) => can_close && !listed(path)?.close);
   const nothing = !info.priority && !(info.power && info.has_plan) && !info.programs.some(({ close }) => close);
   const problem = mode.problem ?? info.problem;
   const option = (part: "priority" | "power", name: string, about: string, can = true) => (
@@ -138,6 +142,35 @@ export function GameModePage(props: { mode: GameMode; turnOn: () => void; test: 
             {active && !active.programs.length && <p>Nenhum programa fechado neste jogo.</p>}
           </section>
         </div>
+        {mode.background && (
+          <section className="card busiest">
+            <header>
+              <h2>Quem mais usou o processador em {mode.background.game}</h2>
+              {!active && closable.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setAdding(closable.map(({ path, name, memory_bytes }) => ({ path, name, memory_bytes, close: false })))}
+                >
+                  Escolher quais fechar
+                </button>
+              )}
+            </header>
+            {!heavy.length && <p>Nenhum programa de fundo passou de 1%. Fechar programas não deve aliviar o processador neste jogo.</p>}
+            <ul>
+              {heavy.map(({ path, name, cpu_pct, can_close }) => (
+                <li key={path}>
+                  <span>
+                    <b title={name}>{name}</b>
+                    <small>{cpuText(cpu_pct)}, em média</small>
+                  </span>
+                  <span className="stop">
+                    {listed(path)?.close ? "Fecha no Modo Jogo" : can_close ? "Dá para fechar" : "Fica aberto"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         <section className="card games-on">
           <header>
             <h2>Em quais jogos</h2>

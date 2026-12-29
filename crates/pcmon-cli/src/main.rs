@@ -6,7 +6,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use pcmon_bench::{Bench, BenchStore, Durations, Part};
+use pcmon_bench::{Bench, BenchStore, Durations, Part, check_vram};
 use pcmon_core::{
     AppsReader, CpuDriverState, FpsState, Game, Hotkeys, PcSetup, Sampler, SessionStore, Snapshot,
     compare, default_hotkeys, read_system_info,
@@ -28,7 +28,8 @@ pcmon-cli apps [--all]         programas abertos; --all inclui os escondidos
 pcmon-cli hotkeys              testa se os atalhos padrão estão livres
 pcmon-cli record PASTA PID SEG grava os quadros de um programa (precisa de administrador)
 pcmon-cli compare PASTA A B    compara duas gravações
-pcmon-cli test PASTA [--curto] testa as peças no máximo e salva; --curto dura uns 10 s";
+pcmon-cli test PASTA [--curto] testa as peças no máximo e salva; --curto dura uns 10 s
+pcmon-cli vram SEG             confere a memória da placa de vídeo; não muda nenhum ajuste";
 
 fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
@@ -59,6 +60,18 @@ fn main() -> Result<()> {
             Ok(())
         }
         Some("test") => test(args),
+        Some("vram") => {
+            let [seconds] = exactly(args)?;
+            let check = check_vram(None, Duration::from_secs(seconds.parse()?))?;
+            println!(
+                "{} MB, {} voltas, {} bits errados, leitura de {:.1} GB/s",
+                check.tested_bytes / 1024 / 1024,
+                check.passes,
+                check.wrong_bits,
+                check.read_gb_s
+            );
+            Ok(())
+        }
         _ => {
             println!("{HELP}");
             Ok(())

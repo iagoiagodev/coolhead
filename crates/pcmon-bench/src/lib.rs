@@ -10,6 +10,7 @@ mod memory;
 mod probe;
 mod runner;
 mod store;
+mod vram;
 
 use serde::{Deserialize, Serialize};
 
@@ -17,6 +18,7 @@ pub use gpu::is_steady;
 pub use probe::Phase;
 pub use runner::{Bench, Durations, QueueItem, RunEnd, RunView, Sensor, View};
 pub use store::{BenchStore, Outcome};
+pub use vram::{VramCheck, check_vram};
 
 /// Suba ao mudar qualquer carga, a duração ou o compilador: o resultado deixa de ser comparável.
 pub const VERSION: u32 = 1;
