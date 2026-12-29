@@ -23,6 +23,8 @@ export interface Played {
   key: string;
   /** O melhor 1% mais lento de antes, que esta partida bateu. */
   record_over: Reading;
+  /** O que a pessoa anotou na gravação. */
+  note: string;
 }
 export interface Now {
   game: { name: string; seconds: number; fps: Reading } | null;

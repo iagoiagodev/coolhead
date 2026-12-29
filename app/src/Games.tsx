@@ -13,6 +13,8 @@ import {
 import { format } from "./logic";
 import { hotkeyNames, type Hotkey } from "./panel";
 import { Cunha, Icon, Pills, type IconName } from "./parts";
+import { pairFor, recordings, type Pair } from "./recording";
+import { ComparePage, RecordingPage } from "./RecordingPages";
 import { Portrait } from "./Tests";
 import { TurnOn } from "./TurnOn";
 import type { SessionList } from "./useSessions";
@@ -34,23 +36,68 @@ interface Props {
   addGame: () => void;
 }
 
+/** O jogo aberto e, dentro dele, uma gravação ou duas lado a lado. */
+interface Place {
+  key: string;
+  recording?: number;
+  pair?: Pair;
+}
+
 export function GamesPage(props: Props) {
   const { info } = props.sessions;
-  const [open, setOpen] = useState<string | null>(null);
+  const { fahrenheit } = props;
+  const [place, setPlace] = useState<Place | null>(null);
   if (!info) return <div className="page played" />;
-  const history = open == null ? [] : info.rows.filter((played) => played.key === open);
+  const rows = place ? info.rows.filter((played) => played.key === place.key) : [];
+  if (!place || !rows.length) {
+    return (
+      <div className="page played">
+        <header>
+          <h1>Jogos</h1>
+        </header>
+        <NowCard
+          {...props}
+          info={info}
+          open={({ key, id, recorded }) => setPlace({ key, recording: recorded ? id : undefined })}
+        />
+        {info.rows.length ? (
+          <List rows={info.rows} open={(key) => setPlace({ key })} />
+        ) : (
+          <FirstSteps hotkey={props.hotkey} />
+        )}
+      </div>
+    );
+  }
+  const { key, recording, pair } = place;
+  const played = recordings(rows).find(({ id }) => id === recording);
+  const compare = (chosen: Pair) => setPlace({ ...place, pair: chosen });
   return (
     <div className="page played">
-      {history.length ? (
-        <History rows={history} fahrenheit={props.fahrenheit} back={() => setOpen(null)} />
+      {pair ? (
+        <ComparePage
+          rows={rows}
+          pair={pair}
+          setPair={compare}
+          fahrenheit={fahrenheit}
+          back={() => setPlace({ key, recording })}
+        />
+      ) : played ? (
+        <RecordingPage
+          key={played.id}
+          played={played}
+          rows={rows}
+          fahrenheit={fahrenheit}
+          back={() => setPlace({ key })}
+          compare={compare}
+        />
       ) : (
-        <>
-          <header>
-            <h1>Jogos</h1>
-          </header>
-          <NowCard {...props} info={info} open={setOpen} />
-          {info.rows.length ? <List rows={info.rows} open={setOpen} /> : <FirstSteps hotkey={props.hotkey} />}
-        </>
+        <History
+          rows={rows}
+          fahrenheit={fahrenheit}
+          back={() => setPlace(null)}
+          open={(id) => setPlace({ key, recording: id })}
+          compare={compare}
+        />
       )}
     </div>
   );
@@ -101,7 +148,7 @@ function PortraitNumber({ played, size }: { played: Played; size: number }) {
   );
 }
 
-function NowCard(props: Props & { info: SessionsInfo; open: (key: string) => void }) {
+function NowCard(props: Props & { info: SessionsInfo; open: (played: Played) => void }) {
   const { sessions, info, fahrenheit, hotkey, open, addGame } = props;
   const { now, rows } = info;
   const [limit, setLimit] = useState<Limit>("0");
@@ -153,7 +200,7 @@ function NowCard(props: Props & { info: SessionsInfo; open: (key: string) => voi
           <button type="button" className="button tall" onClick={sessions.close}>
             Fechar
           </button>
-          <button type="button" className="button main tall" onClick={() => open(finished.key)}>
+          <button type="button" className="button main tall" onClick={() => open(finished)}>
             Ver sessão
           </button>
         </div>
@@ -294,8 +341,16 @@ function List({ rows, open }: { rows: Played[]; open: (key: string) => void }) {
   );
 }
 
-function History(props: { rows: Played[]; fahrenheit: boolean; back: () => void }) {
-  const { rows, fahrenheit, back } = props;
+function History(props: {
+  rows: Played[];
+  fahrenheit: boolean;
+  back: () => void;
+  open: (id: number) => void;
+  compare: (pair: Pair) => void;
+}) {
+  const { rows, fahrenheit, back, open, compare } = props;
+  const recorded = recordings(rows);
+  const pair = recorded.length ? pairFor(rows, recorded[0].id) : null;
   const today = new Date();
   const heat = (played: Played, part: "cpu" | "gpu") =>
     format(played[part]?.celsius, "temp", fahrenheit);
@@ -309,6 +364,11 @@ function History(props: { rows: Played[]; fahrenheit: boolean; back: () => void 
           <h1>{rows[0].game.name}</h1>
           <p>{rows.length === 1 ? "1 sessão guardada" : `${rows.length} sessões guardadas`}</p>
         </div>
+        {pair && (
+          <button type="button" className="button main large" onClick={() => compare(pair)}>
+            Comparar gravações
+          </button>
+        )}
       </header>
       <div className="card games-list">
         <table>
@@ -320,6 +380,11 @@ function History(props: { rows: Played[]; fahrenheit: boolean; back: () => void 
               <th>1% mais lento</th>
               <th>Placa, máx.</th>
               <th>Processador, máx.</th>
+              {recorded.length > 0 && (
+                <th>
+                  <span className="hidden">Abrir</span>
+                </th>
+              )}
             </tr>
           </thead>
           <tbody>
@@ -330,7 +395,9 @@ function History(props: { rows: Played[]; fahrenheit: boolean; back: () => void 
                     <span>{played.worst.length > 0 && <Portrait worst={played.worst} size={56} />}</span>
                     <div>
                       {capital(when(played.ended_ms, today))}
-                      {played.recorded && <small>Gravação</small>}
+                      {played.recorded && (
+                        <small>{played.note ? `Gravação: ${played.note}` : "Gravação"}</small>
+                      )}
                     </div>
                   </div>
                 </td>
@@ -342,6 +409,20 @@ function History(props: { rows: Played[]; fahrenheit: boolean; back: () => void 
                 </td>
                 <td>{heat(played, "gpu")}</td>
                 <td>{heat(played, "cpu")}</td>
+                {recorded.length > 0 && (
+                  <td>
+                    {played.recorded && (
+                      <button
+                        type="button"
+                        className="button"
+                        aria-label={`Ver a gravação de ${when(played.ended_ms, today)}`}
+                        onClick={() => open(played.id)}
+                      >
+                        Ver
+                      </button>
+                    )}
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>

@@ -434,7 +434,7 @@ pub fn results(outcomes: &[Outcome], now_ms: u64, privacy: &Privacy) -> String {
     text(&json!({ "testes": list, "total_salvo": outcomes.len() }))
 }
 
-fn ago(ms: u64) -> String {
+pub fn ago(ms: u64) -> String {
     let minutes = ms / 60_000;
     let (count, one, many) = match minutes {
         0 => return "agora há pouco".into(),

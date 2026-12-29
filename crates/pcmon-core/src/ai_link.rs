@@ -75,6 +75,8 @@ pub enum AiQuestion {
     Parts,
     Programs,
     TestResults,
+    /// As partidas e as gravações de jogos, só com os números.
+    Sessions,
     /// Só mostra o pedido. Quem começa o teste é a pessoa, dentro do Coolhead.
     RequestTest {
         parts: Vec<AiTestPart>,

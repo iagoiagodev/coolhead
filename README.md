@@ -17,9 +17,10 @@ computador": clique em Mais informações e em Executar assim mesmo. Depois de i
 - **Testes:** processador, placa de vídeo, memória e disco, com histórico e comparação com o teste
   anterior. Os pontos só valem dentro do Coolhead.
 - **Jogos:** grava a partida e mostra FPS, resumo e recordes, com atalhos de teclado. O FPS precisa da
-  permissão de administrador.
+  permissão de administrador. Abra uma gravação para ver as curvas, anotar o que mudou, salvar em CSV ou comparar com
+  outra do mesmo jogo.
 - **Conectar IA:** o Claude, o ChatGPT, o Codex, o OpenBot e outros programas com MCP leem as temperaturas, os
-  programas abertos, os testes e os ajustes, podem pedir um teste e montar um plano de ajustes. O teste só começa e o
+  programas abertos, as partidas, os testes e os ajustes, podem pedir um teste e montar um plano de ajustes. O teste só começa e o
   plano só vale com o seu clique no Coolhead, onde você tira o que não quiser. Desligado por padrão.
 - **Otimizações:** quatorze ajustes do Windows para jogos, privacidade, menu, barra, animações e rede. Marque em vários
   grupos e aplique tudo junto. "Ver antes e depois" é só uma prévia: mostra como fica, sem mudar nada. Ao

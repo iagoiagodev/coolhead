@@ -160,8 +160,8 @@ em Intel que o Coolhead sabe ler.
 
 ## Jogos: detecção, atalhos, sessões e sobreposição
 
-O núcleo de detecção, atalhos e gravação existe e pode ser testado no
-terminal. Faltam as telas, a sobreposição, os perfis por jogo e salvar as escolhas do usuário.
+Prontos no app: detecção, atalhos, gravação, histórico de partidas, a tela de uma gravação, a comparação entre duas e a
+sobreposição. Faltam a tela dos programas abertos e os ajustes de cada jogo.
 
 Ainda sem teste real: gravação com um jogo aberto e atalhos com jogo em tela cheia.
 
@@ -202,6 +202,9 @@ Ainda sem teste real: gravação com um jogo aberto e atalhos com jogo em tela c
 - "Quase igual" é menos de 3% de diferença. Número provisório: gravar o mesmo trecho de jogo umas 5
   vezes sem mudar nada e usar a variação encontrada.
 - O FPS vem do serviço dos sensores, sem abrir como administrador.
+- Tela da gravação (`app/src-tauri/src/recording.rs`): curvas com até 356 pontos. No tempo de quadro fica o quadro mais
+  lento de cada pedaço, para nenhum engasgo sumir. Trecho sem leitura é um buraco na curva, nunca zero.
+- O CSV tem uma linha por quadro. Quem escolhe onde salvar é a pessoa.
 
 ### Sobreposição
 
@@ -632,10 +635,10 @@ Só pesquisa, de dezembro de 2026. Nada foi contratado. Sem assinatura, o Window
   sempre com a mesma identidade.
 - A SignPath pede licença aberta, nada de componente fechado, reputação que dê para conferir, verificação em duas etapas,
   desinstalação e uma página com a regra de assinatura. Ela também [compila a partir do
-  repositório](https://signpath.io/product/open-source): hoje o instalador é montado num PC, então isso teria de ir para o
-  GitHub Actions. O projeto é novo, e a reputação pode ser o motivo de um não.
+  repositório](https://signpath.io/product/open-source): o instalador já é montado
+  no GitHub Actions desde a 0.15.0. O projeto é novo, e a reputação pode ser o motivo de um não.
 
-Recomendação: levar a montagem para o GitHub Actions e pedir a SignPath. Se ela recusar, decidir se vale pagar a Certum e
+Recomendação: pedir a SignPath. Se ela recusar, decidir se vale pagar a Certum e
 mostrar o nome. A inscrição é do dono do projeto.
 
 ## Conectar IA (MCP)
@@ -650,9 +653,8 @@ uma IA usar as ferramentas de um programa. Vem desligado.
 
 | Tipo | Ferramentas | Confirmação |
 |---|---|---|
-| Leitura | `ver_sensores`, `ver_pecas`, `ver_programas`, `ver_testes`, `ver_ajustes`, `andamento_do_teste`, `andamento_do_plano` | Só ligar a conexão |
+| Leitura | `ver_sensores`, `ver_pecas`, `ver_programas`, `ver_testes`, `ver_partidas`, `ver_ajustes`, `andamento_do_teste`, `andamento_do_plano` | Só ligar a conexão |
 | Pedido | `pedir_teste`, `propor_plano` | Toda vez, dentro do Coolhead |
-| Depois | Sessões gravadas | Só ligar a conexão |
 
 - O texto do pedido é do Coolhead. O motivo dado pela IA aparece entre aspas, como texto dela, curto e sem links.
 - Plano (`app/src-tauri/src/ai/plan.rs`): só com os ajustes da lista fechada do Windows. Um item errado, repetido, sem
@@ -701,9 +703,9 @@ muda de estado no topo quando há teste rodando ou peça quente. Tudo usa leitur
 
 1. Núcleo, terminal e janela provisória (feito).
 2. FPS com PresentMon e temperatura da CPU (lendo a CPU; falta teste de FPS com jogo).
-3. Telas: Início Simples e Avançado e temas (feito). Ajustes tem Aparência, Atalhos e Overlay. Testes tem lista, andamento, resultado e histórico. Meu PC é provisória.
-4. Detecção de apps e jogos, consumo por app e perfis (núcleo feito, sem perfis e sem tela).
-5. Atalhos e gravação de sessão, com histórico salvo, logs e comparação (atalhos do overlay no app; gravação só no núcleo).
+3. Telas: Início Simples e Avançado e temas (feito). Ajustes tem Aparência, Atalhos e Overlay. Testes tem lista, andamento, resultado e histórico. Meu PC mostra as peças.
+4. Detecção de apps e jogos (feito). Faltam a tela dos programas abertos e os ajustes de cada jogo.
+5. Atalhos e gravação de sessão, com histórico salvo, comparação e CSV (feito; falta conferir numa partida longa).
 6. Sobreposição em jogo: janela nossa e painel dentro do jogo (painel e janela ligados ao app; falta testar em partida).
 7. Benchmarks de CPU, memória, disco e GPU, com resultado salvo (feito). Sempre com aviso antes.
 8. Instalador e releases: [plano](INSTALADOR.md).

@@ -56,37 +56,39 @@ impl SessionStore {
     }
 }
 
-/// Uma linha por quadro, com a última leitura dos sensores até ali.
 pub fn export_csv(session: &Session, path: &Path) -> Result<()> {
-    write_whole(path, |file| {
-        writeln!(
-            file,
-            "segundo,tempo_quadro_ms,cpu_uso_pct,cpu_temp_c,cpu_clock_mhz,gpu_uso_pct,gpu_temp_c,gpu_clock_mhz"
-        )?;
-        let mut readings = session.readings.iter().peekable();
-        let mut current = None;
-        for (at, ms) in session.frame_at_s.iter().zip(&session.frame_ms) {
-            while let Some(reading) = readings.next_if(|r| r.at_s <= f64::from(*at)) {
-                current = Some(reading);
-            }
-            write!(file, "{at:.4},{ms:.4}")?;
-            for value in [
-                current.and_then(|r| r.cpu_usage_pct),
-                current.and_then(|r| r.cpu_temperature_c),
-                current.and_then(|r| r.cpu_clock_mhz),
-                current.and_then(|r| r.gpu_usage_pct),
-                current.and_then(|r| r.gpu_temperature_c),
-                current.and_then(|r| r.gpu_clock_mhz),
-            ] {
-                match value {
-                    Some(value) => write!(file, ",{value:.1}")?,
-                    None => write!(file, ",")?,
-                }
-            }
-            writeln!(file)?;
+    write_whole(path, |file| write_csv(session, file))
+}
+
+/// Uma linha por quadro, com a última leitura dos sensores até ali.
+pub fn write_csv(session: &Session, file: &mut impl Write) -> Result<()> {
+    writeln!(
+        file,
+        "segundo,tempo_quadro_ms,cpu_uso_pct,cpu_temp_c,cpu_clock_mhz,gpu_uso_pct,gpu_temp_c,gpu_clock_mhz"
+    )?;
+    let mut readings = session.readings.iter().peekable();
+    let mut current = None;
+    for (at, ms) in session.frame_at_s.iter().zip(&session.frame_ms) {
+        while let Some(reading) = readings.next_if(|r| r.at_s <= f64::from(*at)) {
+            current = Some(reading);
         }
-        Ok(())
-    })
+        write!(file, "{at:.4},{ms:.4}")?;
+        for value in [
+            current.and_then(|r| r.cpu_usage_pct),
+            current.and_then(|r| r.cpu_temperature_c),
+            current.and_then(|r| r.cpu_clock_mhz),
+            current.and_then(|r| r.gpu_usage_pct),
+            current.and_then(|r| r.gpu_temperature_c),
+            current.and_then(|r| r.gpu_clock_mhz),
+        ] {
+            match value {
+                Some(value) => write!(file, ",{value:.1}")?,
+                None => write!(file, ",")?,
+            }
+        }
+        writeln!(file)?;
+    }
+    Ok(())
 }
 
 fn read<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {

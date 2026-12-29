@@ -4,7 +4,7 @@ import type { TweakId } from "./tweaks.ts";
 export type AiKind = "claude" | "claude_code" | "codex" | "openbot" | "other";
 export interface AiSeen {
   at: number;
-  what: "sensors" | "parts" | "programs" | "results" | "test" | "tweaks" | "plan";
+  what: "sensors" | "parts" | "programs" | "results" | "sessions" | "test" | "tweaks" | "plan";
   name: string;
 }
 export interface AiApp {
@@ -49,6 +49,7 @@ const DID: Record<AiSeen["what"], string> = {
   parts: "Leu as peças do PC",
   programs: "Leu os programas abertos",
   results: "Leu os resultados dos testes",
+  sessions: "Leu as partidas dos jogos",
   test: "Pediu um teste",
   tweaks: "Leu a lista de ajustes",
   plan: "Propôs um plano de ajustes",

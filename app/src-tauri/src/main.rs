@@ -10,6 +10,7 @@ mod icon;
 mod maintenance;
 mod panel;
 mod permission;
+mod recording;
 mod sessions;
 mod single;
 mod tests;
@@ -213,6 +214,10 @@ fn main() {
             sessions::start_recording,
             sessions::stop_recording,
             sessions::close_summary,
+            recording::open_recording,
+            recording::compare_recordings,
+            recording::set_recording_note,
+            recording::recording_csv,
             tests::bench_info,
             tests::bench_pc,
             tests::start_tests,

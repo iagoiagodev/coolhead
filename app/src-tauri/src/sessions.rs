@@ -12,8 +12,10 @@ use pcmon_core::{
 };
 use pcmon_overlay::FrameStats;
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, Manager, State};
 
+use crate::ai::answers::{Privacy, ago};
 use crate::comparison::{Comparisons, TEST_S};
 use crate::game_mode::{GameMode, Named, OpenGame};
 use crate::panel::Panel;
@@ -26,6 +28,7 @@ const FEWEST_FRAMES: u64 = 100;
 const RECORD_PLAYED_S: f64 = 300.0;
 const RECORD_RECORDED_S: f64 = 30.0;
 const KEPT: usize = 500;
+const FILE: &str = "partidas.json";
 /// Pedaços do retrato: ao encher, dois viram um.
 const SLICES: usize = 144;
 const FIRST_SLICE_MS: f64 = 250.0;
@@ -69,6 +72,9 @@ struct Played {
     duration_s: f64,
     average_fps: Option<f64>,
     low_1pct_fps: Option<f64>,
+    /// Só as gravações têm. Falta nas listas de antes da 0.16.
+    #[serde(default)]
+    note: String,
     cpu: Option<Peak>,
     gpu: Option<Peak>,
     /// Quadro mais lento de cada pedaço, em ms.
@@ -96,6 +102,7 @@ impl Played {
             duration_s: summary.duration_s,
             average_fps: Some(summary.stats.average_fps),
             low_1pct_fps: summary.stats.low_1pct_fps,
+            note: summary.note.clone(),
             cpu,
             gpu,
             worst: slices.finish(),
@@ -236,6 +243,8 @@ pub struct Now {
 
 pub struct Sessions {
     file: PathBuf,
+    /// As gravações, com todos os quadros.
+    pub store: SessionStore,
     shared: Mutex<Shared>,
     orders: Mutex<Sender<Order>>,
 }
@@ -269,6 +278,18 @@ impl Sessions {
 
     fn order(&self, order: Order) {
         let _ = self.orders.lock().unwrap().send(order);
+    }
+
+    /// A anotação fica na gravação e na lista.
+    pub fn set_note(&self, id: u64, note: &str) -> anyhow::Result<()> {
+        self.store.set_note(id, note)?;
+        let mut shared = self.lock();
+        let mine = |played: &&mut Played| played.recorded && played.id == id;
+        if let Some(played) = shared.played.iter_mut().find(mine) {
+            note.trim().clone_into(&mut played.note);
+        }
+        shared.now.revision += 1;
+        save_settings(&self.file, &shared.played)
     }
 
     fn add(&self, played: Played, show: bool) {
@@ -354,6 +375,7 @@ impl Open {
             duration_s: self.duration_s,
             average_fps: self.stats.average().filter(|_| measured),
             low_1pct_fps: self.stats.low_1().filter(|_| measured),
+            note: String::new(),
             cpu: self.cpu,
             gpu: self.gpu,
             worst: if measured {
@@ -375,7 +397,6 @@ pub struct Watcher {
     /// O lado do teste quando a gravação começou.
     side: Option<bool>,
     orders: Receiver<Order>,
-    store: SessionStore,
     pc: Arc<OnceLock<PcSetup>>,
     open: Vec<Open>,
     /// O último jogo que ficou na frente.
@@ -392,13 +413,14 @@ pub fn open(
     (sender, orders): (Sender<Order>, Receiver<Order>),
 ) -> anyhow::Result<(Arc<Sessions>, Watcher)> {
     let folder = app.path().app_data_dir()?;
-    let file = folder.join("partidas.json");
+    let file = folder.join(FILE);
     let sessions = Arc::new(Sessions {
         shared: Mutex::new(Shared {
             played: load_settings(&file).unwrap_or_default(),
             now: Now::default(),
         }),
         file,
+        store: SessionStore::open(folder.join("gravacoes"))?,
         orders: Mutex::new(sender),
     });
     let pc = Arc::new(OnceLock::new());
@@ -412,7 +434,6 @@ pub fn open(
         comparisons,
         side: None,
         orders,
-        store: SessionStore::open(folder.join("gravacoes"))?,
         pc,
         open: Vec::new(),
         current: None,
@@ -570,7 +591,7 @@ impl Watcher {
                 session.summary.stats.average_fps
             )
         }));
-        if let Err(error) = self.store.save(&session) {
+        if let Err(error) = self.sessions.store.save(&session) {
             self.sessions.lock().now.problem = Some(error.to_string());
         }
         // O jogo fechou no meio: quem conta a história é o resumo da partida inteira.
@@ -677,6 +698,38 @@ fn short(seconds: f64) -> String {
     }
 }
 
+/// Quantas partidas uma IA recebe.
+const FOR_AI: usize = 30;
+
+/// O que uma IA lê das partidas: números, nome do jogo e anotação, sem caminho de arquivo.
+pub fn for_ai(folder: &Path, now_ms: u64, privacy: &Privacy) -> String {
+    let played: Vec<Played> = load_settings(&folder.join(FILE)).unwrap_or_default();
+    let round = |value: Option<f64>| value.map(|value| value.round() as i64);
+    let list: Vec<Value> = rows(&played)
+        .into_iter()
+        .take(FOR_AI)
+        .map(|Row { played, .. }| {
+            json!({
+                "jogo": privacy.safe(&played.game.name),
+                "quando": ago(now_ms.saturating_sub(played.ended_ms)),
+                "tipo": if played.recorded { "gravação de um trecho" } else { "partida inteira" },
+                "minutos": (played.duration_s / 6.0).round() / 10.0,
+                "fps_medio": round(played.average_fps),
+                "fps_1_pct_mais_lento": round(played.low_1pct_fps),
+                "processador_maxima_c": round(played.cpu.map(|peak| peak.celsius)),
+                "placa_de_video_maxima_c": round(played.gpu.map(|peak| peak.celsius)),
+                "anotacao": (!played.note.is_empty()).then(|| privacy.safe(&played.note)),
+            })
+        })
+        .collect();
+    json!({
+        "partidas": list,
+        "guardadas": played.len(),
+        "aviso": "Compare só o mesmo jogo e o mesmo tipo. Trecho e gráficos diferentes mudam o FPS.",
+    })
+    .to_string()
+}
+
 #[derive(Serialize)]
 pub struct SessionsInfo {
     now: Now,
@@ -728,6 +781,7 @@ mod tests {
             duration_s,
             average_fps: Some(120.0),
             low_1pct_fps: Some(low),
+            note: String::new(),
             cpu: None,
             gpu: None,
             worst: Vec::new(),
@@ -760,6 +814,25 @@ mod tests {
         let worst = slices.finish();
         assert!((SLICES / 2..=SLICES).contains(&worst.len()));
         assert_eq!(worst.iter().filter(|ms| **ms == 90.0).count(), 1);
+    }
+
+    #[test]
+    fn an_ai_reads_the_numbers_and_never_the_path() {
+        let folder = std::env::temp_dir().join(format!("coolhead-partidas-{}", std::process::id()));
+        let mut noted = played(2, 90.0, 90.0, true);
+        noted.note = "Sombras no médio".into();
+        let mut list = vec![played(1, 80.0, 400.0, false), noted];
+        list[0].average_fps = None;
+        save_settings(&folder.join(FILE), &list).unwrap();
+        let sent = for_ai(&folder, 60_002, &Privacy::of_user());
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert!(!sent.to_lowercase().contains(".exe"), "{sent}");
+        let sent: Value = serde_json::from_str(&sent).unwrap();
+        let first = &sent["partidas"][0];
+        assert_eq!(first["anotacao"], "Sombras no médio");
+        assert_eq!(first["fps_1_pct_mais_lento"], 90);
+        assert_eq!(first["minutos"], 1.5);
+        assert_eq!(sent["partidas"][1]["fps_medio"], Value::Null);
     }
 
     #[test]

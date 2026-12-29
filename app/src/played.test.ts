@@ -17,6 +17,7 @@ const played: Played = {
   worst: [],
   key: "jogo",
   record_over: null,
+  note: "",
 };
 
 test("tempos curtos", () => {

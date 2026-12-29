@@ -1,5 +1,6 @@
 // Dados de EXEMPLO, só para os testes e para ver a tela no navegador com `npm run dev`
 // (`?estado=ok|atencao|quente|semleitura|semplaca|duasplacas|intel|carregando|comecando`). O app de verdade nunca usa isto.
+import type { BeforeAfter, Change, Curve, Opened } from "./recording";
 import type {
   Metric,
   OpenWindow,
@@ -441,13 +442,15 @@ export function demoSessions(state: string): SessionsInfo {
       worst: average ? demoWorst(1000 / average, 90) : [],
       key: name,
       record_over: null,
+      note: "",
       ...rest,
     } satisfies Played;
   };
   const rows = [
     make(game, 0.02, 72, state === "semfps" ? null : 101, { record_over: state === "semfps" ? null : 96 }),
     make("Corrida de exemplo", 5, 38, 71),
-    make(game, 27, 3, 98, { recorded: true }),
+    make(game, 6, 5, 101, { recorded: true, record_over: 96, note: "Sombras no médio" }),
+    make(game, 27, 5, 84, { recorded: true, note: "Gráficos no alto" }),
     make(game, 51, 64, 96),
     make("Jogo sem leitura", 80, 25, null),
   ];
@@ -468,6 +471,63 @@ export function demoSessions(state: string): SessionsInfo {
     semfps: { finished: rows[0].id },
   };
   return { now: { ...quiet, ...changes[state] }, rows: state === "vazio" ? [] : rows };
+}
+
+/** Uma gravação de 5 minutos, com dois engasgos. */
+export function demoRecording(played: Played): Opened {
+  const count = 300;
+  const average = played.average_fps ?? 120;
+  const wave = (i: number, size: number) => Math.sin(i / 11 + average) * size + Math.sin(i / 3.7) * size * 0.5;
+  const curve = (value: (i: number) => number | null): Curve =>
+    Array.from({ length: count }, (_, i) => [((i + 0.5) * played.duration_s) / count, value(i)]);
+  const stutter = (i: number) => (i === 62 || i === 160 ? 2.4 : 1);
+  const range = (middle: number, max: number): Range => ({ average: middle, max });
+  return {
+    id: played.id,
+    note: played.note,
+    duration_s: played.duration_s,
+    end: "time_limit",
+    stats: {
+      average_fps: average,
+      low_1pct_fps: played.low_1pct_fps,
+      low_01pct_fps: average * 0.5,
+      cpu_usage_pct: range(48, 73),
+      cpu_temperature_c: range(71, 76),
+      cpu_clock_mhz: range(4100, 4300),
+      gpu_usage_pct: range(96, 99),
+      gpu_temperature_c: range(average / 2, average / 2 + 4),
+      gpu_clock_mhz: range(1905, 1950),
+    },
+    marks_s: [160],
+    frame_ms: curve((i) => (1000 / average + wave(i, 0.7)) * stutter(i)),
+    fps: curve((i) => (average + wave(i, 5)) / stutter(i)),
+    cpu_temperature_c: curve((i) => 71 + wave(i, 2)),
+    gpu_temperature_c: curve((i) => (i > 120 && i < 140 ? null : average / 2 + wave(i, 1.5))),
+    cpu_usage_pct: curve((i) => 48 + wave(i, 12)),
+    gpu_usage_pct: curve((i) => Math.min(99, 95 + wave(i, 3))),
+  };
+}
+export function demoBeforeAfter(first: Played, second: Played): BeforeAfter {
+  const [before, after] = [demoRecording(first), demoRecording(second)];
+  const change = (a: number | null, b: number | null): Change => {
+    const difference = (b ?? 0) - (a ?? 0);
+    const percent = (difference / (a || 1)) * 100;
+    const verdict = Math.abs(percent) < 3 ? "same" : percent > 0 ? "better" : "worse";
+    return { difference, percent, verdict };
+  };
+  const [a, b] = [before.stats, after.stats];
+  return {
+    before,
+    after,
+    change: {
+      average_fps: change(a.average_fps, b.average_fps),
+      low_1pct_fps: change(a.low_1pct_fps, b.low_1pct_fps),
+      low_01pct_fps: change(a.low_01pct_fps, b.low_01pct_fps),
+      gpu_temperature_c: 5,
+      very_different_durations: false,
+      pc_changed: false,
+    },
+  };
 }
 
 export const EXAMPLE_INFO: SystemInfo = {

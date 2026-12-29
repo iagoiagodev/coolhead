@@ -1,37 +1,20 @@
 // Desenha a imagem do retrato e salva onde a pessoa escolher. Nada sai do PC.
 import { deviceName, headline, PART_NAMES, portrait, when, type Outcome } from "./bench";
+import { fileDay, saveFile } from "./saveFile";
 
 const SIZE = 1080;
 const MARGIN = 64;
 /** Centro e tamanho do anel na imagem. */
 const RING = { x: 541, y: 524, size: 636 };
 
-interface PickerWindow {
-  showSaveFilePicker(options: object): Promise<FileSystemFileHandle>;
-}
-
-/** Pede o lugar primeiro: o Windows só abre a janela logo depois do clique. */
-export async function savePortrait(result: Outcome, record: boolean): Promise<void> {
-  const date = new Date(result.id);
-  const day = [date.getFullYear(), date.getMonth() + 1, date.getDate()]
-    .map((part) => String(part).padStart(2, "0"))
-    .join("-");
-  let file: FileSystemFileHandle;
-  try {
-    file = await (window as unknown as PickerWindow).showSaveFilePicker({
-      suggestedName: `Coolhead ${PART_NAMES[result.part].toLowerCase()} ${day}.png`,
-      types: [{ description: "Imagem PNG", accept: { "image/png": [".png"] } }],
-    });
-  } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") return;
-    throw error;
-  }
-  const canvas = await drawPortrait(result, record);
-  const image = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/png"));
-  if (!image) throw new Error("imagem vazia");
-  const writer = await file.createWritable();
-  await writer.write(image);
-  await writer.close();
+export function savePortrait(result: Outcome, record: boolean): Promise<void> {
+  const name = `Coolhead ${PART_NAMES[result.part].toLowerCase()} ${fileDay(result.id)}.png`;
+  return saveFile(name, { description: "Imagem PNG", accept: { "image/png": [".png"] } }, async () => {
+    const canvas = await drawPortrait(result, record);
+    const image = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/png"));
+    if (!image) throw new Error("imagem vazia");
+    return image;
+  });
 }
 
 export async function drawPortrait(result: Outcome, record: boolean): Promise<HTMLCanvasElement> {

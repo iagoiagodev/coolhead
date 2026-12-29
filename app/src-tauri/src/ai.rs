@@ -70,6 +70,7 @@ enum What {
     Parts,
     Programs,
     Results,
+    Sessions,
     Test,
     Tweaks,
     Plan,
@@ -217,6 +218,7 @@ impl Ai {
             AiQuestion::Parts => What::Parts,
             AiQuestion::Programs => What::Programs,
             AiQuestion::TestResults => What::Results,
+            AiQuestion::Sessions => What::Sessions,
             AiQuestion::RequestTest { .. } | AiQuestion::TestProgress => What::Test,
             AiQuestion::Tweaks => What::Tweaks,
             AiQuestion::ProposePlan { .. } | AiQuestion::PlanProgress => What::Plan,
@@ -241,6 +243,11 @@ impl Ai {
                 Ok(list) => yes(answers::results(&list, now_ms(), &self.privacy)),
                 Err(_) => no("Não consegui ler os testes salvos."),
             },
+            AiQuestion::Sessions => yes(crate::sessions::for_ai(
+                &self.folder,
+                now_ms(),
+                &self.privacy,
+            )),
             AiQuestion::RequestTest { parts, reason } => self.request(kind, name, &parts, &reason),
             AiQuestion::TestProgress => self.progress(kind, &name),
             AiQuestion::Tweaks => match self.tuning.status() {

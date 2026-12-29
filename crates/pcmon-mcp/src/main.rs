@@ -109,6 +109,18 @@ impl Coolhead {
     }
 
     #[tool(
+        description = "Partidas e gravações de jogos guardadas neste PC, da mais nova para a mais antiga: FPS médio, 1% mais lento, temperaturas mais altas, tempo e anotação. Compare só o mesmo jogo, e lembre que trechos diferentes mudam o FPS. Valor nulo significa sem leitura, não zero.",
+        annotations(
+            title = "Ver partidas e gravações",
+            read_only_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn ver_partidas(&self, context: RequestContext<RoleServer>) -> CallToolResult {
+        self.ask(&context, AiQuestion::Sessions).await
+    }
+
+    #[tool(
         description = "Pede um teste de desempenho, que usa o PC no máximo por alguns minutos. Só começa se a pessoa permitir dentro do Coolhead em até 2 minutos. Responde na hora; depois use andamento_do_teste. Se ela recusar, não insista.",
         annotations(
             title = "Pedir teste de desempenho",

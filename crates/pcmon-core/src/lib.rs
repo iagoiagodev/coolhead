@@ -55,4 +55,4 @@ pub use session::{
     Change, Comparison, Game, PcSetup, Range, RecordingStatus, Session, SessionEnd, SessionReading,
     SessionStats, SessionSummary, Verdict, compare,
 };
-pub use store::{SessionStore, export_csv, load_settings, save_settings};
+pub use store::{SessionStore, export_csv, load_settings, save_settings, write_csv};
