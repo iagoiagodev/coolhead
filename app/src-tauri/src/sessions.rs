@@ -14,12 +14,15 @@ use pcmon_overlay::FrameStats;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, Manager, State};
+use windows::Win32::System::SystemInformation::GetLocalTime;
 
 use crate::ai::answers::{Privacy, ago};
+use crate::alerts::Alerts;
 use crate::comparison::{Comparisons, TEST_S};
 use crate::game_mode::{GameMode, Named, OpenGame};
 use crate::numbers::Numbers;
 use crate::panel::Panel;
+use crate::tray::Tray;
 
 /// Menos que isso é abrir e fechar, não uma partida.
 const SHORTEST_S: f64 = 60.0;
@@ -34,6 +37,8 @@ const FILE: &str = "partidas.json";
 const SLICES: usize = 144;
 const FIRST_SLICE_MS: f64 = 250.0;
 const CLOSING_TRIES: u32 = 6;
+/// O título do aviso do Windows só tem 63 letras, e o tempo de jogo precisa caber.
+const TITLE_NAME: usize = 45;
 
 /// Pedidos da tela e dos atalhos, cumpridos por quem lê os sensores.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -138,6 +143,48 @@ pub struct Row {
     key: String,
     /// O melhor 1% mais lento de antes, que esta partida bateu.
     record_over: Option<f64>,
+}
+
+impl Row {
+    /// O aviso do Windows, com as mesmas frases do cartão em Jogos (`summary`, em `played.ts`).
+    /// `hour` diz a hora de um instante, em ms.
+    fn notice(&self, fahrenheit: bool, hour: impl Fn(u64) -> String) -> (String, String) {
+        let played = &self.played;
+        let heat = |peak: &Peak| {
+            let (value, unit) = if fahrenheit {
+                (peak.celsius * 1.8 + 32.0, "°F")
+            } else {
+                (peak.celsius, "°C")
+            };
+            format!("{} {unit} às {}", value.round(), hour(peak.at_ms))
+        };
+        let mut parts = vec![match played.average_fps {
+            Some(average) => format!("Média {} FPS.", average.round()),
+            None => "Sem leitura de FPS.".into(),
+        }];
+        if let (Some(_), Some(low)) = (played.average_fps, played.low_1pct_fps) {
+            parts.push(format!("1% mais lento {}.", low.round()));
+        }
+        parts.extend(match (&played.gpu, &played.cpu) {
+            (Some(gpu), Some(cpu)) if played.average_fps.is_none() => Some(format!(
+                "Placa chegou a {} e processador a {}.",
+                heat(gpu),
+                heat(cpu)
+            )),
+            (Some(gpu), _) => Some(format!("Placa chegou a {}.", heat(gpu))),
+            (None, Some(cpu)) => Some(format!("Processador chegou a {}.", heat(cpu))),
+            (None, None) => None,
+        });
+        if let Some(over) = self.record_over {
+            parts.push(format!(
+                "Melhor 1% mais lento neste jogo. Antes era {}.",
+                over.round()
+            ));
+        }
+        let name: String = played.game.name.chars().take(TITLE_NAME).collect();
+        let title = format!("{name}, {}", played_time(played.duration_s));
+        (title, parts.join(" "))
+    }
 }
 
 fn rows(played: &[Played]) -> Vec<Row> {
@@ -651,8 +698,36 @@ impl Watcher {
                 self.current = None;
             }
             if let Some(played) = open.finish(now_ms()) {
+                let id = played.id;
                 self.sessions.add(played, true);
+                self.tell(id);
             }
+        }
+    }
+
+    /// Mostra o resumo da partida num aviso do Windows, se a pessoa não desligou.
+    fn tell(&self, id: u64) {
+        let (Some(alerts), Some(tray)) = (
+            self.app.try_state::<Alerts>(),
+            self.app.try_state::<Arc<Tray>>(),
+        ) else {
+            return;
+        };
+        if !alerts.after_game() {
+            return;
+        }
+        let rows = rows(&self.sessions.lock().played);
+        let mine = |row: &&Row| row.played.id == id && !row.played.recorded;
+        if let Some(row) = rows.iter().find(mine) {
+            // SAFETY: sem parâmetros.
+            let local = unsafe { GetLocalTime() };
+            let minute = u64::from(local.wHour) * 60 + u64::from(local.wMinute);
+            let now_s = minute * 60 + u64::from(local.wSecond);
+            let now = now_ms();
+            let (title, text) = row.notice(self.panel.fahrenheit(), |at_ms| {
+                hour_ago(now_s, now.saturating_sub(at_ms))
+            });
+            tray.tell_played(title, text);
         }
     }
 
@@ -771,6 +846,23 @@ pub fn clock(seconds: f64) -> String {
         format!("{hours}:{minutes:02}:{seconds:02}")
     } else {
         format!("{minutes}:{seconds:02}")
+    }
+}
+
+/// "21:40", há `ago_ms` de agora. `now_s` são os segundos do dia, na hora do PC.
+fn hour_ago(now_s: u64, ago_ms: u64) -> String {
+    const DAY_S: u64 = 86_400;
+    let at = (now_s + DAY_S - ago_ms / 1_000 % DAY_S) % DAY_S;
+    format!("{:02}:{:02}", at / 3_600, at / 60 % 60)
+}
+
+/// "45 s", "3 min" ou "1 h 12 min".
+fn played_time(seconds: f64) -> String {
+    let minutes = (seconds.round() as u64 + 30) / 60;
+    match (minutes / 60, minutes % 60) {
+        (0, _) => short(seconds),
+        (hours, 0) => format!("{hours} h"),
+        (hours, rest) => format!("{hours} h {rest} min"),
     }
 }
 
@@ -922,7 +1014,50 @@ mod tests {
     }
 
     #[test]
+    fn the_notice_only_tells_what_was_read() {
+        let peak = |celsius, at_ms| Some(Peak { celsius, at_ms });
+        let mut row = Row {
+            played: Played {
+                average_fps: Some(131.6),
+                cpu: peak(78.0, 12),
+                gpu: peak(74.0, 40),
+                ..played(1, 101.2, 4_320.0, false)
+            },
+            key: String::new(),
+            record_over: Some(96.0),
+        };
+        let told = |row: &Row, fahrenheit| row.notice(fahrenheit, |at| format!("21:{at}"));
+        let (title, text) = told(&row, false);
+        assert_eq!(title, "Jogo, 1 h 12 min");
+        assert_eq!(
+            text,
+            "Média 132 FPS. 1% mais lento 101. Placa chegou a 74 °C às 21:40. \
+             Melhor 1% mais lento neste jogo. Antes era 96."
+        );
+        row.record_over = None;
+        row.played.average_fps = None;
+        row.played.low_1pct_fps = None;
+        assert_eq!(
+            told(&row, false).1,
+            "Sem leitura de FPS. Placa chegou a 74 °C às 21:40 e processador a 78 °C às 21:12."
+        );
+        row.played.gpu = None;
+        assert_eq!(
+            told(&row, true).1,
+            "Sem leitura de FPS. Processador chegou a 172 °F às 21:12."
+        );
+        row.played.game.name = "ã".repeat(200);
+        assert!(told(&row, true).0.encode_utf16().count() < 64);
+    }
+
+    #[test]
     fn times_are_short() {
+        assert_eq!(hour_ago(600, 900_000), "23:55");
+        assert_eq!(hour_ago(78_000, 0), "21:40");
+        assert_eq!(
+            [45.0, 200.0, 3_600.0, 4_320.0].map(played_time),
+            ["45 s", "3 min", "1 h", "1 h 12 min"]
+        );
         assert_eq!(clock(134.9), "2:14");
         assert_eq!(clock(3_734.0), "1:02:14");
         assert_eq!([short(45.0), short(200.0)], ["45 s", "3 min"]);

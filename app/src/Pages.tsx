@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { THEMES, useMainGpu, useSystemInfo, type Mode, type Sensors, type Settings } from "./hooks";
+import { THEMES, useMainGpu, useSavedSwitch, useSystemInfo, type Mode, type Sensors, type Settings } from "./hooks";
 import { boardFacts, degrees, diskFacts, gpuNames, partStatus, slowMemory, trace, untested } from "./logic";
 import { ConnectAi } from "./ConnectAi";
 import { HotkeySettings } from "./HotkeySettings";
@@ -17,10 +17,11 @@ interface AppearanceProps {
   change: (part: Partial<Settings>) => void;
 }
 
-type Section = "aparencia" | "teclado" | "painel" | "conectar";
+type Section = "aparencia" | "teclado" | "alertas" | "painel" | "conectar";
 const SECTIONS: [Section & IconName, string][] = [
   ["aparencia", "Aparência"],
   ["teclado", "Atalhos"],
+  ["alertas", "Alertas"],
   ["painel", "Overlay"],
   ["conectar", "Conectar IA"],
 ];
@@ -46,6 +47,7 @@ export function SettingsPage(props: AppearanceProps & { panel: Panel; ai: AiLink
       <div className="section">
         {section === "aparencia" && <Appearance {...appearance} />}
         {section === "teclado" && <HotkeySettings panel={panel} />}
+        {section === "alertas" && <Alerts />}
         {section === "painel" && <PanelSettings panel={panel} />}
         {section === "conectar" && <ConnectAi ai={ai} />}
       </div>
@@ -124,7 +126,49 @@ function Appearance(props: AppearanceProps) {
         </span>
         <Switch checked={settings.animations} onChange={(animations) => change({ animations })} />
       </label>
+      <SavedSwitch
+        name="autostart"
+        usual={false}
+        title="Abrir junto com o Windows"
+        note="Inicia minimizado, ao lado do relógio"
+      />
     </>
+  );
+}
+
+function Alerts() {
+  return (
+    <>
+      <header>
+        <h1>Alertas</h1>
+      </header>
+      <SavedSwitch
+        name="game_alert"
+        usual
+        title="Resumo depois do jogo"
+        note="Um aviso do Windows, sem som, com o FPS e as temperaturas da partida"
+      />
+    </>
+  );
+}
+
+function SavedSwitch(props: {
+  name: "autostart" | "game_alert";
+  usual: boolean;
+  title: string;
+  note: string;
+}) {
+  const { on, problem, choose } = useSavedSwitch(props.name, props.usual);
+  return (
+    <label className="option">
+      <span>
+        {props.title}
+        <small role={problem ? "alert" : undefined}>
+          {problem ? "Não consegui guardar a escolha. Tente de novo." : props.note}
+        </small>
+      </span>
+      <Switch checked={on ?? props.usual} disabled={on == null && !problem} onChange={choose} />
+    </label>
   );
 }
 

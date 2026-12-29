@@ -6,10 +6,10 @@
 use std::cell::{Cell, OnceCell};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread::JoinHandle;
 
-use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
@@ -34,6 +34,8 @@ const MINIMIZED: u32 = WM_APP + 2;
 const LEAVE: u32 = WM_APP + 3;
 /// Ela se escondeu pela primeira vez.
 const FIRST: u32 = WM_APP + 4;
+/// Uma partida acabou.
+const PLAYED: u32 = WM_APP + 5;
 
 /// Enter ou espaço com o ícone escolhido pelo teclado. O `windows` não traz este número.
 const NIN_KEYSELECT: u32 = NIN_SELECT | NINF_KEY;
@@ -57,6 +59,8 @@ pub struct Tray {
     window: AtomicIsize,
     /// A janela principal está só na bandeja.
     away: AtomicBool,
+    /// Título e texto do resumo que falta mostrar.
+    summary: Mutex<Option<(String, String)>>,
 }
 
 impl Tray {
@@ -66,6 +70,18 @@ impl Tray {
             // SAFETY: sem ponteiros, e uma janela que já fechou só devolve erro.
             let _ = unsafe { PostMessageW(Some(window), message, WPARAM(0), LPARAM(0)) };
         }
+    }
+
+    /// Um aviso do Windows com o resumo da partida. O clique abre a tela Jogos.
+    pub fn tell_played(&self, title: String, text: String) {
+        *self.summary.lock().unwrap() = Some((title, text));
+        self.send(PLAYED);
+    }
+
+    /// Aberto junto com o Windows: a janela nasce escondida, e só o ícone aparece.
+    pub fn start_away(&self, window: &WebviewWindow) {
+        self.away.store(true, Ordering::SeqCst);
+        let _ = AsRef::<tauri::Webview>::as_ref(window).hide();
     }
 
     /// Tira o ícone e encerra a thread dele.
@@ -85,6 +101,8 @@ struct Icon {
     picture: Cell<HICON>,
     named: Cell<bool>,
     missing: Cell<u32>,
+    /// O último aviso é o resumo de uma partida.
+    played: Cell<bool>,
 }
 
 thread_local! {
@@ -115,6 +133,7 @@ pub fn start(app: AppHandle, panel: Arc<Panel>, data: PathBuf) -> (Arc<Tray>, Jo
             picture: Cell::default(),
             named: Cell::new(true),
             missing: Cell::new(0),
+            played: Cell::new(false),
         };
         icon.accept_messages();
         CURRENT.with(|current| {
@@ -190,12 +209,19 @@ impl Icon {
     fn receive(&self, message: u32, w: WPARAM, l: LPARAM) -> bool {
         match message {
             CALLED => match l.0 as u32 & 0xffff {
-                NIN_SELECT | NIN_KEYSELECT | NIN_BALLOONUSERCLICK => show(&self.app),
+                NIN_SELECT | NIN_KEYSELECT => show(&self.app),
+                NIN_BALLOONUSERCLICK => {
+                    if self.played.take() {
+                        let _ = self.app.emit("open-games", ());
+                    }
+                    show(&self.app);
+                }
                 WM_CONTEXTMENU => self.menu(point(w.0)),
                 _ => {}
             },
             MINIMIZED => self.minimized(),
             FIRST => self.tell_first(),
+            PLAYED => self.tell_played(),
             LEAVE => {
                 self.remove();
                 // SAFETY: a janela é desta thread.
@@ -281,18 +307,34 @@ impl Icon {
     }
 
     fn tell_first(&self) {
-        let mut data = identity(self.window, self.named.get());
-        data.uFlags |= NIF_INFO;
-        data.dwInfoFlags = NIIF_USER | NIIF_NOSOUND;
-        copy(&mut data.szInfoTitle, "O Coolhead continua aberto");
-        copy(
-            &mut data.szInfo,
+        let told = self.balloon(
+            "O Coolhead continua aberto",
             "Ele fica perto do relógio. Se não aparecer, clique na setinha ao lado. Para abrir de \
              novo, clique no ícone.",
         );
-        if tell(NIM_MODIFY, &data) {
+        if told {
+            self.played.set(false);
             let _ = std::fs::write(&self.told, "");
         }
+    }
+
+    fn tell_played(&self) {
+        let summary = self.tray.summary.lock().unwrap().take();
+        if let Some((title, text)) = summary
+            && self.balloon(&title, &text)
+        {
+            self.played.set(true);
+        }
+    }
+
+    /// Um aviso do Windows, sem som.
+    fn balloon(&self, title: &str, text: &str) -> bool {
+        let mut data = identity(self.window, self.named.get());
+        data.uFlags |= NIF_INFO;
+        data.dwInfoFlags = NIIF_USER | NIIF_NOSOUND;
+        copy(&mut data.szInfoTitle, title);
+        copy(&mut data.szInfo, text);
+        tell(NIM_MODIFY, &data)
     }
 
     fn menu(&self, at: POINT) {
@@ -405,6 +447,14 @@ fn is_minimized(window: &WebviewWindow) -> bool {
         .is_ok_and(|window| unsafe { IsIconic(window) }.as_bool())
 }
 
+/// Ao nascer escondida, ela também muda de tamanho.
+fn is_visible(window: &WebviewWindow) -> bool {
+    // SAFETY: só pergunta pela janela do próprio app.
+    window
+        .hwnd()
+        .is_ok_and(|window| unsafe { IsWindowVisible(window) }.as_bool())
+}
+
 fn place(window: &WebviewWindow, how: SHOW_WINDOW_CMD) {
     if let Ok(window) = window.hwnd() {
         // Direto ao Windows: o Tauri restauraria a janela, e ela perderia o "maximizada".
@@ -420,7 +470,7 @@ pub fn resized(window: &WebviewWindow) {
     };
     if is_minimized(window) {
         tray.send(MINIMIZED);
-    } else {
+    } else if is_visible(window) {
         reveal(window, &tray);
     }
 }

@@ -29,6 +29,8 @@ const RUN_32: &str = r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run
 const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved";
 const ON: [u8; 12] = [2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 const KEEP: usize = 200;
+/// O nome do próprio Coolhead na lista da conta.
+const COOLHEAD: &str = "Coolhead";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Program {
@@ -291,6 +293,39 @@ impl Changes {
     fn save(&self) -> Result<()> {
         save_settings(&self.path, &self.list).context("gravar o registro da inicialização")
     }
+}
+
+/// O próprio Coolhead abre junto com o Windows? Desligado no Gerenciador de Tarefas também é não.
+pub fn opens_coolhead(command: &str) -> Result<bool> {
+    let place = const { &PLACES[0] };
+    Ok(has_coolhead(command)? && is_on(place.switch(COOLHEAD)?.as_deref()))
+}
+
+/// Põe ou tira o próprio Coolhead da lista. Só tira a entrada que tem este mesmo comando.
+pub fn open_coolhead(command: &str, on: bool) -> Result<()> {
+    let place = const { &PLACES[0] };
+    if on {
+        CURRENT_USER.create(RUN)?.set_string(COOLHEAD, command)?;
+        place.set_switch(COOLHEAD, None)?;
+    } else if has_coolhead(command)? {
+        CURRENT_USER.create(RUN)?.remove_value(COOLHEAD)?;
+        place.set_switch(COOLHEAD, None)?;
+    }
+    ensure!(
+        opens_coolhead(command)? == on,
+        "o Windows não guardou a mudança"
+    );
+    Ok(())
+}
+
+fn has_coolhead(command: &str) -> Result<bool> {
+    let Some(key) = existing(CURRENT_USER.open(RUN))? else {
+        return Ok(false);
+    };
+    Ok(
+        existing(key.get_string(COOLHEAD))?
+            .is_some_and(|saved| saved.eq_ignore_ascii_case(command)),
+    )
 }
 
 /// Só para o `coolhead-ajustes`. O programa tem de estar na lista, que já deixa de fora os do

@@ -711,13 +711,21 @@ muda de estado no topo quando há teste rodando ou peça quente. Tudo usa leitur
 - Minimizar, por qualquer caminho, tira a janela da barra de tarefas e deixa só o ícone perto do relógio
   (`app/src-tauri/src/tray.rs`). Leitura, overlay, atalhos, Modo Jogo e conexão de IA continuam; a tela para de
   desenhar. O X fecha de verdade. Se o Windows não confirmar o ícone, a janela só minimiza, para nunca sumir sem volta.
+- Abrir junto com o Windows (`autostart.rs`, desligado por padrão): entrada `Coolhead` na chave
+  [Run](https://learn.microsoft.com/windows/win32/setupapi/run-and-runonce-registry-keys) da conta, com um argumento que
+  abre só o ícone. Abre sem pedir administrador; quem abre depois pelo atalho recebe o pedido como sempre. Desinstalar
+  tira a entrada.
+- Resumo depois do jogo (`alerts.rs`, ligado por padrão): aviso do Windows pelo próprio ícone
+  ([Shell_NotifyIcon](https://learn.microsoft.com/windows/win32/api/shellapi/nf-shellapi-shell_notifyiconw)), sem som, com
+  as frases do cartão em Jogos. O clique abre Jogos. Esse tipo de aviso não aceita botões, então "Fechar" e "Ver sessão"
+  ficam no cartão.
 - Sem sons.
 
 ## Etapas
 
 1. Núcleo, terminal e janela provisória (feito).
 2. FPS com PresentMon e temperatura da CPU (lendo a CPU; falta teste de FPS com jogo).
-3. Telas: Início Simples e Avançado e temas (feito). Ajustes tem Aparência, Atalhos e Overlay. Testes tem lista, andamento, resultado e histórico. Meu PC mostra as peças. Histórico guarda 30 dias.
+3. Telas: Início Simples e Avançado e temas (feito). Ajustes tem Aparência, Atalhos, Alertas, Overlay e Conectar IA. Testes tem lista, andamento, resultado e histórico. Meu PC mostra as peças. Histórico guarda 30 dias.
 4. Detecção de apps e jogos com programas abertos e ajustes de cada jogo (feito).
 5. Atalhos e gravação de sessão, com histórico salvo, comparação e CSV (feito; falta conferir numa partida longa).
 6. Sobreposição em jogo: janela nossa e painel dentro do jogo (painel e janela ligados ao app; falta testar em partida).

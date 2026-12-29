@@ -1,4 +1,5 @@
 import { isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -142,6 +143,12 @@ export function App() {
   const showTreat = treat && news?.state !== "quente";
   const readings = (sensors.today?.readings ?? 0).toLocaleString("pt-BR");
   const note = showTreat ? `Leituras de hoje: ${readings}` : news?.text;
+  // O clique no aviso do Windows, depois do jogo.
+  useEffect(() => {
+    if (!isTauri()) return;
+    const listener = listen("open-games", () => setPage("jogos"));
+    return () => void listener.then((stop) => stop());
+  }, []);
   const closeWelcome = () => {
     localStorage.setItem(KNOWN_KEY, "1");
     const close = () => flushSync(() => setWelcome(false));

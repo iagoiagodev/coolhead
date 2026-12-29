@@ -729,6 +729,11 @@ impl Panel {
         (of.map(|(name, _)| name.to_owned()), view)
     }
 
+    /// A pessoa escolheu ver as temperaturas em °F.
+    pub fn fahrenheit(&self) -> bool {
+        self.lock().saved.config.fahrenheit
+    }
+
     /// Os jogos da lista da pessoa.
     pub fn chosen_games(&self) -> Vec<(PathBuf, String)> {
         let shared = self.lock();

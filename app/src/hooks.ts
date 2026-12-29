@@ -160,6 +160,26 @@ export function useMainGpu() {
   return { id, problem, choose };
 }
 
+/** Uma chave que o programa guarda, com os comandos `nome` e `set_nome`. `on` é `null` até ser lida. */
+export function useSavedSwitch(name: "autostart" | "game_alert", usual: boolean) {
+  const [on, setOn] = useState<boolean | null>(isTauri() ? null : usual);
+  const [problem, setProblem] = useState(false);
+  useEffect(() => {
+    if (isTauri()) invoke<boolean>(name).then(setOn, () => setProblem(true));
+  }, [name]);
+  const choose = (next: boolean) => {
+    if (!isTauri()) return setOn(next);
+    invoke(`set_${name}`, { on: next }).then(
+      () => {
+        setOn(next);
+        setProblem(false);
+      },
+      () => setProblem(true),
+    );
+  };
+  return { on, problem, choose };
+}
+
 /** Tamanho real do elemento, para o gráfico não esticar o traço. */
 export function useSize<T extends Element>() {
   const ref = useRef<T>(null);

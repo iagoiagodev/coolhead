@@ -35,8 +35,9 @@ pub struct Single {
 }
 
 /// `None` quando já há um Coolhead aberto: ele vem para a frente e este deve fechar. Aberto como
-/// administrador, este toma o lugar do comum, senão a pessoa continuaria sem o que pediu.
-pub fn enter(app: &str) -> Option<Single> {
+/// administrador, este toma o lugar do comum, senão a pessoa continuaria sem o que pediu. `quiet` é
+/// quem o Windows abriu sozinho: ele só sai, sem trazer a janela do outro.
+pub fn enter(app: &str, quiet: bool) -> Option<Single> {
     let show = HSTRING::from(format!(r"Local\{app}-mostrar"));
     let close = HSTRING::from(format!(r"Local\{app}-fechar"));
     let leave = HSTRING::from(format!(r"Local\{app}-sair"));
@@ -49,6 +50,9 @@ pub fn enter(app: &str) -> Option<Single> {
     };
     if let Some(single) = first() {
         return Some(single);
+    }
+    if quiet {
+        return None;
     }
     let wait = if admin && signal(&close) {
         CLOSING
@@ -163,10 +167,11 @@ mod tests {
     #[test]
     fn only_one_at_a_time() {
         let name = format!("coolhead-teste-{}", std::process::id());
-        let first = enter(&name).unwrap();
+        let first = enter(&name, false).unwrap();
+        assert!(enter(&name, true).is_none());
         assert!(create(&HSTRING::from(format!(r"Local\{name}-mostrar"))).is_none());
         assert!(signal(&HSTRING::from(format!(r"Local\{name}-mostrar"))));
         drop(first);
-        assert!(enter(&name).is_some());
+        assert!(enter(&name, true).is_some());
     }
 }

@@ -2,6 +2,8 @@
 
 mod admin;
 mod ai;
+mod alerts;
+mod autostart;
 mod background;
 mod comparison;
 mod exe_picker;
@@ -29,6 +31,7 @@ use std::time::Duration;
 
 use admin::Start;
 use ai::Ai;
+use alerts::Alerts;
 use game_mode::GameMode;
 use history::History;
 use maintenance::Maintenance;
@@ -182,14 +185,20 @@ fn main() {
     if uninstall::asked_to_undo() {
         return uninstall::undo();
     }
-    if admin::ask(single::APP) == Start::Close {
+    let quiet = autostart::asked();
+    if !quiet && admin::ask(single::APP) == Start::Close {
         return;
     }
-    let context = tauri::generate_context!();
+    let mut context = tauri::generate_context!();
     debug_assert_eq!(context.config().identifier, single::APP);
-    let Some(single) = single::enter(single::APP) else {
+    let Some(single) = single::enter(single::APP, quiet) else {
         return;
     };
+    if quiet {
+        for window in &mut context.config_mut().app.windows {
+            window.visible = false;
+        }
+    }
     permission::prepare_service();
     let closing = Arc::new(AtomicBool::new(false));
     let threads = Arc::new(Mutex::new(Vec::new()));
@@ -265,6 +274,10 @@ fn main() {
             comparison::comparison_info,
             comparison::start_comparison,
             comparison::cancel_comparison,
+            autostart::autostart,
+            autostart::set_autostart,
+            alerts::game_alert,
+            alerts::set_game_alert,
             updates::download_update,
             updates::install_update
         ])
@@ -315,7 +328,13 @@ fn main() {
                 Arc::clone(&panel),
                 app.path().app_data_dir()?,
             );
+            if quiet && let Some(window) = app.get_webview_window("main") {
+                tray.start_away(&window);
+            }
             app.manage(tray);
+            app.manage(Alerts::open(
+                app.path().app_data_dir()?.join("alertas.json"),
+            ));
             let bench = tests::open(app.handle())?;
             app.manage(Arc::clone(&bench));
             let data = app.path().app_data_dir()?;

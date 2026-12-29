@@ -35,9 +35,12 @@ computador": clique em Mais informações e em Executar assim mesmo. Depois de i
 - **Testar FPS no jogo:** mede com e sem a mudança, em três gravações de 1 minuto de cada jeito, no seu jogo.
   Mostra o que mudou, FPS, temperatura e consumo da placa, com o botão de desligar. Se os números se misturam, diz
   "Sem diferença".
+- **Resumo depois do jogo:** quando o jogo fecha, um aviso do Windows mostra o FPS e as temperaturas da partida. Desliga em
+  Ajustes, Alertas.
 - **Inicialização e Limpeza:** desliga e religa o que abre junto com o Windows, sem desinstalar, e apaga arquivos
   temporários sem uso há mais de 7 dias, depois de mostrar a lista. A limpeza não dá para desfazer.
-- **Perto do relógio:** minimizar guarda o Coolhead ao lado do relógio, ainda lendo tudo. Clique no ícone para abrir; o
+- **Perto do relógio:** minimizar guarda o Coolhead ao lado do relógio, ainda lendo tudo. Também pode abrir junto com o
+  Windows, já ali: ligue em Ajustes, Aparência. Clique no ícone para abrir; o
   botão direito mostra o overlay e Sair. O X fecha de verdade.
 - **Meu PC:** processador, placa-mãe, BIOS, memória, placa de vídeo e discos. Avisa quando a memória RAM está abaixo da
   velocidade que ela anuncia.
