@@ -358,7 +358,8 @@ O código fica em `crates/pcmon-tweaks`.
   - Falta ver numa conta comum, em que o sim vem de outra conta: o vigia pode não conseguir falar com o app. Nesse caso,
     ele recusa antes de mexer.
   - O teste não prova que todo jogo vai ficar estável. A tela diz isso.
-  - Memória de vídeo ficou de fora: ela pode corrigir erros em silêncio, e a imagem certa não provaria nada.
+  - Memória de vídeo ficou de fora: ela pode corrigir erros em silêncio, e a imagem certa não provaria nada. O que falta
+    estudar está em [Próxima versão](#próxima-versão-mais-fps).
 - Inicialização: usa a mesma chave do Gerenciador de Tarefas (`Explorer\StartupApproved`), que não tem documentação da
   Microsoft. Os de todas as contas passam pelo `coolhead-ajustes`, com confirmação. O valor de antes fica guardado, mas
   não cria ponto de restauração.
@@ -553,6 +554,47 @@ Quem quiser usar tem a ferramenta da própria AMD, o Ryzen Master, que
 [faz isso em computadores de mesa com Ryzen 5000](https://www.amd.com/content/dam/amd/en/documents/products/software-tools/faq-curve-optimizer.pdf),
 ou a BIOS. O risco e a garantia são os mesmos. Reavaliar só se a AMD publicar a função ou a documentação dos comandos.
 
+## Próxima versão: mais FPS
+
+Só plano, nada feito. O foco é FPS, não economia: o limite de energia e o teto de clock continuam na tela, mas não ajudam
+nisso. Nenhum número abaixo é promessa. Cada ganho é medido com o Testar FPS no jogo, e "Sem diferença" é uma resposta
+válida.
+
+**Placa de vídeo: é onde há mais a ganhar.** O limite de energia da RTX 4060 testada já vem no máximo (115 W).
+
+1. **Clock a mais.** Pronto e desligado. Primeiro, a [rodada final pela tela](TESTES-REAIS.md); depois, liberar. A faixa
+   continua de 15 a 90 MHz, com teste a cada passo. Num teste, +100 MHz e mais energia deram
+   [2% num jogo](https://www.tomshardware.com/news/to-no-ones-surprise-the-rtx-4060-is-an-unimpressive-overclocker).
+2. **Clock da memória de vídeo, a estudar.** O caminho é o mesmo, `nvmlDeviceSetClockOffsets` com o tipo memória
+   ([NVML](https://github.com/NVIDIA/go-nvml/blob/main/gen/nvml/nvml.h)), e pede administrador. O vigia, o Desfazer e a
+   volta automática também seriam os mesmos. Um guia que levou núcleo, memória e a curva de voltagem ao extremo teve de
+   [6,5% a 10% em três jogos](https://en.overclocking.com/tweak-league-tutorial-overclock-your-rtx-4060-and-get-10-fps/),
+   e avisa que esse ajuste perde estabilidade. Aqui a faixa será bem menor, e o ganho também. Antes de escrever código:
+   - Conferir na placa quanto o clock lido sobe para cada MHz pedido. A documentação não explica.
+   - Criar um teste que mede a velocidade da memória e confere os dados. Se um passo ficar mais lento que o anterior, volta:
+     pode ser a memória repetindo leituras com erro. Falta confirmar na NVIDIA se a GDDR6 da RTX 4060 faz isso.
+   - Definir a faixa curta e o passo, e testar a memória sozinha antes de juntar com o clock.
+   - A RTX 4060 testada não informa a temperatura da memória. O corte por calor usaria só a do chip, e a tela diria isso.
+3. **Ventoinha.** Não dá FPS sozinha. Ajuda se o calor estiver segurando o clock.
+
+**Processador: num Ryzen 5 5600, o ganho seguro e sem BIOS é pequeno ou nenhum.** O processador já sobe o clock sozinho.
+
+| Caminho | Ganho | Decisão |
+|---|---|---|
+| Prioridade do jogo, plano de energia e fechar programas pesados (Modo Jogo) | Pode ajudar quando outro programa disputa o processador. Sem isso, espere pouco ou nada | Já existe. Mostrar quem mais usa o processador durante o jogo e oferecer medir |
+| PBO, que deixa o processador passar do limite de fábrica | [2% em jogos num 5600](https://www.techpowerup.com/review/amd-ryzen-5-5600/22.html), com uma RTX 3080 | Fora. A [AMD diz](https://www.amd.com/en/products/software/ryzen-master.html) que o uso tira a garantia |
+| Clock fixo em todos os núcleos | O mesmo teste chegou a 4,6 GHz, contra 4,4 GHz de fábrica, gastando bem mais | Fora: mexe na voltagem |
+| Curve Optimizer | Não medido por nós | Fora. Ver [a avaliação](#curve-optimizer-avaliação) |
+| Memória RAM abaixo da velocidade do kit | Muda de PC para PC | Só avisar. Corrigir é na BIOS, com a pessoa |
+| Desligar a Integridade da memória do Windows | [Uns 3% num Ryzen 7 5800X](https://www.tomshardware.com/news/windows-11-gaming-benchmarks-performance-vbs-hvci-security) | Fora: é proteção do Windows |
+
+**Primeiro, saber quem segura o FPS.** Se a placa fica perto de 100% no jogo, o ganho vem dela, e mexer no processador muda
+pouco. Se ela fica folgada, sem limite de FPS nem sincronia vertical, quem segura costuma ser o processador ou o próprio
+jogo. O Coolhead já lê esses números: falta dizer isso em palavras simples no resultado do Testar FPS no jogo.
+
+Ordem: rodada final do clock e da ventoinha; liberar os dois; aviso de quem segura o FPS; estudo da memória de vídeo, com um
+sim específico antes de cada escrita na placa. Fora: BIOS, PBO e voltagem.
+
 ## Conectar IA (MCP)
 
 Leitura, pedido de teste e plano de ajustes estão no app. MCP é o padrão que deixa
@@ -625,5 +667,6 @@ muda de estado no topo quando há teste rodando ou peça quente. Tudo usa leitur
 9. Otimizações do Windows, limite de energia e teto de clock da placa (feito; o clock a mais e a ventoinha estão prontos e
    desligados, falta [prová-los](TESTES-REAIS.md)).
 10. Conectar IA: leitura, pedido de teste e plano de ajustes do Windows (feito).
+11. [Mais FPS](#próxima-versão-mais-fps): só plano.
 
 As telas das etapas 4 a 7 dependem de desenho aprovado. O núcleo de cada uma pode ser feito antes.
