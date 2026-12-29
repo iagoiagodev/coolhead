@@ -1,0 +1,98 @@
+# Confere o código numa máquina descartável. Com um pedido manual, também monta o instalador e guarda num rascunho.
+# Não publica nada.
+name: Compilar e testar
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      rascunho:
+        description: Montar o instalador e criar o rascunho da versão do Cargo.toml
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  tela:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Conferir a tela
+        shell: bash
+        run: |
+          cargo fmt --all --check
+          cd app
+          npm ci
+          npx tsc --noEmit
+          npm test
+          npm run build
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: [regras, testes]
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Preparar a tela
+        shell: bash
+        run: cd app && npm ci && npm run build
+      - name: Regras do Rust
+        if: matrix.parte == 'regras'
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Testes do Rust
+        if: matrix.parte == 'testes'
+        run: cargo test --locked --workspace --no-fail-fast -- --test-threads=1
+  pacote:
+    if: inputs.rascunho
+    needs: [tela, rust]
+    runs-on: windows-2025
+    timeout-minutes: 90
+    permissions:
+      # Só para criar o rascunho.
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Preparar
+        shell: powershell
+        run: |
+          dotnet tool install -g vpk --version 1.2.161
+          if ($LASTEXITCODE) { exit 1 }
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { throw 'a máquina veio sem o Inno Setup 6' }
+          cd app
+          npm ci
+      - name: Montar
+        shell: powershell
+        run: ./installer/montar.ps1 -Jobs 4
+      - name: Guardar no rascunho
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"\r\?$/\1/p' Cargo.toml | head -1)
+          if gh release view "v$version" --json isDraft -q .isDraft 2>/dev/null; then
+            echo "já existe um release v$version"
+            exit 1
+          fi
+          cd target/instalador
+          sha256sum Coolhead-Setup.exe velopack/*
+          gh release create "v$version" --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" \
+            --title "Coolhead $version" --notes "Em teste." \
+            Coolhead-Setup.exe "velopack/Coolhead-$version-full.nupkg" velopack/releases.win.json
