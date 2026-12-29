@@ -31,13 +31,35 @@ pub struct Offset {
     pub max: i32,
 }
 
-/// Em %. `manual`: alguém tirou a ventoinha do automático.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// As ventoinhas da placa, em %.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Fan {
-    pub now: u32,
-    pub manual: bool,
+    pub each: Vec<Spin>,
     pub min: u32,
     pub max: u32,
+}
+
+/// Uma ventoinha.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Spin {
+    /// A velocidade de agora. Leva mais de 10 s para chegar à pedida: não diz quem manda.
+    pub now: u32,
+    /// Para onde a placa está levando a ventoinha. Muda na hora. `None`: a placa não informa.
+    pub target: Option<u32>,
+    /// Alguém tirou a ventoinha do automático.
+    pub manual: bool,
+}
+
+impl Spin {
+    fn is_set_to(&self, percent: u32) -> bool {
+        self.manual && self.target == Some(percent)
+    }
+}
+
+impl Fan {
+    pub fn is_manual(&self) -> bool {
+        self.each.iter().any(|spin| spin.manual)
+    }
 }
 
 /// Em °C. `limit`: onde a placa começa a se segurar sozinha.
@@ -65,8 +87,12 @@ pub fn offset_range(offset: &Offset) -> Option<Range> {
     })
 }
 
-/// De 40% (ou do mínimo da placa, se for maior) até o máximo.
+/// De 40% (ou do mínimo da placa, se for maior) até o máximo. Sem o alvo de todas as ventoinhas, não
+/// daria para saber se a placa obedeceu: o ajuste nem é oferecido.
 pub fn fan_range(fan: &Fan) -> Option<Range> {
+    if fan.each.is_empty() || fan.each.iter().any(|spin| spin.target.is_none()) {
+        return None;
+    }
     let min = fan.min.max(FAN_FLOOR).next_multiple_of(FAN_STEP);
     let max = fan.max.min(100) / FAN_STEP * FAN_STEP;
     (min < max).then(|| Range {
@@ -123,8 +149,8 @@ pub trait Post {
     fn set_offset(&mut self, mhz: u32) -> Result<()>;
     fn fan(&self) -> Result<Fan>;
     fn set_fan(&mut self, percent: u32) -> Result<()>;
-    /// Devolve a ventoinha ao automático da placa.
-    fn free_fan(&mut self) -> Result<()>;
+    /// Devolve ao automático da placa a ventoinha desta posição.
+    fn free_fan(&mut self, index: u32) -> Result<()>;
     fn heat(&self) -> Result<Heat>;
     /// Abre de novo a ligação com o driver, que pode ter caído junto com a placa.
     fn reopen(&mut self);
@@ -154,8 +180,6 @@ const HEAT_MARGIN: u32 = 3;
 const STRIKES: u32 = 3;
 /// Quanto a placa pode demorar para mostrar o valor pedido.
 const SETTLE: Duration = Duration::from_secs(2);
-/// A velocidade lida pode sair um pouco diferente da pedida.
-const FAN_SLACK: u32 = 3;
 const RETRIES: u32 = 10;
 
 /// O que o vigia segura. Ao sair, de qualquer jeito, devolve a placa ao de fábrica.
@@ -186,7 +210,7 @@ pub fn start<'a>(post: &'a mut dyn Post, wish: Wish) -> Result<Held<'a>, Answer>
         if !range.contains(percent) {
             return Err(Answer::FanRefused);
         }
-        if fan.manual {
+        if fan.is_manual() {
             return Err(Answer::CardBusy);
         }
     }
@@ -271,10 +295,21 @@ impl Held<'_> {
         Some(self.offset.is_none_or(|mhz| now == mhz as i32))
     }
 
+    /// Vale o alvo, e não a velocidade: a ventoinha acelera aos poucos.
     fn fan_is_ours(&self) -> Option<bool> {
+        let Some(percent) = self.fan else {
+            return Some(true);
+        };
         let fan = self.post.fan().ok()?;
-        let ours = |percent| fan.manual && fan.now.abs_diff(percent) <= FAN_SLACK;
-        Some(self.fan.is_none_or(ours))
+        // Uma leitura sem o alvo não quer dizer que outro programa mexeu.
+        if fan
+            .each
+            .iter()
+            .any(|spin| spin.manual && spin.target.is_none())
+        {
+            return None;
+        }
+        Some(fan.each.iter().all(|spin| spin.is_set_to(percent)))
     }
 
     /// Uma olhada em tudo que obriga a parar. Durante o teste, parar um dos ajustes também conta.
@@ -358,7 +393,12 @@ impl Held<'_> {
     }
 
     fn release_fan(&mut self, end: End) {
-        if self.fan.take().is_some() && (end == End::Other || free_fan(self.post)) {
+        let Some(percent) = self.fan.take() else {
+            return;
+        };
+        // Outro programa pode ter mudado só uma: as que ficaram como pedimos voltam.
+        let only = (end == End::Other).then_some(percent);
+        if free_fan(self.post, only) {
             let _ = self.post.note(Tweak::FanSpeed, Some(end));
         }
     }
@@ -377,9 +417,24 @@ fn free_offset(post: &mut dyn Post) -> bool {
     })
 }
 
-fn free_fan(post: &mut dyn Post) -> bool {
+/// `only`: só as que estão nesta velocidade. `None`: todas.
+fn free_fan(post: &mut dyn Post, only: Option<u32>) -> bool {
+    let left = |fan: &Fan| -> Vec<u32> {
+        let held = |spin: &Spin| only.map_or(spin.manual, |percent| spin.is_set_to(percent));
+        let fans = (0..).zip(&fan.each);
+        fans.filter(|(_, spin)| held(spin))
+            .map(|(index, _)| index)
+            .collect()
+    };
     insist(post, |post| {
-        post.free_fan().is_ok() && post.fan().is_ok_and(|fan| !fan.manual)
+        let Ok(fan) = post.fan() else {
+            return false;
+        };
+        for index in left(&fan) {
+            // Uma que falha não impede a outra de voltar.
+            let _ = post.free_fan(index);
+        }
+        post.fan().is_ok_and(|fan| left(&fan).is_empty())
     })
 }
 
@@ -406,7 +461,7 @@ pub fn undo(post: &mut dyn Post, offset: bool, fan: bool) -> Result<(), Answer> 
         done
     };
     let offset = free(offset, free_offset, Tweak::ClockOffset);
-    let fan = free(fan, free_fan, Tweak::FanSpeed);
+    let fan = free(fan, |post| free_fan(post, None), Tweak::FanSpeed);
     match (offset, fan) {
         (false, _) => Err(Answer::OffsetRefused),
         (_, false) => Err(Answer::FanRefused),
@@ -420,11 +475,16 @@ pub(crate) mod tests {
     use anyhow::{bail, ensure};
     use std::panic::{AssertUnwindSafe, catch_unwind};
 
-    /// Uma RTX 4060 de mentira, com o que acontece em volta marcado por olhada.
+    /// Uma placa de mentira com duas ventoinhas, que aceleram aos poucos como numa RTX 4060, e com o que acontece em volta marcado por olhada.
     #[derive(Debug, Clone)]
     pub struct FakePost {
         pub offset: i32,
-        pub fan: Option<u32>,
+        /// `None`: automática.
+        pub fans: [Option<u32>; 2],
+        /// A velocidade de verdade, que leva um tempo para chegar ao alvo.
+        speeds: [u32; 2],
+        /// A placa não informa o alvo da segunda.
+        pub hides_target: bool,
         pub heat: u32,
         pub notes: Vec<(Tweak, Option<End>)>,
         pub writes: Vec<String>,
@@ -452,16 +512,22 @@ pub(crate) mod tests {
         BlindHeat,
         Stop(Tweak),
         OtherOffset(i32),
-        OtherFan(Option<u32>),
+        OtherFan([Option<u32>; 2]),
+        HiddenTarget,
         Panic,
         Hang,
     }
+
+    /// Onde a placa deixa as ventoinhas no automático.
+    const AUTO: u32 = 30;
 
     impl Default for FakePost {
         fn default() -> Self {
             Self {
                 offset: 0,
-                fan: None,
+                fans: [None; 2],
+                speeds: [AUTO; 2],
+                hides_target: false,
                 heat: 60,
                 notes: Vec::new(),
                 writes: Vec::new(),
@@ -487,7 +553,7 @@ pub(crate) mod tests {
             matches!(self.at, Some((look, other)) if other == event && self.looks >= look)
         }
         pub fn is_factory(&self) -> bool {
-            self.offset == 0 && self.fan.is_none() && self.testing.is_none()
+            self.offset == 0 && self.fans == [None; 2] && self.testing.is_none()
         }
         fn write(&mut self, text: String) -> Result<()> {
             self.writes.push(text);
@@ -515,9 +581,14 @@ pub(crate) mod tests {
             Ok(())
         }
         fn fan(&self) -> Result<Fan> {
+            let hidden = self.hides_target || self.now(Event::HiddenTarget);
+            let spin = |index: usize| Spin {
+                now: self.speeds[index],
+                target: (index == 0 || !hidden).then(|| self.fans[index].unwrap_or(AUTO)),
+                manual: self.fans[index].is_some(),
+            };
             Ok(Fan {
-                now: self.fan.unwrap_or(30),
-                manual: self.fan.is_some(),
+                each: vec![spin(0), spin(1)],
                 min: 30,
                 max: 100,
             })
@@ -525,13 +596,13 @@ pub(crate) mod tests {
         fn set_fan(&mut self, percent: u32) -> Result<()> {
             self.write(format!("ventoinha {percent}"))?;
             if !self.ignores {
-                self.fan = Some(percent);
+                self.fans = [Some(percent); 2];
             }
             Ok(())
         }
-        fn free_fan(&mut self) -> Result<()> {
-            self.write("automática".into())?;
-            self.fan = None;
+        fn free_fan(&mut self, index: u32) -> Result<()> {
+            self.write(format!("automática {index}"))?;
+            self.fans[index as usize] = None;
             Ok(())
         }
         fn heat(&self) -> Result<Heat> {
@@ -552,12 +623,15 @@ pub(crate) mod tests {
         }
         fn tick(&mut self) -> Tick {
             self.looks += 1;
+            for (speed, fan) in self.speeds.iter_mut().zip(self.fans) {
+                *speed = fan.unwrap_or(AUTO).clamp(*speed - 2, *speed + 2);
+            }
             assert!(self.looks < 1000, "o vigia não parou");
             match self.at {
                 Some((look, event)) if look == self.looks => match event {
                     Event::Heat(heat) => self.heat = heat,
                     Event::OtherOffset(mhz) => self.offset = mhz,
-                    Event::OtherFan(fan) => self.fan = fan,
+                    Event::OtherFan(fans) => self.fans = fans,
                     Event::Stop(tweak) => self.stopped.push(tweak),
                     Event::Panic => panic!("erro no vigia"),
                     _ => {}
@@ -622,8 +696,12 @@ pub(crate) mod tests {
         assert_eq!(offset_range(&Offset { max: 0, ..offset }), None);
         let small = offset_range(&Offset { max: 40, ..offset }).unwrap();
         assert_eq!((small.max, small.suggested), (30, 30));
-        assert_eq!(fan_range(&Fan { min: 53, ..fan }).unwrap().min, 55);
-        assert_eq!(fan_range(&Fan { max: 0, ..fan }), None);
+        let with = |min, max| {
+            let each = fan.each.clone();
+            fan_range(&Fan { each, min, max })
+        };
+        assert_eq!(with(53, 100).unwrap().min, 55);
+        assert_eq!(with(30, 0), None);
     }
 
     #[test]
@@ -643,7 +721,8 @@ pub(crate) mod tests {
                 "clock 30",
                 "clock 45",
                 "clock 0",
-                "automática"
+                "automática 0",
+                "automática 1"
             ]
         );
         assert!(post.is_factory());
@@ -676,12 +755,62 @@ pub(crate) mod tests {
             ..Default::default()
         };
         assert_eq!(refused(&mut post, CLOCK), Answer::CardBusy);
+        // Basta uma das ventoinhas.
+        for fans in [[Some(70), None], [None, Some(70)]] {
+            let mut post = FakePost {
+                fans,
+                ..Default::default()
+            };
+            assert_eq!(refused(&mut post, FAN), Answer::CardBusy);
+            assert!(post.writes.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_fan_still_speeding_up_is_already_ours() {
         let mut post = FakePost {
-            fan: Some(70),
+            at: Some((40, Event::Close)),
             ..Default::default()
         };
-        assert_eq!(refused(&mut post, FAN), Answer::CardBusy);
-        assert!(post.writes.is_empty());
+        let held = start(&mut post, FAN).unwrap();
+        // Acabou de obedecer: a velocidade ainda é a de antes.
+        let fan = held.post.fan().unwrap();
+        assert!(fan.each.iter().all(|spin| spin.now < 35));
+        held.keep();
+        // Ninguém a largou no caminho: só acabou quando o app fechou.
+        assert_eq!((post.looks, post.is_factory()), (40, true));
+        assert_eq!(
+            post.notes.last(),
+            Some(&(Tweak::FanSpeed, Some(End::Closed)))
+        );
+    }
+
+    #[test]
+    fn a_card_that_hides_the_target_is_never_touched() {
+        let mut post = FakePost {
+            hides_target: true,
+            ..Default::default()
+        };
+        assert_eq!(fan_range(&post.fan().unwrap()), None);
+        assert_eq!(refused(&mut post, FAN), Answer::FanRefused);
+        assert!(post.writes.is_empty() && post.notes.is_empty());
+        // Já o que ficou preso volta mesmo assim.
+        post.fans = [Some(60); 2];
+        undo(&mut post, false, true).unwrap();
+        assert!(post.is_factory());
+
+        // Uma leitura sem o alvo no meio do caminho não solta a ventoinha.
+        let mut post = FakePost {
+            at: Some((5, Event::HiddenTarget)),
+            ..Default::default()
+        };
+        let mut held = start(&mut post, FAN).unwrap();
+        while held.post.fan().unwrap().each[1].target.is_some() {
+            held.glance(false);
+        }
+        assert_eq!(held.fan_is_ours(), None);
+        held.glance(false);
+        assert_eq!(held.fan_is_ours(), Some(true));
     }
 
     #[test]
@@ -826,12 +955,25 @@ pub(crate) mod tests {
         let note = (Tweak::ClockOffset, Some(End::Other));
         assert_eq!(post.notes.last(), Some(&note));
 
-        let mut post = FakePost {
-            at: Some((50, Event::OtherFan(Some(90)))),
-            ..Default::default()
-        };
-        start(&mut post, FAN).unwrap().keep();
-        assert_eq!(post.fan, Some(90));
+        for (look, other, left) in [
+            (50, [Some(90); 2], [Some(90); 2]),
+            // Perto do nosso, ou com a ventoinha ainda acelerando, também é do outro.
+            (50, [Some(62); 2], [Some(62); 2]),
+            (3, [Some(45); 2], [Some(45); 2]),
+            (50, [None; 2], [None; 2]),
+            // Mexeu só em uma: a outra não fica fixa sem ninguém tomando conta.
+            (50, [Some(60), Some(90)], [None, Some(90)]),
+            (50, [None, Some(60)], [None; 2]),
+        ] {
+            let mut post = FakePost {
+                at: Some((look, Event::OtherFan(other))),
+                ..Default::default()
+            };
+            start(&mut post, FAN).unwrap().keep();
+            assert_eq!((post.fans, post.looks), (left, look), "{other:?}");
+            let note = (Tweak::FanSpeed, Some(End::Other));
+            assert_eq!(post.notes.last(), Some(&note), "{other:?}");
+        }
     }
 
     #[test]
@@ -850,7 +992,7 @@ pub(crate) mod tests {
     fn it_insists_until_the_driver_takes_the_card_back() {
         let mut post = FakePost {
             offset: 45,
-            fan: Some(60),
+            fans: [Some(60); 2],
             refusals: 3,
             ..Default::default()
         };
@@ -858,12 +1000,12 @@ pub(crate) mod tests {
         assert!(post.is_factory());
         let mut post = FakePost {
             offset: 45,
-            fan: Some(60),
+            fans: [Some(60); 2],
             refusals: RETRIES,
             ..Default::default()
         };
         // Mesmo sem conseguir uma, volta a outra.
         assert_eq!(undo(&mut post, true, true), Err(Answer::OffsetRefused));
-        assert_eq!((post.offset, post.fan), (45, None));
+        assert_eq!((post.offset, post.fans), (45, [None; 2]));
     }
 }

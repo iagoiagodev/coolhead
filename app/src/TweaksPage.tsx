@@ -606,7 +606,7 @@ const CARD: [IconName, string] = [
   "Na placa: menos calor, consumo e barulho, com possível perda pequena de desempenho. Ao reiniciar o PC, ela volta ao de fábrica.",
 ];
 const WATCHED: [IconName, string][] = [
-  ["testes", "A placa é testada por até 5 minutos. Se travar, errar ou esquentar demais, ela volta ao de fábrica."],
+  ["testes", "A placa é testada por até 5 minutos. Se travar, errar ou chegar a 3 °C do limite de calor, ela volta ao de fábrica."],
   ["gpu", "O clock a mais e a ventoinha só valem com o Coolhead aberto. Se ele fechar, a placa volta ao de fábrica."],
 ];
 

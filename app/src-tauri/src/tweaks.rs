@@ -168,13 +168,12 @@ fn offset_value(mhz: i32) -> Value {
     }
 }
 
-/// `Missing`: automática. A placa pode mostrar 1% a mais ou a menos do que foi pedido.
+/// `Missing`: automática. Vale o que foi pedido à placa: a velocidade leva um tempo para chegar lá.
 fn fan_value(fan: &watch::Fan) -> Value {
-    if fan.manual {
-        Value::Number((fan.now + 2) / 5 * 5)
-    } else {
-        Value::Missing
-    }
+    let manual = fan.each.iter().find(|spin| spin.manual);
+    manual.map_or(Value::Missing, |spin| {
+        Value::Number(spin.target.unwrap_or(spin.now))
+    })
 }
 
 /// O vigia continua aberto depois de ligar e testar: aí ele avisa, e o app segue. Se algo não der
@@ -381,21 +380,22 @@ mod tests {
 
     #[test]
     fn factory_values_are_not_a_choice() {
-        let fan = watch::Fan {
-            now: 33,
-            manual: false,
-            min: 30,
-            max: 100,
+        let fan = |manual: [bool; 2], target| {
+            let each = manual.map(|manual| watch::Spin {
+                now: 33,
+                target: Some(target),
+                manual,
+            });
+            fan_value(&watch::Fan {
+                each: each.into(),
+                min: 30,
+                max: 100,
+            })
         };
-        assert_eq!(fan_value(&fan), Value::Missing);
-        for (now, shown) in [(59, 60), (60, 60), (61, 60), (100, 100), (98, 100)] {
-            let manual = watch::Fan {
-                now,
-                manual: true,
-                ..fan
-            };
-            assert_eq!(fan_value(&manual), Value::Number(shown), "{now}%");
-        }
+        assert_eq!(fan([false; 2], 30), Value::Missing);
+        // Enquanto acelera, já mostra a velocidade pedida.
+        assert_eq!(fan([true; 2], 60), Value::Number(60));
+        assert_eq!(fan([false, true], 62), Value::Number(62));
         assert_eq!(offset_value(0), Value::Missing);
         assert_eq!(offset_value(45), Value::Number(45));
         // Menos clock foi outro programa: não é o de fábrica.

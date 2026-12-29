@@ -329,8 +329,9 @@ O código fica em `crates/pcmon-tweaks`.
     Desligar com a inicialização rápida, não apaga a chave: se o registro do Windows mostrar que isso aconteceu depois de
     aplicar, ou se a placa passar do teto, a tela diz "Pode não valer mais" e mantém o Desfazer.
 - Clock a mais e ventoinha da placa NVIDIA: prontos, mas desligados na opção de compilação `placa-vigia`.
-  Sem ela, a tela esconde e o `coolhead-ajustes` recusa. Nada foi escrito numa placa de verdade ainda:
-  o passo a passo está em [Testes numa placa de verdade](TESTES-REAIS.md). Como funciona:
+  Sem ela, a tela esconde e o `coolhead-ajustes` recusa. Numa RTX 4060, o clock passou nos primeiros
+  testes; a ventoinha falhou por um defeito já corrigido e precisa ser testada de novo. O que passou e o que falta está em
+  [Testes numa placa de verdade](TESTES-REAIS.md). Como funciona:
   - Só pela [NVML](https://github.com/NVIDIA/go-nvml/blob/main/gen/nvml/nvml.h), a biblioteca oficial da NVIDIA:
     `nvmlDeviceSetClockOffsets`, `nvmlDeviceSetFanSpeed_v2` e `nvmlDeviceSetDefaultFanSpeed_v2`. Só com uma placa no PC.
   - Limites nossos, bem menores que os do driver: clock de +15 a +90 MHz, de 15 em 15 (sugerido 45), e ventoinha de 40 a
@@ -341,6 +342,14 @@ O código fica em `crates/pcmon-tweaks`.
   - O `coolhead-ajustes` continua aberto como vigia e olha tudo a cada meio segundo. Volta ao de fábrica se o app fechar
     ou cair, se a placa ficar três leituras seguidas a 3 °C do alvo dela, ou sem leitura, se o driver registrar falha no
     Windows e se o PC dormir. Se outro programa mudar a placa, o Coolhead larga o ajuste e deixa o valor do outro.
+    O limite de calor é o que a placa informa: na RTX 4060, 83 °C, e o corte fica em 80 °C. Um teste com a placa já quente
+    pode parar antes do fim. O corte não sobe por causa disso.
+  - A ventoinha acelera aos poucos: numa RTX 4060, foi de 33% a 60% em uns 12 s. Por isso, quem diz se o ajuste ainda é
+    do Coolhead é o controle manual e a velocidade **pedida**, lida com `nvmlDeviceGetTargetFanSpeed`
+    ([NVML](https://github.com/NVIDIA/go-nvml/blob/main/gen/nvml/nvml.h)), em todas as ventoinhas. Se a placa não informa a
+    velocidade pedida, o Coolhead não oferece o ajuste. Se outro programa muda só uma ventoinha, as outras voltam para a
+    automática.
+  - Ventoinha travada não é detectada: a própria NVIDIA avisa que a leitura não mostra isso. Quem protege é o corte de calor.
   - Se outro programa já mexe no clock ou na ventoinha, recusa antes de começar.
   - A anotação fica numa chave do registro que o Windows apaga ao reiniciar. Assim o app sabe, na abertura seguinte, que
     o PC reiniciou no meio, e conta isso no histórico. O ajuste nunca volta sozinho.
@@ -464,8 +473,10 @@ Ordem:
 3. Plano de ajustes proposto pela IA e aplicado pela pessoa (feito, só com os ajustes do Windows).
 4. Aplicar e desfazer na placa: primeiro baixar o limite de energia e pôr teto de clock (feito; a IA não
    propõe).
-5. Clock a mais, com teste de estabilidade em cada passo (código pronto e desligado; falta o teste numa placa de verdade).
-6. Ventoinha, com o processo separado que vigia o app (igual ao 5).
+5. Clock a mais, com teste de estabilidade em cada passo (código pronto e desligado; passou nos primeiros testes numa
+   RTX 4060, faltam suspender, reiniciar, desligar, jogo e a tela).
+6. Ventoinha, com o processo separado que vigia o app (código pronto e desligado; falta repetir o teste na placa depois da
+   correção).
 7. Curve Optimizer: avaliado, não entra. Ver [a conclusão](#curve-optimizer-avaliação).
 
 Fora: overclock agressivo, voltagem acima da fábrica, BIOS, PBO, curva de voltagem da placa e promessa de mais FPS.

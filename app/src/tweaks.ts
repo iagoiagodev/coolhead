@@ -233,7 +233,7 @@ export const TEXTS: Record<TweakId, Text> = {
     expect: "Mais ar e mais barulho, até com o PC parado",
     warns: true,
     watched: true,
-    effect: ["A placa muda a velocidade conforme o calor", "Fica fixa. Se a placa esquentar demais, volta para a automática"],
+    effect: ["A placa muda a velocidade conforme o calor", "Fica fixa. Se a placa chegar perto do limite de calor, volta para a automática"],
   },
 };
 
@@ -405,7 +405,7 @@ export function undoneText(until: number, today: Date): string {
 
 const ENDS: Record<NonNullable<Entry["why"]>, string> = {
   closed: "Acabou ao fechar o Coolhead",
-  hot: "A placa esquentou demais, e o Coolhead voltou ao de fábrica",
+  hot: "A placa chegou perto do limite de calor, e o Coolhead voltou ao de fábrica",
   card: "A placa falhou, e o Coolhead voltou ao de fábrica",
   other: "Outro programa mudou a placa",
   slept: "Acabou quando o PC dormiu",
@@ -438,7 +438,7 @@ export function problemText(outcome: Outcome, undoing: boolean): string | null {
     offset_refused: "A placa de vídeo não aceitou o clock a mais. Ela voltou ao de fábrica.",
     fan_refused: "A placa de vídeo não aceitou a velocidade da ventoinha. Ela voltou para a automática.",
     card_busy: "Outro programa já mexe na placa de vídeo. Volte ao de fábrica nele e tente de novo.",
-    too_hot: "A placa de vídeo esquentou demais no teste. Ela voltou ao de fábrica.",
+    too_hot: "A placa de vídeo chegou perto do limite de calor, e o Coolhead parou antes. Ela está como veio de fábrica.",
     unstable: "A placa de vídeo errou no teste com este valor. Ela voltou ao de fábrica. Tente um valor menor.",
     test_failed: "O teste não passou nem com a placa de fábrica. Nada mudou nela.",
     stopped: "Você parou o teste. A placa voltou ao de fábrica.",

@@ -129,7 +129,7 @@ test("clock a mais e ventoinha: só partem do de fábrica e contam por que acaba
   const today = new Date();
   const ends = (["closed", "hot", "card", "other", "slept", "restarted"] as const).map((why) => endText({ ...entry, why }, today));
   assert.equal(new Set(ends).size, 6);
-  assert.match(endText({ ...entry, why: "hot" }, today), /esquentou/);
+  assert.match(endText({ ...entry, why: "hot" }, today), /limite de calor/);
   assert.equal(endText(entry, today), "Voltou ao de fábrica");
   assert.match(problemText({ kind: "unstable" }, false)!, /valor menor/);
 });

@@ -25,7 +25,7 @@ use windows::Win32::System::WindowsProgramming::{QueryInterruptTime, QueryUnbias
 use windows::core::{HSTRING, w};
 use windows_registry::LOCAL_MACHINE;
 
-use crate::watch::{End, Fan, Heat, Offset, Post, Tick};
+use crate::watch::{End, Fan, Heat, Offset, Post, Spin, Tick};
 use crate::{Answer, Tweak};
 
 /// Entre uma olhada e outra.
@@ -199,16 +199,26 @@ fn read_fan(device: &Device<'_>) -> Result<Fan> {
     let count = device.num_fans()?;
     ensure!(count > 0, "a placa não tem ventoinha");
     let (min, max) = device.min_max_fan_speed()?;
-    let mut manual = false;
-    for fan in 0..count {
-        manual |= device.fan_control_policy(fan)? == FanControlPolicy::Manual;
-    }
-    Ok(Fan {
-        now: device.fan_speed(0)?,
-        manual,
-        min,
-        max,
-    })
+    let spin = |fan| {
+        Ok(Spin {
+            now: device.fan_speed(fan)?,
+            target: target_speed(device, fan),
+            manual: device.fan_control_policy(fan)? == FanControlPolicy::Manual,
+        })
+    };
+    let each = (0..count).map(spin).collect::<Result<_>>()?;
+    Ok(Fan { each, min, max })
+}
+
+/// O `nvml-wrapper` ainda não tem esta leitura. `None`: o driver ou a placa não informam.
+fn target_speed(device: &Device<'_>, fan: u32) -> Option<u32> {
+    let lib = device.nvml().lib();
+    let read = lib.nvmlDeviceGetTargetFanSpeed.as_ref().ok()?;
+    let mut percent = 0;
+    // SAFETY: a placa e a biblioteca vivem mais que a chamada, que só escreve em `percent`.
+    let code = unsafe { read(device.handle(), fan, &mut percent) };
+    // Zero é NVML_SUCCESS.
+    (code == 0).then_some(percent)
 }
 
 fn read_heat(device: &Device<'_>) -> Result<Heat> {
@@ -307,14 +317,8 @@ impl Post for Guard {
         Ok(())
     }
 
-    fn free_fan(&mut self) -> Result<()> {
-        let mut device = self.device()?;
-        let mut result = Ok(());
-        for fan in 0..device.num_fans()? {
-            // Uma que falha não impede a outra de voltar.
-            result = device.set_default_fan_speed(fan).and(result);
-        }
-        Ok(result?)
+    fn free_fan(&mut self, index: u32) -> Result<()> {
+        Ok(self.device()?.set_default_fan_speed(index)?)
     }
 
     fn heat(&self) -> Result<Heat> {
