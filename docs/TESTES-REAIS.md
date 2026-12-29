@@ -3,19 +3,18 @@
 As máquinas de nuvem não têm placa NVIDIA nem jogos. O que está aqui fica desligado, ou marcado como experimental, até
 alguém fazer estes testes e anotar o resultado.
 
-## Tudo numa rodada só
+## A rodada que libera o clock a mais e a ventoinha
 
-Umas 2 horas, com a pessoa clicando. Dá para parar entre uma parte e outra. Antes: trabalho salvo, jogos, MSI Afterburner e
-parecidos fechados. A imagem pode piscar, e o PC pode travar ou reiniciar.
+Uns 40 minutos, 20 deles jogando, com a pessoa clicando: [os 6 passos](#clock-a-mais-e-ventoinha-da-placa-nvidia), na versão
+de teste. É só isso que falta para ligar os dois.
+
+O resto confirma o que já está publicado e pode ficar para outro dia, em qualquer ordem:
 
 | Parte | Tempo | O que fazer |
 |---|---|---|
-| 1. Memória da placa, sem mudar nada | 5 min | [A conferência](#memória-da-placa-de-vídeo), com a placa de fábrica |
-| 2. Clock a mais e ventoinha | 45 min | [Os 7 passos](#clock-a-mais-e-ventoinha-da-placa-nvidia), na versão de teste. É a parte que libera os dois |
-| 3. Limite de energia, teto de clock e overlay em DirectX 12 | 45 min | [Os 6 passos](#limite-de-energia-e-teto-de-clock), no Coolhead publicado. A partida de 20 minutos do passo 2 também serve para [o overlay](#overlay-dentro-do-jogo-em-directx-12-e-vulkan) |
-| 4. Overlay em Vulkan | 25 min | Os mesmos passos do overlay, num jogo em Vulkan. Pode ficar para outro dia |
-
-Entre as partes 2 e 3, desfaça tudo e feche a versão de teste pelo Sair do ícone.
+| Memória da placa, sem mudar nada | 5 min | [A conferência](#memória-da-placa-de-vídeo), com a placa de fábrica |
+| Limite de energia, teto de clock e overlay em DirectX 12 | 45 min | [Os 6 passos](#limite-de-energia-e-teto-de-clock), no Coolhead publicado. A partida de 20 minutos do passo 2 também serve para [o overlay](#overlay-dentro-do-jogo-em-directx-12-e-vulkan) |
+| Overlay em Vulkan | 25 min | Os mesmos passos do overlay, num jogo em Vulkan |
 
 ## Memória da placa de vídeo
 
@@ -63,7 +62,7 @@ Já passou numa RTX 4060 com driver 621.47, direto no `coolhead-ajustes.exe`, se
   mais rígida; os passos 1 e 2 abaixo passam por ela.
 
 Precisa de: computador de mesa com uma placa NVIDIA só, administrador, trabalho salvo e jogos fechados. Feche também o MSI
-Afterburner e parecidos. Leva uns 45 minutos, com um desligamento e um reinício no fim. A imagem pode piscar, e o PC pode
+Afterburner e parecidos. Leva uns 40 minutos, com um desligamento no fim. A imagem pode piscar, e o PC pode
 travar ou reiniciar.
 
 Montar numa pasta nova, fora do pacote publicado:
@@ -96,13 +95,15 @@ Abra `pcmon-app.exe` e vá em Otimizações, Avançado, Placa de vídeo. Pare se
 | 4. O mesmo, até o fim, e 20 minutos de um jogo offline | Uns 3 minutos de teste e "Agora: +45 MHz". No jogo, imagem sem defeito, e os dois ainda ligados no fim |
 | 5. Sem desfazer, suspender o PC e acordar | Os dois de fábrica: "Acabou quando o PC dormiu" |
 | 6. Ventoinha em 60% e clock em +15. Depois, Desligar e ligar o PC, com a inicialização rápida ligada | De fábrica, e o motivo no histórico: o Coolhead fechou ou o PC desligou |
-| 7. O passo 6, com Reiniciar | O mesmo |
 
 O corte de calor fica 3 °C abaixo do limite que a placa informa (83 °C na RTX 4060, corte em 80 °C). Se a placa já trabalha
 quente, os passos 3 e 4 podem parar com o aviso de calor. Isso é o esperado: não é defeito. Por isso a ventoinha fica em 80%
 no jogo: no teste de +45, a placa sozinha já a levou a 82%.
 
 Depois de ligar o PC, se o Coolhead instalado abrir sozinho, saia dele antes de abrir o de teste.
+
+Reiniciar não precisa de um passo só para ele: desligar com a inicialização rápida é o caso mais difícil, porque o Windows
+guarda parte do estado do driver.
 
 Se algo ficar errado, use Desfazer. Se não resolver, reinicie o PC e confira de novo.
 

@@ -330,7 +330,7 @@ O código fica em `crates/pcmon-tweaks`.
     aplicar, ou se a placa passar do teto, a tela diz "Pode não valer mais" e mantém o Desfazer.
 - Clock a mais e ventoinha da placa NVIDIA: prontos, mas desligados na opção de compilação `placa-vigia`.
   Sem ela, a tela esconde e o `coolhead-ajustes` recusa. Os dois passaram numa RTX 4060, direto no
-  `coolhead-ajustes`. Falta a rodada pela tela, com jogo, suspender, desligar e reiniciar: o roteiro está em
+  `coolhead-ajustes`. Falta a rodada pela tela, com jogo, suspender e desligar: o roteiro está em
   [Testes numa placa de verdade](TESTES-REAIS.md). Como funciona:
   - Só pela [NVML](https://github.com/NVIDIA/go-nvml/blob/main/gen/nvml/nvml.h), a biblioteca oficial da NVIDIA:
     `nvmlDeviceSetClockOffsets`, `nvmlDeviceSetFanSpeed_v2` e `nvmlDeviceSetDefaultFanSpeed_v2`. Só com uma placa no PC.
@@ -475,7 +475,7 @@ Ordem:
 4. Aplicar e desfazer na placa: primeiro baixar o limite de energia e pôr teto de clock (feito; a IA não
    propõe).
 5. Clock a mais, com teste de estabilidade em cada passo (código pronto e desligado; passou nos primeiros testes numa
-   RTX 4060, faltam suspender, reiniciar, desligar, jogo e a tela).
+   RTX 4060, faltam suspender, desligar, jogo e a tela).
 6. Ventoinha, com o processo separado que vigia o app (código pronto e desligado; passou nos primeiros testes, falta o
    mesmo que no 5).
 7. Curve Optimizer: avaliado, não entra. Ver [a conclusão](#curve-optimizer-avaliação).

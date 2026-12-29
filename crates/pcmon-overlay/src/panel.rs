@@ -224,7 +224,7 @@ impl PanelReader {
     pub fn read_new(&mut self) -> Option<PanelState> {
         let shared = self.mapping.shared();
         let before = shared.sequence.load(Ordering::Acquire);
-        if before == self.seen || before % 2 != 0 {
+        if before == self.seen || !before.is_multiple_of(2) {
             return None;
         }
         let mut bytes = [0; TEXT_BYTES];

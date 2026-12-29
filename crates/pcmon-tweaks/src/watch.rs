@@ -456,7 +456,7 @@ fn insist(post: &mut dyn Post, work: impl Fn(&mut dyn Post) -> bool) -> bool {
 /// Para quando o vigia não existe mais e o ajuste ficou.
 pub fn undo(post: &mut dyn Post, offset: bool, fan: bool) -> Result<(), Answer> {
     // Uma falha não impede a outra volta.
-    let mut free = |wanted, work: fn(&mut dyn Post) -> bool, tweak| {
+    let mut free = |wanted: bool, work: fn(&mut dyn Post) -> bool, tweak: Tweak| {
         let done = !wanted || work(post);
         if wanted && done {
             let _ = post.note(tweak, Some(End::Closed));
