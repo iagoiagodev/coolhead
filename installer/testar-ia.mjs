@@ -88,7 +88,7 @@ async function main() {
   const ai = connect("teste");
   await ai.start();
   const tools = await ai.tools();
-  check("a IA não tem ferramenta para aplicar, desfazer ou aprovar", tools.length === 9 && !tools.some((name) => /aplicar|desfazer|aprovar|confirmar/.test(name)), tools.join(" "));
+  check("a IA não tem ferramenta para aplicar, desfazer ou aprovar", [...tools].sort().join(" ") === "andamento_do_plano andamento_do_teste pedir_teste propor_plano ver_ajustes ver_partidas ver_pecas ver_programas ver_sensores ver_testes", tools.join(" "));
   await refused(ai, "conexão desligada: recusa", GOOD);
 
   await call("set_ai_on", { on: true });
