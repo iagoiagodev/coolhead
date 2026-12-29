@@ -93,10 +93,13 @@ Close-App
 
 # O Windows Server não tem ponto de restauração: o programa dos ajustes tem de dizer isso e parar.
 $answers = 'aplicar', 'aplicar HKLM', 'aplicar placa-energia=100000', 'voltar placa-clock=livre',
-    'aplicar placa-nucleo=45 vigia=4', 'aplicar placa-ventoinha=60 vigia=4', 'voltar placa-ventoinha=livre', 'provar 1' |
+    'aplicar placa-nucleo=45 vigia=4', 'aplicar placa-ventoinha=60 vigia=4', 'voltar placa-nucleo=livre', 'voltar placa-ventoinha=livre',
+    'aplicar placa-energia=100000 placa-nucleo=45 vigia=4', 'provar 1' |
     ForEach-Object { Invoke-Limited "$current\coolhead-ajustes.exe" $_ 120 }
 Test-Step 'ajustes: sem ponto de restauração, para' ($answers[0] -eq 11) "código $($answers[0])"
-Test-Step 'ajustes: ordem fora da lista e placa recusadas' ("$($answers[1..7])" -eq '2 2 2 2 2 2 2') "códigos $($answers[1..7])"
+Test-Step 'ajustes: ordem fora da lista recusada' ($answers[1] -eq 2) "código $($answers[1])"
+Test-Step 'ajustes: energia sem ponto de restauração e teto sem placa NVIDIA param' ("$($answers[2..3])" -eq '11 13') "códigos $($answers[2..3])"
+Test-Step 'ajustes: clock a mais e ventoinha continuam recusados' ("$($answers[4..9])" -eq '2 2 2 2 2 2') "códigos $($answers[4..9])"
 
 # Atualização: o mesmo app, com número seguinte.
 $version = [version]$entry[0].DisplayVersion

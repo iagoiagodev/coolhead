@@ -147,6 +147,23 @@ pub fn end_of(tweak: Tweak, at: u64) -> Option<End> {
     })
 }
 
+/// O que pode ter derrubado um ajuste da placa ligado em `at` e que ninguém vigia. Com a
+/// inicialização rápida, Desligar não conta como ligar de novo, mas o Windows registra.
+pub fn interrupted_since(at: u64) -> Option<End> {
+    let boot = "Provider[@Name='Microsoft-Windows-Kernel-Boot'] and EventID=27";
+    let sleep = "Provider[@Name='Microsoft-Windows-Kernel-Power'] and EventID=42";
+    let time = crate::journal::now().saturating_sub(at);
+    let logged = |event: &str| {
+        let query = format!("*[System[{event} and TimeCreated[timediff(@SystemTime) <= {time}]]]");
+        any_event(&HSTRING::from(query)).unwrap_or(false)
+    };
+    if at + 1000 < started_at() || logged(boot) {
+        Some(End::Restarted)
+    } else {
+        logged(sleep).then_some(End::Slept)
+    }
+}
+
 /// Quando o Windows ligou, em milissegundos desde 1970.
 fn started_at() -> u64 {
     // SAFETY: sem ponteiros.
@@ -474,6 +491,8 @@ mod tests {
         let started = started_at();
         assert!(started < now && started > 1_600_000_000_000);
         assert!(asleep() < Duration::from_millis(now));
+        assert_eq!(interrupted_since(started - 5000), Some(End::Restarted));
+        assert_eq!(interrupted_since(now), None);
     }
 
     #[test]

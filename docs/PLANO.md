@@ -320,13 +320,16 @@ O código fica em `crates/pcmon-tweaks`.
 - "Ver antes e depois" usa o valor lido do PC e não muda nada. O que aparece na tela tem desenho nosso; o resto, palavras.
 - Ao desinstalar, uma janela lista os ajustes que ficaram e oferece desfazer. Só mexe no que ainda está como o Coolhead
   deixou.
-- Limite de energia e teto de clock da placa: prontos, mas desligados na opção de compilação `placa` até o Coolhead passar num
-  teste numa placa de verdade. Sem ela, a tela esconde e o `coolhead-ajustes` recusa. Numa RTX 4060, as duas mudanças
-  funcionaram com o `nvidia-smi`, mas o Coolhead recusou antes de mexer: a `nvml-wrapper` 0.13 devolve só zeros quando a
-  placa tem mais de 128 clocks. Corrigido, com até 2 s de espera pela placa e uma resposta para cada parte que falha.
-  Falta repetir o teste.
-- Clock a mais e ventoinha da placa NVIDIA: prontos, mas desligados na opção de compilação `placa-vigia`, que também
-  liga a `placa`. Sem ela, a tela esconde e o `coolhead-ajustes` recusa. Nada foi escrito numa placa de verdade ainda:
+- Limite de energia e teto de clock da placa: ligados desde a 0.14.0. O `coolhead-ajustes` passou no
+  [teste numa RTX 4060](TESTES-REAIS.md#limite-de-energia-e-teto-de-clock): aplicou, a placa obedeceu em 1 s, e Desfazer
+  devolveu os valores de fábrica. Só com uma placa NVIDIA no PC; sem ela, com mais de uma ou sem suporte, a tela explica
+  o motivo e não oferece.
+  - Depois de reiniciar, a placa volta ao de fábrica, e o Coolhead mostra o que lê dela. A energia dá para ler sempre.
+  - O driver não informa o teto em uso. O Coolhead anota o valor numa chave que o Windows apaga ao reiniciar. Dormir, ou
+    Desligar com a inicialização rápida, não apaga a chave: se o registro do Windows mostrar que isso aconteceu depois de
+    aplicar, ou se a placa passar do teto, a tela diz "Pode não valer mais" e mantém o Desfazer.
+- Clock a mais e ventoinha da placa NVIDIA: prontos, mas desligados na opção de compilação `placa-vigia`.
+  Sem ela, a tela esconde e o `coolhead-ajustes` recusa. Nada foi escrito numa placa de verdade ainda:
   o passo a passo está em [Testes numa placa de verdade](TESTES-REAIS.md). Como funciona:
   - Só pela [NVML](https://github.com/NVIDIA/go-nvml/blob/main/gen/nvml/nvml.h), a biblioteca oficial da NVIDIA:
     `nvmlDeviceSetClockOffsets`, `nvmlDeviceSetFanSpeed_v2` e `nvmlDeviceSetDefaultFanSpeed_v2`. Só com uma placa no PC.
@@ -450,16 +453,17 @@ Liga quando um programa marcado como jogo abre e desfaz tudo quando ele fecha.
 ## Testes e ajustes com IA: o que dá para fazer
 
 Os testes e o histórico estão no app (`crates/pcmon-bench` e a aba Testes), e a IA propõe planos com os ajustes do Windows.
-Os ajustes da placa não entram em planos: estão desligados, e o clock e a ventoinha ainda precisam de alguém por perto. Os limites da placa abaixo foram lidos numa RTX 4060 com driver 621.47. O limite
-de energia e o teto de clock foram mudados e devolvidos com o `nvidia-smi`; pelo Coolhead, ainda não.
+Os ajustes da placa não entram em planos: energia e teto a pessoa escolhe na tela, e o clock a mais e a ventoinha estão
+desligados. Os limites da placa abaixo foram lidos numa RTX 4060 com driver 621.47. O limite de energia e o teto de clock
+foram mudados e devolvidos com o `nvidia-smi` e com o Coolhead.
 
 Ordem:
 
 1. Testes e histórico (feito).
 2. Conectar IA só para ler e para pedir um teste, com confirmação (feito; falta a conversa real com cada IA).
 3. Plano de ajustes proposto pela IA e aplicado pela pessoa (feito, só com os ajustes do Windows).
-4. Aplicar e desfazer na placa: primeiro baixar o limite de energia e pôr teto de clock (código pronto e desligado; falta
-   o teste numa placa de verdade).
+4. Aplicar e desfazer na placa: primeiro baixar o limite de energia e pôr teto de clock (feito; a IA não
+   propõe).
 5. Clock a mais, com teste de estabilidade em cada passo (código pronto e desligado; falta o teste numa placa de verdade).
 6. Ventoinha, com o processo separado que vigia o app (igual ao 5).
 7. Curve Optimizer: avaliado, não entra. Ver [a conclusão](#curve-optimizer-avaliação).
@@ -607,8 +611,8 @@ muda de estado no topo quando há teste rodando ou peça quente. Tudo usa leitur
 6. Sobreposição em jogo: janela nossa e painel dentro do jogo (painel e janela ligados ao app; falta testar em partida).
 7. Benchmarks de CPU, memória, disco e GPU, com resultado salvo (feito). Sempre com aviso antes.
 8. Instalador e releases: [plano](INSTALADOR.md).
-9. Otimizações do Windows (feito; os quatro ajustes da placa de vídeo estão prontos e desligados, falta
-   [prová-los](TESTES-REAIS.md)).
+9. Otimizações do Windows, limite de energia e teto de clock da placa (feito; o clock a mais e a ventoinha estão prontos e
+   desligados, falta [prová-los](TESTES-REAIS.md)).
 10. Conectar IA: leitura, pedido de teste e plano de ajustes do Windows (feito).
 
 As telas das etapas 4 a 7 dependem de desenho aprovado. O núcleo de cada uma pode ser feito antes.

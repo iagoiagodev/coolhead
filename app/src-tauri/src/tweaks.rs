@@ -2,12 +2,12 @@
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use pcmon_tweaks::card::{self, Card, Nvidia, Range};
 use pcmon_tweaks::guard::{self, Signals};
 use pcmon_tweaks::watch::{self, End};
-use pcmon_tweaks::{Answer, CARD_READY, Entry, Journal, Machine, Order, Outcome, Status, Tweak};
+use pcmon_tweaks::{Answer, Entry, Journal, Machine, Order, Outcome, Status, Tweak};
 use pcmon_tweaks::{Value, WATCH_READY, system, user};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
@@ -41,21 +41,37 @@ fn stop_testing() {
 /// Quanto o vigia pode demorar para devolver a placa.
 const RELEASE: Duration = Duration::from_secs(5);
 
-/// Este PC.
-pub struct Pc(Option<Nvidia>);
+/// A placa leva até um segundo para obedecer ao teto novo.
+const CEILING_SETTLES: u64 = 10_000;
+
+/// Este PC, com a placa em que dá para mexer.
+pub struct Pc(Result<Nvidia, NoCard>);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NoCard {
+    /// Sem placa NVIDIA, ou sem o driver dela.
+    None,
+    /// Mais de uma: não daria para saber qual a pessoa quer mudar.
+    Many,
+}
 
 impl Pc {
     pub fn open() -> Self {
-        Self(if CARD_READY { Nvidia::open() } else { None })
+        Self(match Nvidia::open() {
+            Some(gpu) if gpu.is_only() => Ok(gpu),
+            Some(_) => Err(NoCard::Many),
+            None => Err(NoCard::None),
+        })
     }
 
     fn power(&self) -> Option<(u32, Range)> {
-        let power = self.0.as_ref()?.power().ok()?;
+        let power = self.0.as_ref().ok()?.power().ok()?;
         Some((power.now, card::power_range(&power)?))
     }
 
     fn clock(&self) -> Option<Range> {
-        card::clock_range(&self.0.as_ref()?.clocks().ok()?)
+        card::clock_range(&self.0.as_ref().ok()?.clocks().ok()?)
     }
 
     /// O de agora e o que dá para escolher, no clock a mais ou na ventoinha.
@@ -79,7 +95,7 @@ impl Machine for Pc {
         Ok(match tweak {
             Tweak::PowerLimit => self.power().map(|(now, _)| Value::Number(now)),
             Tweak::ClockCeiling => self.clock().map(|_| {
-                let ceiling = self.0.as_ref().and_then(Card::ceiling);
+                let ceiling = self.0.as_ref().ok().and_then(Card::ceiling);
                 ceiling.map_or(Value::Missing, Value::Number)
             }),
             Tweak::ClockOffset | Tweak::FanSpeed => self.watched(tweak).map(|(now, _)| now),
@@ -125,8 +141,23 @@ impl Machine for Pc {
     }
 
     fn end(&self, tweak: Tweak, at: u64) -> Option<End> {
-        guard::end_of(tweak, at)
+        if tweak.is_watched() {
+            return guard::end_of(tweak, at);
+        }
+        let interrupted = guard::interrupted_since(at);
+        if interrupted.is_some() || tweak != Tweak::ClockCeiling {
+            return interrupted;
+        }
+        // Acima do teto, ele não está valendo: outro programa ou o driver o tirou.
+        let gpu = self.0.as_ref().ok()?;
+        let over = gpu.clock().ok()? > gpu.ceiling()? + 15;
+        (over && now() > at + CEILING_SETTLES).then_some(End::Other)
     }
+}
+
+fn now() -> u64 {
+    let time = SystemTime::now().duration_since(UNIX_EPOCH);
+    time.map_or(0, |time| time.as_millis() as u64)
 }
 
 /// `Missing`: de fábrica.
@@ -193,6 +224,8 @@ pub struct TweaksInfo {
     entries: Vec<Entry>,
     restore_point: Option<u64>,
     card: Option<CardInfo>,
+    /// Por que não dá para mexer na placa.
+    no_card: Option<NoCard>,
     /// Um ajuste ficou pela metade da última vez e foi resolvido ao abrir.
     recovered: bool,
 }
@@ -292,13 +325,14 @@ pub async fn tweaks_info(tweaks: State<'_, Arc<Tweaks>>) -> Result<TweaksInfo, S
             items,
             entries: journal.entries().cloned().collect(),
             restore_point: journal.restore_point(),
-            card: pc.0.as_ref().map(|gpu| CardInfo {
+            card: pc.0.as_ref().ok().map(|gpu| CardInfo {
                 name: gpu.name(),
                 power: pc.power().map(|(_, range)| range),
                 clock: pc.clock(),
                 offset: pc.watched(Tweak::ClockOffset).map(|(_, range)| range),
                 fan: pc.watched(Tweak::FanSpeed).map(|(_, range)| range),
             }),
+            no_card: pc.0.as_ref().err().copied(),
             recovered,
         })
     })

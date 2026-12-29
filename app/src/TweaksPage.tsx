@@ -9,6 +9,7 @@ import type { Hotkey } from "./panel";
 import { Cunha, Icon, Pills, type IconName } from "./parts";
 import {
   already,
+  cardProblem,
   cardRange,
   count,
   endText,
@@ -321,6 +322,7 @@ function List(props: {
   const tool = TOOLS.find(([id]) => id === section)?.[0] ?? null;
   // Rede só existe no Avançado: trocar de nível leva ao primeiro grupo que tem.
   const current = tool ? null : (groups.find(({ id }) => id === section) ?? groups[0]);
+  const problem = cardProblem(info);
   const total = Object.keys(chosen).length;
   // O que foi marcado no outro nível não está à vista, mas vai junto.
   const here = groups.flatMap(({ items }) => items).filter(({ tweak }) => chosen[tweak] !== undefined).length;
@@ -407,6 +409,13 @@ function List(props: {
                 Limpar escolha
               </button>
             </div>
+            {current.id === "placa" && problem && (
+              <p className="notice">
+                <Icon name="gpu" />
+                {problem}
+              </p>
+            )}
+            {current.items.length > 0 && (
             <ul className="card">
               {current.items.map((status) => (
                 <Row
@@ -422,6 +431,7 @@ function List(props: {
                 />
               ))}
             </ul>
+            )}
             <footer>
               <p role="status">
                 {tweaks.busy
@@ -496,10 +506,12 @@ function Row(props: {
   const value = chosen ?? range?.suggested ?? null;
   const [label, note, warns] = changed
     ? ["Atenção", `Outro programa mudou: ${valueText(tweak, now)}`, true]
+    : status.unsure
+      ? ["Pode não valer mais", "Desfaça e aplique de novo. A placa não diz se o teto continua", true]
     : on
       ? [
           "Ligado pelo Coolhead",
-          `Agora: ${valueText(tweak, now)}${text.restart ? ". Vale depois de reiniciar" : text.watched ? ". Vale com o Coolhead aberto" : ""}`,
+          `Agora: ${valueText(tweak, now)}${text.restart ? ". Vale depois de reiniciar" : text.watched ? ". Vale com o Coolhead aberto" : range ? ". Vale até reiniciar o PC" : ""}`,
           false,
         ]
       : same
@@ -589,6 +601,10 @@ const ValueRows = ({ rows }: { rows: Values[] }) => (
   </dl>
 );
 
+const CARD: [IconName, string] = [
+  "gpu",
+  "Na placa: menos calor, consumo e barulho, com possível perda pequena de desempenho. Ao reiniciar o PC, ela volta ao de fábrica.",
+];
 const WATCHED: [IconName, string][] = [
   ["testes", "A placa é testada por até 5 minutos. Se travar, errar ou esquentar demais, ela volta ao de fábrica."],
   ["gpu", "O clock a mais e a ventoinha só valem com o Coolhead aberto. Se ele fechar, a placa volta ao de fábrica."],
@@ -612,6 +628,7 @@ function Confirm(props: { info: TweaksInfo; chosen: Chosen; close: () => void; a
         items={[
           ["escudo", "Primeiro, o Coolhead cria um ponto de restauração. Se falhar, nada muda."],
           ["app", "Se o Windows pedir sua permissão de administrador, aceite."],
+          ...(chosen["placa-energia"] !== undefined || chosen["placa-clock"] !== undefined ? [CARD] : []),
           ...(items.some(({ tweak }) => TEXTS[tweak].watched) ? WATCHED : []),
           ...(info.card?.offset && chosen["placa-nucleo"] !== undefined
             ? ([["testes", `O clock sobe de ${info.card.offset.step} em ${info.card.offset.step} MHz, com um teste em cada passo. O máximo é +${info.card.offset.max} MHz.`]] as [IconName, string][])

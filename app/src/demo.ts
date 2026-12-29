@@ -16,7 +16,7 @@ import type { Snapshot, SystemInfo } from "./types";
 import type { ComparisonInfo, Measure, Test } from "./comparison";
 import type { GameModeInfo, Program } from "./gameMode";
 import type { Found, StartupInfo } from "./maintenance";
-import type { Entry, TweaksInfo, TweakStatus } from "./tweaks";
+import type { Entry, TweakId, TweaksInfo, TweakStatus } from "./tweaks";
 import type { BenchInfo, BenchPc } from "./useBench";
 
 const GB = 1024 ** 3;
@@ -529,7 +529,7 @@ export function demoInfo(state: string | null): SystemInfo {
   };
 }
 
-/** `?otimizar=`: lista, nada, mudou, sem-placa, recuperado, sem-ponto, outro. */
+/** `?otimizar=`: lista, nada, mudou, vigia, energia, sem-placa, duas-placas, sem-suporte, recuperado, sem-ponto, outro. */
 export function demoTweaks(state: string): TweaksInfo {
   const ago = (minutes: number) => Date.now() - minutes * 60_000;
   const items: TweakStatus[] = [
@@ -549,8 +549,6 @@ export function demoTweaks(state: string): TweaksInfo {
     { tweak: "anuncios", now: "missing", on: false, changed: false },
     { tweak: "placa-energia", now: { number: 115_000 }, on: false, changed: false },
     { tweak: "placa-clock", now: "missing", on: false, changed: false },
-    { tweak: "placa-nucleo", now: "missing", on: false, changed: false },
-    { tweak: "placa-ventoinha", now: "missing", on: false, changed: false },
   ];
   const entries: Entry[] = [
     { tweak: "modo-jogo", before: "missing", after: { number: 1 }, at: ago(9), state: "on", until: null },
@@ -571,8 +569,8 @@ export function demoTweaks(state: string): TweaksInfo {
       name: "NVIDIA GeForce RTX 4060",
       power: { min: 95_000, max: 110_000, step: 5000, suggested: 100_000 },
       clock: { min: 2175, max: 2790, step: 15, suggested: 2790 },
-      offset: { min: 15, max: 90, step: 15, suggested: 45 },
-      fan: { min: 40, max: 100, step: 5, suggested: 60 },
+      offset: null,
+      fan: null,
     },
     recovered: state === "recuperado",
   };
@@ -582,7 +580,16 @@ export function demoTweaks(state: string): TweaksInfo {
       { tweak: "placa-ventoinha", before: "missing", after: now, at: ago(3), state: "on", until: null },
       { tweak: "placa-nucleo", before: "missing", after: { number: 45 }, at: ago(400), state: "ended", until: ago(390), why: "hot" },
     );
-    return { ...info, items: items.map((item) => (item.tweak === "placa-ventoinha" ? { ...item, now, on: true } : item)) };
+    const card = info.card && {
+      ...info.card,
+      offset: { min: 15, max: 90, step: 15, suggested: 45 },
+      fan: { min: 40, max: 100, step: 5, suggested: 60 },
+    };
+    items.push(
+      { tweak: "placa-nucleo", now: "missing", on: false, changed: false },
+      { tweak: "placa-ventoinha", now, on: true, changed: false },
+    );
+    return { ...info, card };
   }
   if (state === "nada") {
     const off = items.map((item) => ({ ...item, on: false }));
@@ -594,8 +601,23 @@ export function demoTweaks(state: string): TweaksInfo {
     entries.unshift({ ...entries[0], tweak: "mouse", before, after: { mouse: [0, 0, 0] }, at: ago(8) });
     return { ...info, items: items.map((item) => (item.tweak === "mouse" ? mouse : item)) };
   }
-  if (state === "sem-placa") {
-    return { ...info, items: items.filter(({ tweak }) => !tweak.startsWith("placa")), card: null };
+  if (state === "energia") {
+    const power = { number: 100_000 };
+    const clock = { number: 2790 };
+    entries.unshift(
+      { tweak: "placa-energia", before: { number: 115_000 }, after: power, at: ago(900), state: "on", until: null },
+      { tweak: "placa-clock", before: "missing", after: clock, at: ago(900), state: "on", until: null },
+    );
+    const on: Partial<Record<TweakId, Partial<TweakStatus>>> = {
+      "placa-energia": { now: power, on: true },
+      "placa-clock": { now: clock, on: true, unsure: true },
+    };
+    return { ...info, items: items.map((item) => ({ ...item, ...on[item.tweak] })) };
+  }
+  if (state === "sem-placa" || state === "duas-placas" || state === "sem-suporte") {
+    const rest = { ...info, items: items.filter(({ tweak }) => !tweak.startsWith("placa")) };
+    if (state === "sem-suporte") return { ...rest, card: info.card && { ...info.card, power: null, clock: null } };
+    return { ...rest, card: null, no_card: state === "duas-placas" ? "many" : "none" };
   }
   return info;
 }

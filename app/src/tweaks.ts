@@ -29,6 +29,8 @@ export interface TweakStatus {
   on: boolean;
   /** Outro programa mudou depois do Coolhead. */
   changed: boolean;
+  /** O teto de clock pode ter caído. A placa não informa o teto em uso. */
+  unsure?: boolean;
 }
 export interface Entry {
   tweak: TweakId;
@@ -37,7 +39,7 @@ export interface Entry {
   at: number;
   state: "pending" | "on" | "undone" | "ended";
   until: number | null;
-  /** Por que um ajuste vigiado acabou sozinho. */
+  /** Por que um ajuste da placa acabou sozinho. */
   why?: "closed" | "hot" | "card" | "other" | "slept" | "restarted";
 }
 interface Range {
@@ -51,6 +53,8 @@ export interface TweaksInfo {
   entries: Entry[];
   restore_point: number | null;
   card: Record<"power" | "clock" | "offset" | "fan", Range | null> & { name: string | null } | null;
+  /** Por que não dá para mexer na placa: não há NVIDIA, ou há mais de uma. */
+  no_card?: "none" | "many" | null;
   recovered: boolean;
 }
 export type Outcome =
@@ -199,19 +203,19 @@ export const TEXTS: Record<TweakId, Text> = {
   },
   "placa-energia": {
     name: "Limite de energia da placa",
-    about: "Menos calor e consumo",
+    about: "A placa gasta menos: menos calor, consumo e barulho",
     short: "Limite de energia da placa",
-    expect: "Pode perder FPS. Vale até reiniciar o PC",
+    expect: "Pode perder um pouco de desempenho. Vale até reiniciar o PC",
     warns: true,
-    effect: ["A placa gasta até o limite de agora", "Gasta e esquenta menos. Em jogo pesado, pode perder FPS"],
+    effect: ["A placa gasta até o limite de agora", "Gasta e esquenta menos. Em jogo pesado, pode perder um pouco de desempenho"],
   },
   "placa-clock": {
     name: "Teto de clock da placa",
-    about: "A placa não passa desta velocidade",
+    about: "A placa não passa desta velocidade: menos calor, consumo e barulho",
     short: "Teto de clock da placa",
-    expect: "Pode perder FPS. Vale até reiniciar o PC",
+    expect: "Pode perder um pouco de desempenho. Vale até reiniciar o PC",
     warns: true,
-    effect: ["A placa sobe até a velocidade que conseguir", "Não passa do teto. Em jogo pesado, pode perder FPS"],
+    effect: ["A placa sobe até a velocidade que conseguir", "Não passa do teto. Em jogo pesado, pode perder um pouco de desempenho"],
   },
   "placa-nucleo": {
     name: "Clock a mais na placa",
@@ -257,7 +261,7 @@ const LISTS: Record<Level, [Group, TweakId[]][]> = {
   ],
 };
 
-/** Os grupos de um nível. Ajuste que não existe neste PC não aparece. */
+/** Os grupos de um nível. Ajuste que não existe neste PC não aparece. O da placa fica, para explicar. */
 export const groupsOf = (level: Level, items: TweakStatus[]) =>
   LISTS[level]
     .map(([id, tweaks]) => ({
@@ -266,7 +270,23 @@ export const groupsOf = (level: Level, items: TweakStatus[]) =>
       icon: NAMES[id][1],
       items: tweaks.flatMap((tweak) => items.filter((item) => item.tweak === tweak)),
     }))
-    .filter(({ items }) => items.length);
+    .filter(({ id, items }) => items.length || id === "placa");
+
+/** Por que falta algum ajuste da placa. `null` quando não falta nada. */
+export function cardProblem({ card, no_card, items }: TweaksInfo): string | null {
+  if (no_card === "many") {
+    return "Este PC tem mais de uma placa NVIDIA. O Coolhead só ajusta quando há uma, para não mexer na errada.";
+  }
+  if (!card) {
+    return "Estes ajustes só funcionam em placas NVIDIA com o driver instalado. O Coolhead não achou uma neste PC.";
+  }
+  const limits = [
+    ["placa-energia", "o limite de energia"],
+    ["placa-clock", "o teto de clock"],
+  ];
+  const missing = limits.filter(([id]) => !items.some(({ tweak }) => tweak === id)).map(([, name]) => name);
+  return missing.length ? `Esta placa não deixa mudar ${missing.join(" nem ")}.` : null;
+}
 
 /** O que "Marcar recomendados" escolhe: nada do Avançado, nem o que tira algo de você. */
 export const recommended = (info: TweaksInfo): TweakId[] =>
@@ -395,7 +415,7 @@ export function endText({ tweak, state, until, why }: Entry, today: Date): strin
   if (state === "undone" && until != null) return undoneText(until, today);
   if (why) return ENDS[why];
   if (TEXTS[tweak].watched) return "Voltou ao de fábrica";
-  return tweak.startsWith("placa") ? "Acabou ao reiniciar o PC" : "Voltou fora do Coolhead";
+  return "Voltou fora do Coolhead";
 }
 
 /** O que dizer depois de aplicar ou desfazer. `null` quando deu tudo certo. */

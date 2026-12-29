@@ -22,10 +22,8 @@ pub use order::{Answer, Order, Watch};
 
 use serde::{Deserialize, Serialize};
 
-/// Os ajustes da placa ainda não foram testados em uma placa de verdade. Sem a opção `placa` na
-/// compilação, o app esconde e o programa de administrador recusa.
-pub const CARD_READY: bool = cfg!(feature = "placa");
-/// O mesmo para o clock a mais e a ventoinha, com a opção `placa-vigia`.
+/// O clock a mais e a ventoinha ainda não foram testados em uma placa de verdade. Sem a opção
+/// `placa-vigia` na compilação, o app esconde e o programa de administrador recusa.
 pub const WATCH_READY: bool = cfg!(feature = "placa-vigia");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -3,6 +3,28 @@
 As máquinas de nuvem não têm placa NVIDIA nem jogos. O que está aqui fica desligado, ou marcado como experimental, até
 alguém fazer estes testes e anotar o resultado.
 
+## Limite de energia e teto de clock
+
+Feito numa RTX 4060, sem carga pesada, direto no `coolhead-ajustes`, lendo a placa com o `nvidia-smi`. Passou, e por isso
+os dois estão ligados desde a 0.14.0.
+
+| Momento | Limite | Clock |
+|---|---|---|
+| Antes | 115 W | 2490 MHz |
+| Aplicar 100 W e 2175 MHz | 100 W em cerca de 1 s | 2175 MHz, estável por 11 s |
+| Desfazer | 115 W em cerca de 1 s | 2490 MHz |
+
+Falta, com o Coolhead publicado, 0.14.0 ou mais novo, em Otimizações, Avançado, Placa de vídeo:
+
+| Passo | Esperado |
+|---|---|
+| 1. Marcar os dois, ver antes e depois e aplicar | Um pedido do Windows, e a tela com "Vale até reiniciar o PC" |
+| 2. Jogar 20 minutos | Consumo perto do limite escolhido, clock abaixo do teto e imagem sem defeito |
+| 3. Reiniciar o PC e abrir o Coolhead | Os dois desligados, e o motivo no histórico |
+| 4. Aplicar de novo, Desligar e ligar o PC, com a inicialização rápida do Windows ligada | Energia com o valor real da placa. No teto, "Pode não valer mais" ou desligado |
+| 5. O passo 4, suspendendo o PC em vez de desligar | O mesmo |
+| 6. Desfazer | Valores de fábrica no `nvidia-smi` |
+
 ## Clock a mais e ventoinha da placa NVIDIA
 
 Precisa de: computador de mesa com uma placa NVIDIA só, administrador, trabalho salvo e jogos fechados. Feche também o MSI
@@ -19,7 +41,7 @@ cargo build --release --locked -p pcmon-app --features tauri/custom-protocol,pcm
 ```
 
 Copie `pcmon-app.exe`, `coolhead-sensores.exe`, `coolhead-ajustes.exe`, `coolhead-mcp.exe` e `coolhead_ingame.dll` para a
-pasta de teste. Essa versão também liga o limite de energia e o teto de clock.
+pasta de teste.
 
 Antes: feche o Coolhead instalado, pelo Sair do ícone perto do relógio. A versão de teste usa os mesmos dados dele. Num
 terminal, deixe rodando, só para ler:
@@ -48,8 +70,8 @@ Abra `pcmon-app.exe` e vá em Otimizações, Avançado, Placa de vídeo. Pare se
 
 Se algo ficar errado, use Desfazer. Se não resolver, reinicie o PC e confira de novo.
 
-Anote a placa, a versão do driver, o que cada passo deu e o que saiu diferente. Com tudo certo, ligue as opções em
-`installer\montar.ps1` e em `installer\testar.ps1`.
+Anote a placa, a versão do driver, o que cada passo deu e o que saiu diferente. Com tudo certo, ligue a opção em
+`installer\montar.ps1` e mude o esperado em `installer\testar.ps1`.
 
 ## Overlay dentro do jogo em DirectX 12 e Vulkan
 

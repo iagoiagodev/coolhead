@@ -24,7 +24,8 @@ computador": clique em Mais informações e em Executar assim mesmo. Depois de i
 - **Otimizações:** quatorze ajustes do Windows para jogos, privacidade, menu, barra, animações e rede. Marque em vários
   grupos e aplique tudo junto. "Ver antes e depois" é só uma prévia: mostra como fica, sem mudar nada. Ao
   aplicar, cria um ponto de restauração, guarda o valor antigo e desfaz quando você quiser. As fontes de cada ajuste estão
-  no [plano](docs/PLANO.md).
+  no [plano](docs/PLANO.md). Com uma placa NVIDIA, também dá para baixar o limite de energia e pôr um teto de clock:
+  menos calor, consumo e barulho, com possível perda pequena de desempenho.
 - **Modo Jogo:** quando um jogo escolhido abre, põe prioridade alta e o plano de alto desempenho e pede para fechar os
   programas que você marcou. Desfaz tudo quando o jogo fecha. Vem desligado.
 - **Testar FPS no jogo:** mede com e sem a mudança, em três gravações de 1 minuto de cada jeito, no seu jogo.

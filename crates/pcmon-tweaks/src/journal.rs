@@ -23,7 +23,8 @@ pub trait Machine {
     /// Pede ao vigia para devolver este ajuste ao de fábrica. `false`: não há vigia, ou ele não
     /// respondeu.
     fn release(&mut self, tweak: Tweak) -> bool;
-    /// Por que um ajuste vigiado, ligado em `at`, acabou. `None`: ainda vale, ou não dá para saber.
+    /// Por que um ajuste da placa, ligado em `at`, acabou ou pode ter acabado. `None`: ainda vale,
+    /// ou não dá para saber.
     fn end(&self, tweak: Tweak, at: u64) -> Option<End>;
 }
 
@@ -49,7 +50,7 @@ pub struct Entry {
     pub state: State,
     /// Quando deixou de valer.
     pub until: Option<u64>,
-    /// Por que um ajuste vigiado acabou sozinho.
+    /// Por que um ajuste da placa acabou sozinho.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub why: Option<End>,
 }
@@ -70,6 +71,8 @@ pub struct Status {
     pub on: bool,
     /// O valor de agora não é o que o Coolhead pôs.
     pub changed: bool,
+    /// O teto de clock pode ter caído. A placa não informa o teto em uso.
+    pub unsure: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -143,6 +146,14 @@ impl Journal {
         let mut ended = false;
         for tweak in Tweak::ALL {
             let Ok(Some(now)) = machine.read(tweak) else {
+                // A placa saiu do PC: o que estava nela acabou.
+                if let Some(entry) = self.active(tweak).filter(|_| tweak.is_card())
+                    && machine.end(tweak, entry.at) == Some(End::Restarted)
+                {
+                    entry.finish(State::Ended);
+                    entry.why = Some(End::Restarted);
+                    ended = true;
+                }
                 continue;
             };
             let mut status = Status {
@@ -150,16 +161,25 @@ impl Journal {
                 now,
                 on: false,
                 changed: false,
+                unsure: false,
             };
             if let Some(entry) = self.active(tweak) {
-                let why = watched_end(machine, entry);
-                if now == entry.before || why.is_some() {
+                let card = tweak.is_card();
+                let why = card.then(|| machine.end(tweak, entry.at)).flatten();
+                // Sem vigia, quem diz se ainda vale é a placa.
+                let over = match why {
+                    Some(_) if tweak.is_watched() => true,
+                    Some(End::Restarted) => now != entry.after,
+                    _ => false,
+                };
+                if now == entry.before || over {
                     entry.finish(State::Ended);
                     entry.why = why;
                     ended = true;
                 } else {
                     status.on = true;
                     status.changed = now != entry.after;
+                    status.unsure = tweak == Tweak::ClockCeiling && why.is_some();
                 }
             }
             list.push(status);
@@ -792,6 +812,35 @@ mod tests {
         assert!(journal.entries().all(|entry| entry.state == State::Ended));
         // E dá para ligar de novo.
         assert_eq!(journal.apply(&mut pc, &chosen, false).unwrap(), DONE);
+    }
+
+    #[test]
+    fn after_a_restart_the_card_says_what_still_holds() {
+        let mut pc = Fake::new("desligou");
+        let (mut journal, _) = pc.open();
+        // Antes do Coolhead, outro programa já tinha baixado um pouco.
+        pc.card.power.now = 110_000;
+        let chosen = [(PowerLimit, Some(100_000)), (ClockCeiling, Some(2790))];
+        journal.apply(&mut pc, &chosen, false).unwrap();
+        let states = |journal: &mut Journal, pc: &Fake| {
+            let status = journal.status(pc).unwrap();
+            [PowerLimit, ClockCeiling].map(|tweak| {
+                let status = status.iter().find(|status| status.tweak == tweak).unwrap();
+                (status.on, status.unsure)
+            })
+        };
+        assert_eq!(states(&mut journal, &pc), [(true, false), (true, false)]);
+
+        // Desligar com a inicialização rápida: a anotação do teto fica, e a energia dá para ler.
+        pc.end = Some(End::Restarted);
+        assert_eq!(states(&mut journal, &pc), [(true, false), (true, true)]);
+        // Sem voltar ao valor de antes, e sim ao de fábrica: também acabou.
+        pc.card.power.now = 115_000;
+        assert_eq!(states(&mut journal, &pc), [(false, false), (true, true)]);
+        assert_eq!(journal.undo(&mut pc, &[ClockCeiling], false).unwrap(), DONE);
+        assert_eq!(pc.card.ceiling, None);
+        let power = journal.entries().find(|entry| entry.tweak == PowerLimit);
+        assert_eq!(power.unwrap().why, Some(End::Restarted));
     }
 
     const WATCHED: [(Tweak, Option<u32>); 2] = [(ClockOffset, Some(45)), (FanSpeed, Some(60))];

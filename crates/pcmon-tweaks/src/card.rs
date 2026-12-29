@@ -188,6 +188,16 @@ impl Nvidia {
         Ok(self.0.device_by_index(0)?)
     }
 
+    /// Só lê. Com mais de uma, não daria para saber qual a pessoa quer mudar.
+    pub fn is_only(&self) -> bool {
+        self.0.device_count().is_ok_and(|count| count == 1)
+    }
+
+    /// Só lê a velocidade de agora, em MHz.
+    pub fn clock(&self) -> Result<u32> {
+        Ok(self.device()?.clock_info(Clock::Graphics)?)
+    }
+
     pub fn name(&self) -> Option<String> {
         self.device().ok()?.name().ok()
     }

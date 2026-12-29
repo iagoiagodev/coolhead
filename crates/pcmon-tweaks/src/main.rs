@@ -9,7 +9,7 @@ use std::process::exit;
 
 use pcmon_tweaks::card::{self, Card, Nvidia};
 use pcmon_tweaks::guard::{self, Guard};
-use pcmon_tweaks::{Answer, CARD_READY, Order, WATCH_READY, restore, startup, system, watch};
+use pcmon_tweaks::{Answer, Order, WATCH_READY, restore, startup, system, watch};
 
 fn main() {
     let args: Vec<String> = std::env::args_os()
@@ -26,10 +26,8 @@ fn run(args: &[String]) -> Answer {
     {
         return guard::test(seconds);
     }
-    match Order::parse(args) {
+    match accepted(args) {
         None => Answer::BadOrder,
-        Some(order) if order.is_card() && !CARD_READY => Answer::BadOrder,
-        Some(order) if order.is_watched() && !WATCH_READY => Answer::BadOrder,
         Some(Order::Apply {
             turn_on_protection,
             system: tweaks,
@@ -110,10 +108,50 @@ fn run(args: &[String]) -> Answer {
     }
 }
 
+/// Uma ordem com o que ainda está desligado é recusada inteira, antes de qualquer mudança.
+fn accepted(args: &[String]) -> Option<Order> {
+    Order::parse(args).filter(|order| WATCH_READY || !order.is_watched())
+}
+
 fn on_card(work: impl FnOnce(&mut Nvidia) -> Result<(), Answer>) -> Answer {
     match Nvidia::open().map(|mut gpu| work(&mut gpu)) {
         Some(Ok(())) => Answer::Done,
         Some(Err(answer)) => answer,
         None => Answer::CardRefused,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_offset_and_the_fan_stay_locked() {
+        let accepts = |text: &str| {
+            let args: Vec<String> = text.split(' ').map(String::from).collect();
+            accepted(&args).is_some()
+        };
+        for order in [
+            "aplicar placa-energia=100000",
+            "aplicar placa-clock=2175",
+            "aplicar placa-energia=100000 placa-clock=2175",
+            "voltar placa-energia=115000 placa-clock=livre",
+        ] {
+            assert!(accepts(order), "{order}");
+        }
+        for order in [
+            "aplicar placa-nucleo=45 vigia=4",
+            "aplicar placa-ventoinha=60 vigia=4",
+            "aplicar placa-energia=100000 placa-nucleo=45 vigia=4",
+            "voltar placa-nucleo=livre",
+            "voltar placa-ventoinha=livre",
+            "voltar placa-clock=livre placa-ventoinha=livre",
+        ] {
+            assert_eq!(accepts(order), WATCH_READY, "{order}");
+        }
+        if !WATCH_READY {
+            let test = [guard::TEST, "1"].map(String::from);
+            assert_eq!(run(&test), Answer::BadOrder);
+        }
     }
 }

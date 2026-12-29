@@ -10,10 +10,9 @@ name = "coolhead-ajustes"
 path = "src/main.rs"
 
 [features]
-# Limite de energia e teto de clock da placa. Desligado até o teste em uma placa de verdade.
-placa = []
-# Clock a mais e ventoinha, que só valem com o Coolhead aberto. Desligado pelo mesmo motivo.
-placa-vigia = ["placa"]
+# Clock a mais e ventoinha da placa, que só valem com o Coolhead aberto. Desligado até o teste em uma
+# placa de verdade.
+placa-vigia = []
 
 [dependencies]
 anyhow = "1.0.105"

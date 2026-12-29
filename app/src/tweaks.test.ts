@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   already,
+  cardProblem,
   cardRange,
   endText,
   groupsOf,
@@ -140,7 +141,7 @@ test("cada ajuste aparece em um nível só, e some se o PC não tem", () => {
   );
   assert.equal(shown.length, items.length);
   assert.deepEqual(new Set(shown), new Set(items));
-  assert.ok(!groupsOf("avancado", []).some(({ id }) => id === "rede" || id === "placa"));
+  assert.deepEqual(groupsOf("avancado", []).map(({ id }) => id), ["placa"]);
 });
 
 test("datas e resultado", () => {
@@ -153,4 +154,19 @@ test("datas e resultado", () => {
   assert.equal(problemText({ kind: "done", failed: [] }, false), null);
   assert.match(problemText({ kind: "done", failed: ["mouse"] }, false)!, /Aceleração do mouse/);
   assert.match(problemText({ kind: "refused" }, true)!, /continua ligado/);
+});
+
+test("sem uma placa que dê para mexer, a tela explica o motivo", () => {
+  const both = [status("placa-energia", { number: 115_000 }), status("placa-clock", "missing")];
+  assert.equal(cardProblem({ ...info, items: both }), null);
+  assert.match(cardProblem({ ...info, items: [], card: null, no_card: "none" })!, /placas NVIDIA/);
+  assert.match(cardProblem({ ...info, items: [], card: null, no_card: "many" })!, /mais de uma/);
+  assert.equal(cardProblem({ ...info, items: [both[0]] }), "Esta placa não deixa mudar o teto de clock.");
+});
+
+test("os ajustes da placa não prometem desempenho", () => {
+  for (const id of ["placa-energia", "placa-clock"] as const) {
+    assert.match(TEXTS[id].about, /menos calor, consumo e barulho/);
+    assert.match(TEXTS[id].expect, /Pode perder um pouco de desempenho\. Vale até reiniciar o PC/);
+  }
 });

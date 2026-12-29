@@ -5,6 +5,12 @@ import { DEMO } from "./useBench";
 const SEEN_KEY = "coolhead-novidades";
 /** O que mudou em cada versão, em até quatro linhas. */
 const NEWS: Record<string, string[]> = {
+  "0.14.0": [
+    "Placa NVIDIA: agora dá para baixar o limite de energia e pôr um teto de clock, em Otimizações, Avançado.",
+    "Menos calor, consumo e barulho. Em jogo pesado, pode perder um pouco de desempenho.",
+    "Dá para desfazer quando quiser, e a placa volta ao de fábrica ao reiniciar o PC.",
+    "Clock a mais e ventoinha continuam desligados até o teste numa placa de verdade.",
+  ],
   "0.13.0": [
     "Clock a mais e ventoinha da placa NVIDIA ficaram prontos, mas continuam desligados até o teste numa placa de verdade.",
     "Nada muda nas suas telas por enquanto.",

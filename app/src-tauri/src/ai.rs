@@ -1030,6 +1030,7 @@ mod tests {
                 now,
                 on,
                 changed: false,
+                unsure: false,
             };
             Some(vec![
                 status(Tweak::GameMode, Value::Number(0), false),
@@ -1318,7 +1319,7 @@ mod tests {
         } = pc("plano-errado");
         ai.set_on(true).unwrap();
         let many = [("modo-jogo", "a"); 17];
-        let bad: [&[(&str, &str)]; 12] = [
+        let bad: [&[(&str, &str)]; 15] = [
             &[],
             &many,
             &[("modo-jogo", "a"), ("modo-jogo", "b")],
@@ -1328,6 +1329,9 @@ mod tests {
             &[("reg add HKLM", "a")],
             &[("placa-energia", "a")],
             &[("placa-clock", "a")],
+            &[("placa-nucleo", "a")],
+            &[("placa-ventoinha", "a")],
+            &[("modo-jogo", "a"), ("placa-nucleo", "b")],
             // Não existe neste PC, já ligado e já assim no Windows.
             &[("localizacao", "a")],
             &[("animacoes", "a")],
