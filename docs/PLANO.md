@@ -160,10 +160,11 @@ em Intel que o Coolhead sabe ler.
 
 ## Jogos: detecção, atalhos, sessões e sobreposição
 
-Prontos no app: detecção, atalhos, gravação, histórico de partidas, a tela de uma gravação, a comparação entre duas e a
-sobreposição. Faltam a tela dos programas abertos e os ajustes de cada jogo.
+Prontos no app: detecção, atalhos, gravação, histórico de partidas, a tela de uma gravação, a comparação entre duas, a
+sobreposição, os programas abertos e os ajustes de cada jogo.
 
-Ainda sem teste real: gravação com um jogo aberto e atalhos com jogo em tela cheia.
+Ainda sem teste real: gravação com um jogo aberto, gravação que começa sozinha, aviso de calor, print dos números e
+atalhos com jogo em tela cheia.
 
 ### Detecção de apps e perfis
 
@@ -174,7 +175,9 @@ Ainda sem teste real: gravação com um jogo aberto e atalhos com jogo em tela c
 - Parece jogo: está em uma pasta da Steam (que também vende programas) ou usa Unity ou Unreal. A tela
   pergunta. Outras lojas entram pela lista do Windows; ler as bibliotecas delas fica para depois.
 - O usuário pode adicionar um `.exe` na mão, e também dizer "isto não é jogo".
-- Perfil por jogo: sobreposição, layout e gravação automática. Identificado pelo caminho do `.exe`.
+- Perfil por jogo: sobreposição, gravação automática, tempo de cada gravação e aviso de calor. Identificado pelo
+  caminho do `.exe`. O layout da sobreposição é um só para todos os jogos.
+- "Não é um jogo" tira da lista e guarda as gravações.
 - Só informações que o Windows dá sobre o processo. Nunca ler a memória do jogo nem injetar código.
 
 ### Atalhos
@@ -185,6 +188,8 @@ Ainda sem teste real: gravação com um jogo aberto e atalhos com jogo em tela c
 - Conflito: entre as nossas ações, checado na tela; com outro programa, o Windows recusa o registro.
   Ele não diz qual programa é. Teclas usadas dentro do jogo não dá para detectar.
 - Padrão: Ctrl + Alt + F5 a F11.
+- "Só com um jogo aberto" solta as teclas fora do jogo, menos a de usar a sobreposição na janela em foco.
+- O print guarda os números numa imagem em Imagens\Coolhead (`app/src-tauri/src/numbers.rs`), nunca a tela do jogo.
 - Recusar F12 e combinações com a tecla Windows, que são reservadas.
 - Testar com jogo em tela cheia e com jogo aberto como administrador.
 
@@ -704,7 +709,7 @@ muda de estado no topo quando há teste rodando ou peça quente. Tudo usa leitur
 1. Núcleo, terminal e janela provisória (feito).
 2. FPS com PresentMon e temperatura da CPU (lendo a CPU; falta teste de FPS com jogo).
 3. Telas: Início Simples e Avançado e temas (feito). Ajustes tem Aparência, Atalhos e Overlay. Testes tem lista, andamento, resultado e histórico. Meu PC mostra as peças.
-4. Detecção de apps e jogos (feito). Faltam a tela dos programas abertos e os ajustes de cada jogo.
+4. Detecção de apps e jogos com programas abertos e ajustes de cada jogo (feito).
 5. Atalhos e gravação de sessão, com histórico salvo, comparação e CSV (feito; falta conferir numa partida longa).
 6. Sobreposição em jogo: janela nossa e painel dentro do jogo (painel e janela ligados ao app; falta testar em partida).
 7. Benchmarks de CPU, memória, disco e GPU, com resultado salvo (feito). Sempre com aviso antes.

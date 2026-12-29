@@ -3,7 +3,7 @@
 //! Só entra em jogo que a pessoa ligou na lista, e só com o overlay ligado. Com uma janela
 //! escolhida, o overlay vai para cima dela e não entra em programa nenhum.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -12,18 +12,19 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use pcmon_core::{
-    AppKind, AppWindow, AppsReader, BindingStates, Bindings, FpsState, Hotkey, HotkeyAction,
-    HotkeyState, Hotkeys, RunningApp, Snapshot, default_hotkeys, layout_key_names, load_settings,
-    same_program, save_settings,
+    AppKind, AppSample, AppWindow, AppsReader, BindingStates, Bindings, FpsState, Hotkey,
+    HotkeyAction, HotkeyState, Hotkeys, RunningApp, Snapshot, default_hotkeys, layout_key_names,
+    load_settings, same_program, save_settings,
 };
 use pcmon_overlay::{
-    FrameStats, MemoryReadings, Notice, PanelConfig, PanelState, PanelWriter, PartReadings,
-    Position, Protected, Readings, Unsupported, View, anti_cheat_in_game, anti_cheat_on_pc, attach,
-    view,
+    FrameStats, MemoryReadings, Metric, Notice, PanelConfig, PanelState, PanelStyle, PanelWriter,
+    PartReadings, Position, Protected, Readings, Unsupported, View, anti_cheat_in_game,
+    anti_cheat_on_pc, attach, view,
 };
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
+use crate::exe_picker;
 use crate::floating::{self, Size};
 use crate::sessions::{Order, clock};
 
@@ -43,14 +44,21 @@ const REFUSED_NOTE: Duration = Duration::from_secs(8);
 const FLASH: Duration = Duration::from_secs(2);
 /// Sem quadros novos por esse tempo, a janela parou de desenhar.
 const NO_FRAMES: Duration = Duration::from_secs(2);
+/// Por quanto tempo o overlay avisa que uma peça esquentou.
+const HOT_NOTE: Duration = Duration::from_secs(10);
+/// Só depois de esfriar isto a peça pode avisar de novo.
+const COOLED_C: f64 = 3.0;
+/// O maior tempo de gravação que um jogo pode guardar.
+const LONGEST_S: u32 = 2 * 60 * 60;
 /// Só os atalhos que já fazem alguma coisa.
-const ACTIONS: [HotkeyAction; 6] = [
+const ACTIONS: [HotkeyAction; 7] = [
     HotkeyAction::TogglePanel,
     HotkeyAction::PanelStyle,
     HotkeyAction::PickWindow,
     HotkeyAction::ResetStats,
     HotkeyAction::ToggleRecording,
     HotkeyAction::Mark,
+    HotkeyAction::SaveNumbers,
 ];
 
 fn first_hotkeys() -> Bindings {
@@ -63,7 +71,37 @@ fn first_hotkeys() -> Bindings {
 struct SavedGame {
     path: PathBuf,
     name: String,
+    /// O overlay neste jogo.
     on: bool,
+    /// A pessoa disse que não é um jogo.
+    #[serde(default)]
+    not_game: bool,
+    /// Gravar sozinho quando ele abrir.
+    #[serde(default)]
+    record: bool,
+    /// Quanto dura cada gravação. `None` até a pessoa parar.
+    #[serde(default)]
+    limit_s: Option<u32>,
+    #[serde(default = "yes")]
+    warn_hot: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl SavedGame {
+    fn new(path: PathBuf, name: String) -> Self {
+        Self {
+            path,
+            name,
+            on: false,
+            not_game: false,
+            record: false,
+            limit_s: None,
+            warn_hot: true,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -73,6 +111,8 @@ struct Saved {
     config: PanelConfig,
     games: Vec<SavedGame>,
     hotkeys: Bindings,
+    /// Fora de jogo, só o atalho da janela em foco fica com o Coolhead.
+    hotkeys_in_game: bool,
     /// O Compacto já passou para a lista nova. Falta nos arquivos de antes dela.
     #[serde(default)]
     compact_renewed: bool,
@@ -85,6 +125,7 @@ impl Default for Saved {
             config: PanelConfig::default(),
             games: Vec::new(),
             hotkeys: first_hotkeys(),
+            hotkeys_in_game: true,
             compact_renewed: true,
         }
     }
@@ -118,6 +159,20 @@ impl Saved {
 
     fn is_on(&self, path: &Path) -> bool {
         self.game(path).is_some_and(|game| game.on)
+    }
+
+    /// O jogo na lista, posto agora se ainda não estava.
+    fn game_mut(&mut self, path: PathBuf, name: String) -> &mut SavedGame {
+        let known = |game: &SavedGame| same_program(&game.path, &path);
+        let index = self.games.iter().position(known).unwrap_or_else(|| {
+            self.games.push(SavedGame::new(path, name));
+            self.games.len() - 1
+        });
+        &mut self.games[index]
+    }
+
+    fn refuses(&self, path: &Path) -> bool {
+        self.game(path).is_some_and(|game| game.not_game)
     }
 
     fn turn_off(&mut self, path: &Path) {
@@ -185,10 +240,55 @@ impl Shared {
                 recording: false,
             });
         }
+        if let Some(text) = self.heat() {
+            return Some(Notice {
+                text,
+                recording: false,
+            });
+        }
         self.recording.map(|started| Notice {
             text: format!("Gravando {}", clock(started.elapsed().as_secs_f64())),
             recording: true,
         })
+    }
+
+    /// A peça que acabou de chegar ao limite, se este jogo avisa.
+    fn heat(&self) -> Option<String> {
+        let game = self.saved.game(self.status.path.as_deref()?)?;
+        if !game.warn_hot {
+            return None;
+        }
+        let parts = [
+            ("Placa de vídeo", &self.readings.gpu, self.hot[1]),
+            ("Processador", &self.readings.cpu, self.hot[0]),
+        ];
+        parts.into_iter().find_map(|(name, part, since)| {
+            since.filter(|since| since.elapsed() < HOT_NOTE)?;
+            let celsius = part.temperature_c?;
+            Some(if self.saved.config.fahrenheit {
+                format!("{name} a {:.0}°F", celsius * 1.8 + 32.0)
+            } else {
+                format!("{name} a {celsius:.0}°")
+            })
+        })
+    }
+
+    /// Guarda as leituras e desde quando cada peça está no limite.
+    fn read(&mut self, readings: Readings) {
+        for (since, part) in self.hot.iter_mut().zip([&readings.cpu, &readings.gpu]) {
+            let cooled = |limit: f64| part.temperature_c.is_none_or(|now| now <= limit - COOLED_C);
+            if part.is_hot() {
+                since.get_or_insert_with(Instant::now);
+            } else if part.temperature_max_c.is_none_or(cooled) {
+                *since = None;
+            }
+        }
+        self.readings = readings;
+    }
+
+    /// Há um jogo ou uma janela com o overlay, então todos os atalhos valem.
+    fn in_use(&self) -> bool {
+        self.playing || self.chosen.is_some() || self.in_game.is_some()
     }
 
     /// O overlay vai para esta janela. Se ela já teve o overlay, as contas continuam.
@@ -245,9 +345,18 @@ struct Shared {
     saved: Saved,
     unsaved: bool,
     readings: Readings,
+    /// Desde quando o processador e a placa estão no limite.
+    hot: [Option<Instant>; 2],
     reset: u32,
     reset_at: Option<Instant>,
+    /// Como estavam da última vez que todos foram pedidos ao Windows.
     hotkeys: BindingStates,
+    /// Os atalhos que estão com o Coolhead agora: todos, ou só o da janela em foco.
+    all_hotkeys: Option<bool>,
+    /// A pessoa está escolhendo teclas.
+    capturing: bool,
+    /// Há um jogo aberto.
+    playing: bool,
     status: Status,
     retry: bool,
     chosen: Option<Chosen>,
@@ -265,6 +374,8 @@ pub struct Panel {
     file: PathBuf,
     shared: Mutex<Shared>,
     hotkeys: Mutex<Option<Hotkeys>>,
+    /// Uma troca de atalhos por vez, da leitura das escolhas até o Windows responder.
+    changing: Mutex<()>,
     apps: Mutex<Apps>,
     wake: Sender<()>,
     /// Acorda a thread que abre a janela do overlay.
@@ -275,6 +386,8 @@ pub struct Panel {
 #[derive(Default)]
 struct Apps {
     reader: Option<AppsReader>,
+    /// O que a pessoa disse que é ou não é jogo.
+    choices: Vec<(PathBuf, bool)>,
     /// Procurar nas pastas a cada atualização da lista seria desperdício.
     protected: HashMap<PathBuf, bool>,
 }
@@ -283,9 +396,22 @@ impl Apps {
     fn reader(&mut self) -> anyhow::Result<&mut AppsReader> {
         let reader = match self.reader.take() {
             Some(reader) => reader,
-            None => AppsReader::new()?,
+            None => {
+                let mut reader = AppsReader::new()?;
+                for (path, is_game) in &self.choices {
+                    reader.library.choose(path, *is_game);
+                }
+                reader
+            }
         };
         Ok(self.reader.insert(reader))
+    }
+
+    fn choose(&mut self, path: &Path, is_game: bool) {
+        if let Some(reader) = &mut self.reader {
+            reader.library.choose(path, is_game);
+        }
+        self.choices.push((path.to_owned(), is_game));
     }
 
     fn is_protected(&mut self, path: &Path) -> bool {
@@ -306,6 +432,7 @@ pub struct Info {
     /// Há quantos segundos as contas foram zeradas, enquanto for novidade.
     reset_seconds: Option<u64>,
     hotkeys: Vec<HotkeyInfo>,
+    hotkeys_in_game: bool,
     window: Option<ChosenInfo>,
 }
 
@@ -363,6 +490,44 @@ pub struct GameInfo {
     game: bool,
 }
 
+/// Um programa aberto agora.
+#[derive(Serialize)]
+pub struct Program {
+    #[serde(flatten)]
+    app: AppSample,
+    /// A pessoa disse que não é um jogo.
+    refused: bool,
+}
+
+/// Um jogo da lista da pessoa.
+#[derive(Serialize)]
+pub struct MyGame {
+    path: PathBuf,
+    name: String,
+    /// A mesma das partidas.
+    key: String,
+    /// `false`: a pessoa tirou da lista.
+    game: bool,
+    /// O arquivo ainda está no PC.
+    exists: bool,
+}
+
+/// Os ajustes de um jogo.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+pub struct GameOptions {
+    on: bool,
+    record: bool,
+    limit_s: Option<u32>,
+    warn_hot: bool,
+}
+
+#[derive(Serialize)]
+pub struct GameOptionsInfo {
+    #[serde(flatten)]
+    options: GameOptions,
+    protected: bool,
+}
+
 impl Panel {
     /// Abre a thread do overlay e registra os atalhos.
     pub fn start(
@@ -381,7 +546,9 @@ impl Panel {
         let pressed = Arc::clone(&panel);
         if let Ok(hotkeys) = Hotkeys::start(move |action| press(&pressed, action)) {
             if let Ok(states) = hotkeys.set(bindings) {
-                panel.lock().hotkeys = states;
+                let mut shared = panel.lock();
+                shared.hotkeys = states;
+                shared.all_hotkeys = Some(true);
             }
             *panel.hotkeys.lock().unwrap() = Some(hotkeys);
         }
@@ -391,14 +558,25 @@ impl Panel {
     }
 
     fn new(file: PathBuf, wake: Sender<()>, open: Sender<()>, orders: Sender<Order>) -> Self {
+        let saved = Saved::read(&file);
+        let choices = saved.games.iter();
+        let choices = choices.map(|game| (game.path.clone(), !game.not_game));
         Self {
+            apps: Mutex::new(Apps {
+                choices: choices.collect(),
+                ..Default::default()
+            }),
             shared: Mutex::new(Shared {
-                saved: Saved::read(&file),
+                saved,
                 unsaved: false,
                 readings: Readings::default(),
+                hot: [None; 2],
                 reset: 0,
                 reset_at: None,
                 hotkeys: Vec::new(),
+                all_hotkeys: None,
+                capturing: false,
+                playing: false,
                 status: Status {
                     situation: Situation::Off,
                     game: None,
@@ -414,7 +592,7 @@ impl Panel {
             }),
             file,
             hotkeys: Mutex::default(),
-            apps: Mutex::default(),
+            changing: Mutex::default(),
             wake,
             open,
             orders,
@@ -432,7 +610,7 @@ impl Panel {
 
     pub fn set_readings(&self, snapshot: Option<&Snapshot>) {
         let mut shared = self.lock();
-        shared.readings = snapshot.map(readings).unwrap_or_default();
+        shared.read(snapshot.map(readings).unwrap_or_default());
         if snapshot.is_none() {
             let shared = &mut *shared;
             for chosen in shared.chosen.iter_mut().chain(&mut shared.rested) {
@@ -489,7 +667,7 @@ impl Panel {
     /// O nome, se for um jogo: a pessoa pôs na lista do overlay ou o Windows conhece como jogo.
     pub fn game_name(&self, path: &Path) -> Option<String> {
         if let Some(game) = self.lock().saved.game(path) {
-            return Some(game.name.clone());
+            return (!game.not_game).then(|| game.name.clone());
         }
         // A lista de programas pode estar sendo feita agora: fica para a próxima leitura.
         let mut apps = self.apps.try_lock().ok()?;
@@ -497,10 +675,64 @@ impl Panel {
         (library.kind(path) == AppKind::Game).then(|| library.name(path))
     }
 
-    /// Os jogos que a pessoa já escolheu na tela do overlay.
+    /// Um jogo reconhecido entra na lista da pessoa sozinho.
+    pub fn remember(&self, path: &Path, name: &str) {
+        if self.lock().saved.game(path).is_none() {
+            self.change(|saved| {
+                saved.game_mut(path.to_owned(), name.to_owned());
+            });
+        }
+    }
+
+    /// A pessoa disse que não é um jogo.
+    pub fn refuses(&self, path: &Path) -> bool {
+        self.lock().saved.refuses(path)
+    }
+
+    /// Quanto dura cada gravação deste jogo.
+    pub fn limit_s(&self, path: &Path) -> Option<u32> {
+        self.lock().saved.game(path)?.limit_s
+    }
+
+    /// Este jogo grava sozinho quando abre.
+    pub fn records(&self, path: &Path) -> bool {
+        let shared = self.lock();
+        shared.saved.game(path).is_some_and(|game| game.record)
+    }
+
+    /// Com um jogo aberto, todos os atalhos valem.
+    pub fn set_playing(&self, playing: bool) {
+        let mut shared = self.lock();
+        let changed = shared.playing != playing;
+        shared.playing = playing;
+        drop(shared);
+        if changed {
+            self.wake();
+        }
+    }
+
+    /// Todos os números de agora, já em texto, e de quem são. Sem jogo aberto, os da janela com o
+    /// overlay.
+    pub fn numbers(&self, game: Option<(&str, &FrameStats)>) -> (Option<String>, View) {
+        let shared = self.lock();
+        let chosen = shared.chosen.as_ref();
+        let of = game.or_else(|| chosen.map(|chosen| (chosen.name.as_str(), &chosen.stats)));
+        let config = PanelConfig {
+            style: PanelStyle::Full,
+            items: BTreeMap::from([(PanelStyle::Full, Metric::ALL.to_vec())]),
+            fahrenheit: shared.saved.config.fahrenheit,
+            ..Default::default()
+        };
+        let none = FrameStats::default();
+        let stats = of.map_or(&none, |(_, stats)| stats);
+        let view = view(&config, &shared.readings, stats, None, None);
+        (of.map(|(name, _)| name.to_owned()), view)
+    }
+
+    /// Os jogos da lista da pessoa.
     pub fn chosen_games(&self) -> Vec<(PathBuf, String)> {
         let shared = self.lock();
-        let games = shared.saved.games.iter();
+        let games = shared.saved.games.iter().filter(|game| !game.not_game);
         games
             .map(|game| (game.path.clone(), game.name.clone()))
             .collect()
@@ -663,6 +895,7 @@ impl Panel {
                     state: find(&shared.hotkeys, action),
                 })
                 .collect(),
+            hotkeys_in_game: shared.saved.hotkeys_in_game,
             window: chosen.map(|chosen| ChosenInfo {
                 name: chosen.name.clone(),
                 from_game: chosen.from_game,
@@ -696,11 +929,54 @@ impl Panel {
         hotkeys.set(bindings).map_err(|e| e.to_string())
     }
 
+    /// Pede todos os atalhos ao Windows. Fora de jogo, a thread do overlay solta os que sobram.
     fn use_hotkeys(&self, bindings: Bindings) -> Result<(), String> {
+        let _changing = self.changing.lock().unwrap();
+        self.lock().capturing = false;
         let states = self.register(bindings.clone())?;
-        self.lock().hotkeys = states;
+        let mut shared = self.lock();
+        shared.hotkeys = states;
+        shared.all_hotkeys = Some(true);
+        drop(shared);
         self.change(|saved| saved.hotkeys = bindings);
         Ok(())
+    }
+
+    /// Fica com todos os atalhos ou só com o da janela em foco, conforme haja um jogo aberto.
+    fn refresh_hotkeys(&self) {
+        let _changing = self.changing.lock().unwrap();
+        let shared = self.lock();
+        let all = !shared.saved.hotkeys_in_game || shared.in_use();
+        if shared.capturing || shared.all_hotkeys == Some(all) {
+            return;
+        }
+        let mut bindings = shared.saved.hotkeys.clone();
+        drop(shared);
+        bindings.retain(|(action, _)| all || *action == HotkeyAction::PickWindow);
+        // Sem segurar `shared`: a thread dos atalhos pode estar esperando por ele.
+        let Ok(states) = self.register(bindings) else {
+            return;
+        };
+        let mut shared = self.lock();
+        shared.all_hotkeys = Some(all);
+        // Os que foram soltos continuam na tela como estavam.
+        shared
+            .hotkeys
+            .retain(|(action, _)| find(&states, *action).is_none());
+        shared.hotkeys.extend(states);
+    }
+
+    /// A biblioteca e a lista salva mudam juntas.
+    fn choose_game(&self, path: PathBuf, name: String, is_game: bool) {
+        self.apps.lock().unwrap().choose(&path, is_game);
+        self.change(|saved| {
+            let game = saved.game_mut(path, name);
+            game.not_game = !is_game;
+            if !is_game {
+                game.on = false;
+                game.record = false;
+            }
+        });
     }
 }
 
@@ -725,7 +1001,9 @@ fn press(panel: &Arc<Panel>, action: HotkeyAction) {
         HotkeyAction::Mark => {
             let _ = panel.orders.send(Order::Mark);
         }
-        _ => {}
+        HotkeyAction::SaveNumbers => {
+            let _ = panel.orders.send(Order::SaveNumbers);
+        }
     }
 }
 
@@ -805,6 +1083,7 @@ fn run(app: &AppHandle, panel: &Panel, dll: &Path, wakes: &Receiver<()>, closing
         }
         worker.step(panel, dll, last.elapsed());
         last = Instant::now();
+        panel.refresh_hotkeys();
         let _ = app.emit("panel", panel.info());
         if let Some(floating) = panel.floating() {
             let _ = app.emit("floating", floating);
@@ -1101,19 +1380,130 @@ pub fn retry_panel(panel: Shown<'_>) {
 }
 
 /// Ligar um jogo também liga o overlay: é o que a pessoa acabou de pedir.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_panel_game(panel: Shown<'_>, path: PathBuf, name: String, on: bool) {
+    if on {
+        panel.choose_game(path.clone(), name.clone(), true);
+    }
     panel.change(|saved| {
         saved.on |= on;
-        match saved
-            .games
-            .iter_mut()
-            .find(|game| same_program(&game.path, &path))
-        {
-            Some(game) => game.on = on,
-            None => saved.games.push(SavedGame { path, name, on }),
-        }
+        saved.game_mut(path, name).on = on;
     });
+}
+
+/// Os programas abertos, com o que cada um gasta. O próprio Coolhead fica de fora.
+#[tauri::command]
+pub async fn open_programs(panel: Shown<'_>, hidden: bool) -> Result<Vec<Program>, String> {
+    let panel = Arc::clone(&panel);
+    tauri::async_runtime::spawn_blocking(move || programs(&panel, hidden))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+fn programs(panel: &Panel, hidden: bool) -> anyhow::Result<Vec<Program>> {
+    let own = std::env::current_exe()?;
+    let apps = panel.apps.lock().unwrap().reader()?.sample(hidden)?;
+    let shared = panel.lock();
+    let own = |app: &AppSample| app.path.as_ref().is_some_and(|p| same_program(p, &own));
+    Ok(apps
+        .into_iter()
+        .filter(|app| !own(app))
+        .map(|app| Program {
+            refused: app.path.as_ref().is_some_and(|p| shared.saved.refuses(p)),
+            app,
+        })
+        .collect())
+}
+
+#[tauri::command(async)]
+pub fn my_games(panel: Shown<'_>) -> Vec<MyGame> {
+    let games = panel.lock().saved.games.clone();
+    let games = games.into_iter().map(|game| MyGame {
+        key: game.path.to_string_lossy().to_lowercase(),
+        exists: game.path.is_file(),
+        path: game.path,
+        name: game.name,
+        game: !game.not_game,
+    });
+    games.collect()
+}
+
+#[tauri::command(async)]
+pub fn game_options(panel: Shown<'_>, path: PathBuf) -> GameOptionsInfo {
+    let known = panel.lock().saved.game(&path).cloned();
+    let game = known.unwrap_or_else(|| SavedGame::new(path.clone(), String::new()));
+    GameOptionsInfo {
+        options: GameOptions {
+            on: game.on,
+            record: game.record,
+            limit_s: game.limit_s,
+            warn_hot: game.warn_hot,
+        },
+        protected: panel.apps.lock().unwrap().is_protected(&path),
+    }
+}
+
+/// Ligar o overlay num jogo também liga o overlay.
+#[tauri::command(async)]
+pub fn set_game_options(panel: Shown<'_>, path: PathBuf, name: String, options: GameOptions) {
+    panel.choose_game(path.clone(), name.clone(), true);
+    panel.change(|saved| {
+        let game = saved.game_mut(path, name);
+        let turned_on = options.on && !game.on;
+        game.on = options.on;
+        game.record = options.record;
+        game.limit_s = options.limit_s.map(|limit| limit.clamp(1, LONGEST_S));
+        game.warn_hot = options.warn_hot;
+        saved.on |= turned_on;
+    });
+}
+
+/// "É um jogo" ou "Não é um jogo". As gravações ficam como estão.
+#[tauri::command(async)]
+pub fn set_is_game(panel: Shown<'_>, path: PathBuf, name: String, is_game: bool) {
+    panel.choose_game(path, name, is_game);
+}
+
+/// A pessoa escolhe o arquivo do jogo. `None` se ela desistir.
+#[tauri::command]
+pub async fn add_game(app: AppHandle, panel: Shown<'_>) -> Result<Option<MyGame>, String> {
+    let panel = Arc::clone(&panel);
+    let owner = app
+        .get_webview_window("main")
+        .and_then(|window| window.hwnd().ok())
+        .map(|window| window.0 as isize);
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(path) = exe_picker::pick(owner)? else {
+            return Ok(None);
+        };
+        let is_exe = path
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"));
+        anyhow::ensure!(is_exe && path.is_file(), "escolha um arquivo .exe");
+        anyhow::ensure!(
+            !same_program(&path, &std::env::current_exe()?),
+            "este é o próprio Coolhead"
+        );
+        let name = panel.apps.lock().unwrap().reader()?.library.name(&path);
+        panel.choose_game(path.clone(), name.clone(), true);
+        Ok(Some(MyGame {
+            key: path.to_string_lossy().to_lowercase(),
+            path,
+            name,
+            game: true,
+            exists: true,
+        }))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e: anyhow::Error| e.to_string())
+}
+
+/// Fora de jogo, solta as teclas para os outros programas.
+#[tauri::command]
+pub fn set_hotkeys_only_in_game(panel: Shown<'_>, on: bool) {
+    panel.change(|saved| saved.hotkeys_in_game = on);
 }
 
 /// Jogos já escolhidos e programas abertos agora.
@@ -1138,7 +1528,7 @@ fn games(panel: &Panel) -> anyhow::Result<Vec<GameInfo>> {
             name: game.name,
             on: game.on,
             protected: false,
-            game: true,
+            game: !game.not_game,
         })
         .collect();
     for app in apps.reader()?.sample(false)? {
@@ -1222,17 +1612,13 @@ pub fn set_floating_size(panel: Shown<'_>, width: f64, height: f64) {
 /// Solta as teclas enquanto a pessoa escolhe outras; `false` volta ao que estava.
 #[tauri::command]
 pub fn capture_hotkeys(panel: Shown<'_>, on: bool) -> Result<(), String> {
-    let bindings = if on {
-        Vec::new()
-    } else {
-        panel.lock().saved.hotkeys.clone()
-    };
-    let states = panel.register(bindings)?;
     if !on {
-        panel.lock().hotkeys = states;
-        panel.wake();
+        let bindings = panel.lock().saved.hotkeys.clone();
+        return panel.use_hotkeys(bindings);
     }
-    Ok(())
+    let _changing = panel.changing.lock().unwrap();
+    panel.lock().capturing = true;
+    panel.register(Vec::new()).map(|_| ())
 }
 
 /// Só guarda se o Windows aceitar. `replace` tira a tecla da outra ação do Coolhead.
@@ -1243,6 +1629,7 @@ pub fn set_hotkey(
     hotkey: Hotkey,
     replace: bool,
 ) -> Result<HotkeyState, String> {
+    let _changing = panel.changing.lock().unwrap();
     let old = panel.lock().saved.hotkeys.clone();
     let mut bindings = old.clone();
     bindings.retain(|(other, keys)| *other != action && !(replace && *keys == hotkey));
@@ -1250,12 +1637,17 @@ pub fn set_hotkey(
     bindings.push((action, hotkey));
     let states = panel.register(bindings.clone())?;
     let state = find(&states, action).ok_or("o atalho sumiu")?;
-    if state == HotkeyState::Active {
-        panel.lock().hotkeys = states;
-        panel.change(|saved| saved.hotkeys = bindings);
+    let (states, bindings) = if state == HotkeyState::Active {
+        (states, bindings)
     } else {
-        panel.register(old)?;
-    }
+        (panel.register(old.clone())?, old)
+    };
+    let mut shared = panel.lock();
+    shared.hotkeys = states;
+    shared.all_hotkeys = Some(true);
+    shared.capturing = false;
+    drop(shared);
+    panel.change(|saved| saved.hotkeys = bindings);
     Ok(state)
 }
 
@@ -1272,9 +1664,84 @@ pub fn key_names() -> HashMap<u16, String> {
 
 #[cfg(test)]
 mod tests {
-    use pcmon_overlay::{Metric, PanelStyle};
-
     use super::*;
+
+    fn panel() -> Panel {
+        let (wake, open, orders) = (channel().0, channel().0, channel().0);
+        Panel::new(PathBuf::from(r"X:\nada\overlay.json"), wake, open, orders)
+    }
+
+    #[test]
+    fn a_refused_game_leaves_the_list_and_can_come_back() {
+        let panel = panel();
+        let path = Path::new(r"C:\Jogos\Um\Jogo.exe");
+        panel.remember(path, "Jogo");
+        panel.change(|saved| {
+            let game = saved.game_mut(path.to_owned(), String::new());
+            (game.on, game.record, game.limit_s) = (true, true, Some(180));
+        });
+        assert_eq!(panel.lock().saved.games.len(), 1);
+        assert!(panel.records(path) && panel.limit_s(path) == Some(180));
+
+        let same = PathBuf::from(r"c:\jogos\um\JOGO.exe");
+        panel.choose_game(same.clone(), "Outro nome".into(), false);
+        assert_eq!(panel.game_name(path), None);
+        assert!(panel.refuses(path) && panel.chosen_games().is_empty());
+        assert!(!panel.records(path) && !panel.lock().saved.is_on(path));
+        // Reconhecer de novo não desfaz a escolha da pessoa.
+        panel.remember(path, "Jogo");
+        assert!(panel.refuses(path));
+
+        panel.choose_game(same, "Outro nome".into(), true);
+        assert_eq!(panel.game_name(path).as_deref(), Some("Jogo"));
+        assert_eq!(panel.limit_s(path), Some(180));
+        let apps = panel.apps.lock().unwrap();
+        assert!(apps.choices.last().unwrap().1);
+    }
+
+    #[test]
+    fn games_saved_before_the_options_still_open() {
+        let old = r#"{"path":"C:\\Jogo.exe","name":"Jogo","on":true}"#;
+        let game: SavedGame = serde_json::from_str(old).unwrap();
+        assert!(game.on && game.warn_hot && !game.not_game && !game.record);
+        assert_eq!(game.limit_s, None);
+    }
+
+    #[test]
+    fn a_hot_part_warns_once_until_it_cools() {
+        let panel = panel();
+        let path = PathBuf::from(r"C:\Jogo.exe");
+        panel.remember(&path, "Jogo");
+        let mut shared = panel.lock();
+        shared.status.path = Some(path);
+        let gpu = |celsius| Readings {
+            gpu: PartReadings {
+                temperature_c: Some(celsius),
+                temperature_max_c: Some(87.0),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let text = |shared: &Shared| shared.notice().map(|notice| notice.text);
+        shared.read(gpu(80.0));
+        assert_eq!(text(&shared), None);
+        shared.read(gpu(87.0));
+        assert_eq!(text(&shared).as_deref(), Some("Placa de vídeo a 87°"));
+        shared.saved.config.fahrenheit = true;
+        assert_eq!(text(&shared).as_deref(), Some("Placa de vídeo a 189°F"));
+
+        // Oscilar perto do limite não repete o aviso.
+        shared.hot[1] = Instant::now().checked_sub(HOT_NOTE);
+        for celsius in [86.0, 85.0, 87.0] {
+            shared.read(gpu(celsius));
+        }
+        assert_eq!(text(&shared), None);
+        shared.read(gpu(84.0));
+        shared.read(gpu(88.0));
+        assert!(text(&shared).is_some());
+        shared.saved.games[0].warn_hot = false;
+        assert_eq!(text(&shared), None);
+    }
 
     fn average(panel: &Panel) -> Option<f64> {
         let shared = panel.lock();
@@ -1393,11 +1860,8 @@ mod tests {
             ..Default::default()
         };
         saved.config.opacity_pct = 90;
-        saved.games.push(SavedGame {
-            path: r"C:\Jogos\Um\Jogo.exe".into(),
-            name: "Jogo".into(),
-            on: true,
-        });
+        let game = SavedGame::new(r"C:\Jogos\Um\Jogo.exe".into(), "Jogo".into());
+        saved.games.push(SavedGame { on: true, ..game });
         save_settings(&file, &saved).unwrap();
         let read = Saved::read(&file);
         std::fs::remove_dir_all(folder).unwrap();

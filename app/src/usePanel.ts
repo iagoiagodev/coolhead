@@ -87,6 +87,8 @@ export function usePanel(fahrenheit: boolean) {
       send("reset_panel_stats", undefined, (old) => ({ ...old, reset_seconds: 0 })),
     retry: () => send("retry_panel"),
     resetHotkeys: () => send("reset_hotkeys"),
+    setHotkeysInGame: (on: boolean) =>
+      send("set_hotkeys_only_in_game", { on }, (old) => ({ ...old, hotkeys_in_game: on })),
     capture: (on: boolean) => send("capture_hotkeys", { on }),
     setGame: (game: PanelGame, on: boolean) =>
       send("set_panel_game", { path: game.path, name: game.name, on }),

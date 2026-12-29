@@ -25,11 +25,9 @@ const SECTIONS: [Section & IconName, string][] = [
   ["conectar", "Conectar IA"],
 ];
 
-export function SettingsPage(
-  props: AppearanceProps & { panel: Panel; ai: AiLink; /** Abre na lista de jogos do overlay. */ onGames: boolean },
-) {
-  const { panel, ai, onGames, ...appearance } = props;
-  const [section, setSection] = useState<Section>(onGames ? "painel" : "aparencia");
+export function SettingsPage(props: AppearanceProps & { panel: Panel; ai: AiLink }) {
+  const { panel, ai, ...appearance } = props;
+  const [section, setSection] = useState<Section>("aparencia");
   return (
     <div className="page settings">
       <nav className="sections" aria-label="Ajustes">
@@ -48,7 +46,7 @@ export function SettingsPage(
       <div className="section">
         {section === "aparencia" && <Appearance {...appearance} />}
         {section === "teclado" && <HotkeySettings panel={panel} />}
-        {section === "painel" && <PanelSettings panel={panel} start={onGames ? "jogos" : undefined} />}
+        {section === "painel" && <PanelSettings panel={panel} />}
         {section === "conectar" && <ConnectAi ai={ai} />}
       </div>
     </div>

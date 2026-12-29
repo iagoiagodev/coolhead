@@ -680,11 +680,16 @@ mod tests {
         };
         let scene = Scene::new(&adapter).unwrap();
         let mut frames = Vec::new();
-        scene
-            .play(&Probe::default(), Duration::from_millis(1200), |ms| {
-                frames.push(ms);
-            })
-            .unwrap();
+        // Sem placa de vídeo, um PC ocupado pode não acabar nenhum quadro no tempo mais curto.
+        for ms in [1_200, 20_000] {
+            if frames.is_empty() {
+                scene
+                    .play(&Probe::default(), Duration::from_millis(ms), |ms| {
+                        frames.push(ms);
+                    })
+                    .unwrap();
+            }
+        }
         assert!(
             !frames.is_empty() && frames.iter().all(|ms| *ms > 0.0),
             "{frames:?}"

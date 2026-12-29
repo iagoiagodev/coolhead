@@ -105,7 +105,8 @@ export type HotkeyAction =
   | "reset_stats"
   | "pick_window"
   | "toggle_recording"
-  | "mark";
+  | "mark"
+  | "save_numbers";
 export interface Hotkey {
   ctrl: boolean;
   alt: boolean;
@@ -121,6 +122,8 @@ export interface PanelInfo {
   status: PanelStatus;
   reset_seconds: number | null;
   hotkeys: { action: HotkeyAction; hotkey: Hotkey | null; state: HotkeyState | null }[];
+  /** Fora do jogo, só o atalho da janela continua ligado. */
+  hotkeys_in_game: boolean;
   /** Janela escolhida para o overlay, até ela fechar. */
   window: { name: string; from_game: boolean; no_fps: "needs_permission" | "no_frames" | "failed" | null } | null;
 }

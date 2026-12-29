@@ -134,7 +134,6 @@ export function App() {
   const service = useOldService(update.current);
   const invited =
     service.old && !whatsNew.items && !welcome && !request && news?.state !== "quente";
-  const [onGames, setOnGames] = useState(false);
   const recordKey = panel.info?.hotkeys.find(({ action }) => action === "toggle_recording");
   const [treat, clickMark] = useTreat();
   /** Nunca por cima de um alerta. */
@@ -174,10 +173,7 @@ export function App() {
                 aria-current={page === id ? "page" : undefined}
                 aria-label={name}
                 title={name}
-                onClick={() => {
-                  setOnGames(false);
-                  setPage(id);
-                }}
+                onClick={() => setPage(id)}
               >
                 <Icon name={id} size={18} />
                 <span>{name}</span>
@@ -217,10 +213,6 @@ export function App() {
                 sessions={sessions}
                 fahrenheit={settings.fahrenheit}
                 hotkey={recordKey?.state === "active" ? recordKey.hotkey : null}
-                addGame={() => {
-                  setOnGames(true);
-                  setPage("ajustes");
-                }}
               />
             )}
             {page === "testes" && (
@@ -243,7 +235,6 @@ export function App() {
                 change={change}
                 panel={panel}
                 ai={ai}
-                onGames={onGames}
               />
             )}
           </main>

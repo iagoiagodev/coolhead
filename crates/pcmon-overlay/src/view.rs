@@ -212,6 +212,15 @@ pub struct PartReadings {
     pub power_w: Option<f64>,
 }
 
+impl PartReadings {
+    /// Chegou ao limite dela.
+    pub fn is_hot(&self) -> bool {
+        self.temperature_c
+            .zip(self.temperature_max_c)
+            .is_some_and(|(now, limit)| now.round() >= limit)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MemoryReadings {
@@ -331,11 +340,7 @@ pub fn view(
         }
         Some(PartView {
             label,
-            hot: temperature
-                && readings
-                    .temperature_c
-                    .zip(readings.temperature_max_c)
-                    .is_some_and(|(now, limit)| now.round() >= limit),
+            hot: temperature && readings.is_hot(),
             temperature: temperature.then(|| {
                 if config.fahrenheit {
                     let fahrenheit = readings.temperature_c.map(|celsius| celsius * 1.8 + 32.0);

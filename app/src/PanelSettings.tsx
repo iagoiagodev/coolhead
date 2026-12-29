@@ -50,10 +50,8 @@ const TABS = [
   ["jogos", "Jogos"],
 ] as const;
 
-export type PanelTab = (typeof TABS)[number][0];
-
-export function PanelSettings({ panel, start = "visual" }: { panel: Panel; start?: PanelTab }) {
-  const [tab, setTab] = useState(start);
+export function PanelSettings({ panel }: { panel: Panel }) {
+  const [tab, setTab] = useState<(typeof TABS)[number][0]>("visual");
   const { info } = panel;
   if (!info) return <h1>Overlay</h1>;
   const { config } = info;

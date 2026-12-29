@@ -13,6 +13,7 @@ import type {
 import type { Outcome, PcSetup, Range, Run, Score } from "./bench";
 import type { AiApp, AiInfo } from "./ai";
 import type { Now, Played, SessionsInfo } from "./played";
+import type { GameOptionsInfo, MyGame, OpenProgram } from "./myGames";
 import type { Snapshot, SystemInfo } from "./types";
 import type { ComparisonInfo, Measure, Test } from "./comparison";
 import type { GameModeInfo, InGame, Program } from "./gameMode";
@@ -191,7 +192,9 @@ export function demoPanel(situation: Situation, fahrenheit = false): PanelInfo {
       { action: "reset_stats", hotkey: key(117), state: "active" },
       { action: "toggle_recording", hotkey: key(119), state: "active" },
       { action: "mark", hotkey: key(121), state: "active" },
+      { action: "save_numbers", hotkey: key(122), state: "active" },
     ],
+    hotkeys_in_game: true,
     window: null,
   };
 }
@@ -246,6 +249,56 @@ export const demoWindows: OpenWindow[] = [
   { id: 3, name: "Jogo de exemplo", title: "Em janela", game: true, protected: false, chosen: false },
   { id: 4, name: "Exemplo protegido", title: "Exemplo protegido", game: true, protected: true, chosen: false },
 ];
+
+/** A `key` é a mesma das partidas de `demoSessions`. */
+export const demoMyGames: MyGame[] = [
+  ["Jogo de exemplo", "Jogo de exemplo", true],
+  ["jogo novo", "Jogo novo de exemplo", true],
+  ["jogo apagado", "Jogo apagado de exemplo", false],
+].map(([key, name, exists], index) => ({
+  key: String(key),
+  name: String(name),
+  path: `C:\\Jogos\\Exemplo ${index + 1}\\exemplo.exe`,
+  game: true,
+  exists: Boolean(exists),
+}));
+
+export const demoGameOptions: GameOptionsInfo = {
+  on: true,
+  record: false,
+  limit_s: null,
+  warn_hot: true,
+  protected: false,
+};
+
+export function demoOpenPrograms(hidden: boolean): OpenProgram[] {
+  const make = (
+    name: string,
+    kind: OpenProgram["kind"],
+    windows: number,
+    [cpu_pct, memory, gpu_pct]: [number, number, number | null],
+    minimized = false,
+  ): OpenProgram => ({
+    name,
+    path: `C:\\exemplo\\${name}.exe`,
+    kind,
+    pid: 1,
+    windows,
+    minimized,
+    cpu_pct,
+    memory_bytes: memory * GB,
+    gpu_pct,
+    refused: false,
+  });
+  const shown = [
+    make("Jogo de exemplo", "game", 1, [38, 9.2, 94]),
+    make("Segundo exemplo", "maybe_game", 1, [6, 2.1, 3]),
+    make("Navegador de exemplo", "app", 14, [4, 2.8, 1]),
+    make("Conversa de exemplo", "app", 1, [2, 0.6, 1]),
+    make("Música de exemplo", "app", 1, [1, 0.4, 0], true),
+  ];
+  return hidden ? [...shown, make("Serviço de exemplo", "app", 0, [0, 0.02, null])] : shown;
+}
 
 export const demoGames: PanelGame[] = [
   { path: "C:\\exemplo\\1.exe", name: "Jogo de exemplo", on: true, protected: false, game: true },
@@ -463,10 +516,11 @@ export function demoSessions(state: string): SessionsInfo {
     revision: 0,
   };
   const recording = { game, elapsed_s: 134, limit_s: 300, marks: 1, fps: 142 };
+  const open = { name: game, path: game, limit_s: null, seconds: 760, fps: 142 };
   const changes: Record<string, Partial<Now>> = {
-    aberto: { game: { name: game, seconds: 760, fps: 142 } },
-    permissao: { game: { name: game, seconds: 760, fps: null }, fps_state: "needs_permission" },
-    gravando: { game: { name: game, seconds: 760, fps: 142 }, recording },
+    aberto: { game: open },
+    permissao: { game: { ...open, fps: null }, fps_state: "needs_permission" },
+    gravando: { game: open, recording },
     resumo: { finished: rows[0].id },
     semfps: { finished: rows[0].id },
   };

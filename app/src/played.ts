@@ -27,7 +27,14 @@ export interface Played {
   note: string;
 }
 export interface Now {
-  game: { name: string; seconds: number; fps: Reading } | null;
+  game: {
+    name: string;
+    path: string;
+    /** Quanto dura cada gravação deste jogo. `null` é até a pessoa parar. */
+    limit_s: number | null;
+    seconds: number;
+    fps: Reading;
+  } | null;
   recording: {
     game: string;
     elapsed_s: number;

@@ -5,6 +5,12 @@ import { DEMO } from "./useBench";
 const SEEN_KEY = "coolhead-novidades";
 /** O que mudou em cada versão, em até quatro linhas. */
 const NEWS: Record<string, string[]> = {
+  "0.17.0": [
+    "Jogos: veja os programas abertos e quanto cada um usa. Dá para adicionar um jogo pelo arquivo dele.",
+    "Cada jogo tem os seus ajustes: overlay, gravar quando abrir, tempo de cada gravação e aviso de calor.",
+    "Ctrl + Alt + F11 guarda os números numa imagem, sem a tela do jogo.",
+    "Os atalhos podem ficar ligados só com um jogo aberto.",
+  ],
   "0.16.0": [
     "Jogos: abra uma gravação e veja as curvas de FPS, tempo por quadro, temperatura e uso.",
     "Compare duas gravações do mesmo jogo, lado a lado. Diferença pequena aparece como quase igual.",

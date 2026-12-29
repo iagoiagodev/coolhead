@@ -5,8 +5,9 @@ import {
   type Hotkey,
   type HotkeyAction,
   type HotkeyState,
+  type PanelInfo,
 } from "./panel";
-import { Icon, type IconName } from "./parts";
+import { Icon, Switch, type IconName } from "./parts";
 import type { Panel } from "./usePanel";
 
 const ACTIONS: Record<HotkeyAction, { icon: IconName; name: string; use: string; help?: string }> = {
@@ -38,10 +39,16 @@ const ACTIONS: Record<HotkeyAction, { icon: IconName; name: string; use: string;
     help: "O resultado fica na tela Jogos",
   },
   mark: {
-    icon: "ok",
-    name: "Marcar um momento",
+    icon: "marcar",
+    name: "Marcar um momento no gráfico",
     use: "marcar um momento",
     help: "Só vale durante uma gravação",
+  },
+  save_numbers: {
+    icon: "foto",
+    name: "Tirar print dos números",
+    use: "tirar print dos números",
+    help: "Guarda os números, não a tela do jogo. Fica em Imagens, na pasta Coolhead",
   },
 };
 
@@ -49,6 +56,13 @@ interface Refused {
   action: HotkeyAction;
   hotkey: Hotkey;
   state: HotkeyState;
+}
+
+/** O que acontece com as teclas sem jogo aberto. */
+function outside({ hotkeys }: PanelInfo): string {
+  const kept = hotkeys.find(({ action }) => action === "pick_window")?.hotkey;
+  if (!kept) return "Fora do jogo, as teclas ficam livres para os outros programas";
+  return `Fora do jogo, só o ${hotkeyNames(kept).join(" + ")} continua ligado`;
 }
 
 export function HotkeySettings({ panel }: { panel: Panel }) {
@@ -179,6 +193,18 @@ export function HotkeySettings({ panel }: { panel: Panel }) {
           );
         })}
       </ul>
+      {info && (
+        <label className="option">
+          <span>
+            Só com um jogo aberto
+            <small>{outside(info)}</small>
+          </span>
+          <Switch
+            checked={info.hotkeys_in_game}
+            onChange={(on) => void panel.setHotkeysInGame(on).catch(() => setFailed(true))}
+          />
+        </label>
+      )}
       {failed && <p role="alert">Não consegui trocar o atalho. Feche e abra o Coolhead.</p>}
     </>
   );

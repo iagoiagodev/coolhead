@@ -688,7 +688,9 @@ pub async fn game_mode_info(
                     .games
                     .iter()
                     .any(|g| same_program(&g.path, &game.path));
-                games.push(Choice { game, on });
+                if on || !mode.panel.refuses(&game.path) {
+                    games.push(Choice { game, on });
+                }
             }
         }
         let memory = mode

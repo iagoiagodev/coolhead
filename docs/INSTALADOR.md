@@ -4,7 +4,7 @@ Objetivo: releases com um setup que funciona sem internet e instala tudo.
 Montar: `installer\montar.ps1` (sai em `target\instalador\Coolhead-Setup.exe`).
 Sem usar o PC: `compilar.yml`, com a opção de rascunho, testa tudo, monta e guarda num rascunho do GitHub.
 
-Testado em 28/12/2026 com a versão 0.14.0, duas vezes, em máquinas limpas do GitHub Actions. Passaram:
+Testado em 29/12/2026 com a versão 0.15.0, duas vezes, em máquinas limpas do GitHub Actions. Passaram:
 
 - **Windows Server 2025, sem WebView2:** instalar, FPS igual ao do nosso programa de teste (na tela, na gravação e no
   overlay), resposta dos discos, queda do app e do serviço, arquivo trocado, vir da 0.6.0 e da 0.9.0 com o serviço

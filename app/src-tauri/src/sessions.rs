@@ -18,6 +18,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use crate::ai::answers::{Privacy, ago};
 use crate::comparison::{Comparisons, TEST_S};
 use crate::game_mode::{GameMode, Named, OpenGame};
+use crate::numbers::Numbers;
 use crate::panel::Panel;
 
 /// Menos que isso é abrir e fechar, não uma partida.
@@ -41,6 +42,7 @@ pub enum Order {
     Stop,
     Toggle,
     Mark,
+    SaveNumbers,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -214,6 +216,9 @@ impl Slices {
 #[derive(Debug, Clone, Serialize)]
 struct NowGame {
     name: String,
+    path: PathBuf,
+    /// Quanto dura cada gravação deste jogo.
+    limit_s: Option<u32>,
     seconds: f64,
     fps: Option<f64>,
 }
@@ -322,6 +327,8 @@ struct Open {
     counted_ms: f64,
     cpu: Option<Peak>,
     gpu: Option<Peak>,
+    /// Já gravou ou tentou gravar: não começa outra sozinho.
+    tried: bool,
 }
 
 impl Open {
@@ -337,6 +344,7 @@ impl Open {
             counted_ms: f64::NEG_INFINITY,
             cpu: None,
             gpu: None,
+            tried: false,
         }
     }
 
@@ -468,7 +476,13 @@ impl Watcher {
         let running = sampler.recording_status();
         match (order, running) {
             (Order::Start { limit_s }, None) => self.start(limit_s, sampler),
-            (Order::Toggle, None) => self.start(None, sampler),
+            (Order::Toggle, None) => {
+                self.look();
+                let game = self.current();
+                let limit = game.and_then(|open| self.panel.limit_s(&open.app.path));
+                self.start(limit.map(f64::from), sampler);
+            }
+            (Order::SaveNumbers, _) => self.save_numbers(),
             (Order::Stop | Order::Toggle, Some(_)) => sampler.stop_recording(),
             (Order::Mark, Some(status)) => {
                 sampler.mark();
@@ -479,13 +493,49 @@ impl Watcher {
         }
     }
 
+    /// O jogo que está ou esteve por último na frente.
+    fn current(&self) -> Option<&Open> {
+        self.open.iter().find(|o| Some(o.app.pid) == self.current)
+    }
+
+    /// Guarda os números de agora numa imagem, sem a tela do jogo.
+    fn save_numbers(&mut self) {
+        self.look();
+        let game = self.current();
+        let (title, view) = self
+            .panel
+            .numbers(game.map(|open| (open.name.as_str(), &open.stats)));
+        let numbers = Numbers {
+            title,
+            played_s: game.map(|open| open.duration_s),
+            view,
+        };
+        let folder = self.app.path().picture_dir();
+        let panel = Arc::clone(&self.panel);
+        // Desenhar e gravar no disco não pode atrasar a leitura dos sensores.
+        std::thread::spawn(move || {
+            let saved = folder
+                .map_err(anyhow::Error::from)
+                .and_then(|folder| numbers.save(&folder.join("Coolhead")));
+            let text = match saved {
+                Ok(()) => "Números salvos em Imagens",
+                Err(_) => "Não deu para salvar os números",
+            };
+            panel.flash(text.into());
+        });
+    }
+
     fn start(&mut self, limit_s: Option<f64>, sampler: &mut Sampler) {
         self.look();
+        let pid = self.current;
+        for open in self.open.iter_mut().filter(|o| Some(o.app.pid) == pid) {
+            open.tried = true;
+        }
         let pc = self.pc.get().cloned().unwrap_or_default();
-        let current = self.open.iter().find(|o| Some(o.app.pid) == self.current);
+        let current = self.current();
         // No antes e depois, todas duram o mesmo, também pelo atalho.
         let testing = current.is_some_and(|open| self.comparisons.waits_for(&open.game()));
-        self.side = testing.then(|| self.comparisons.side()).flatten();
+        let side = testing.then(|| self.comparisons.side()).flatten();
         let limit_s = if testing { Some(TEST_S) } else { limit_s };
         let limit = limit_s.and_then(|limit| Duration::try_from_secs_f64(limit).ok());
         let started = match current {
@@ -494,6 +544,7 @@ impl Watcher {
                 .map_err(|error| error.to_string()),
             None => Err("nenhum jogo aberto".into()),
         };
+        self.side = side;
         self.recording = started.is_ok();
         let problem = started.err();
         if problem.is_some() {
@@ -511,6 +562,7 @@ impl Watcher {
         }
         if !self.open.iter().any(|open| open.app.pid == pid) {
             let name = self.panel.game_name(&app.path)?;
+            self.panel.remember(&app.path, &name);
             self.open.push(Open::new(app, name, now_ms()));
             // O resumo da partida anterior dá lugar ao jogo aberto.
             self.sessions.lock().now.finished = None;
@@ -528,6 +580,8 @@ impl Watcher {
     pub fn step(&mut self, snapshot: &Snapshot, sampler: &mut Sampler) {
         let elapsed = self.last.elapsed().as_secs_f64();
         self.last = Instant::now();
+        // A pessoa pode ter acabado de dizer que não é um jogo.
+        self.open.retain(|open| !self.panel.refuses(&open.app.path));
         let front = self.look();
         for open in &mut self.open {
             let in_front = front == Some(open.app.pid);
@@ -545,6 +599,8 @@ impl Watcher {
             }
         }
         self.close_exited();
+        self.record_alone(front, snapshot.fps_state, sampler);
+        self.panel.set_playing(!self.open.is_empty());
         let open = self.open.iter().map(|open| OpenGame {
             pid: open.app.pid,
             game: Named {
@@ -559,6 +615,33 @@ impl Watcher {
         }
         self.sessions.lock().now.fps_state = snapshot.fps_state;
         self.send(sampler);
+    }
+
+    /// Começa a gravar o jogo que a pessoa marcou para gravar ao abrir, uma vez cada vez que abre.
+    fn record_alone(&mut self, front: Option<u32>, fps: FpsState, sampler: &mut Sampler) {
+        if sampler.recording_status().is_some() {
+            return;
+        }
+        let Some(open) = self.open.iter().find(|o| Some(o.app.pid) == front) else {
+            return;
+        };
+        let ready = match fps {
+            FpsState::Off => false,
+            FpsState::Ready => open.frames > 0,
+            // Tenta uma vez, para a tela dizer por que não gravou.
+            FpsState::NeedsPermission | FpsState::Failed => true,
+        };
+        let path = &open.app.path;
+        // No meio do antes e depois, quem diz a hora de gravar é a pessoa.
+        if open.tried
+            || !ready
+            || !self.panel.records(path)
+            || self.comparisons.waits_for(&open.game())
+        {
+            return;
+        }
+        let limit = self.panel.limit_s(path).map(f64::from);
+        self.start(limit, sampler);
     }
 
     fn close_exited(&mut self) {
@@ -610,14 +693,17 @@ impl Watcher {
         let status = sampler.recording_status();
         self.panel
             .set_recording(status.as_ref().map(|status| status.elapsed_s));
-        let current = self.open.iter().find(|o| Some(o.app.pid) == self.current);
+        let current = self.current();
         let fps = current.and_then(|open| open.stats.fps());
-        let mut shared = self.sessions.lock();
-        shared.now.game = current.map(|open| NowGame {
+        let game = current.map(|open| NowGame {
             name: open.name.clone(),
+            path: open.app.path.clone(),
+            limit_s: self.panel.limit_s(&open.app.path),
             seconds: open.duration_s,
             fps,
         });
+        let mut shared = self.sessions.lock();
+        shared.now.game = game;
         shared.now.recording = status.map(|status| NowRecording {
             game: status.game.name,
             elapsed_s: status.elapsed_s,

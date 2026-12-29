@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ComparisonInfo, Subject } from "./comparison";
 import type { GameModeInfo, InGame, Named, Program } from "./gameMode";
 import { DEMO } from "./useBench";
@@ -8,14 +8,28 @@ const EVERY_MS = 2000;
 const BACKGROUND_MS = 10_000;
 
 /** Lê, e continua lendo enquanto `live`. `demo` é o exemplo fora do app. */
-function useLive<T>(command: string, live: boolean, demo: () => Promise<T>) {
+export function useLive<T>(
+  command: string,
+  live: boolean,
+  demo: () => Promise<T>,
+  args?: Record<string, unknown>,
+) {
   const [info, setInfo] = useState<T | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  // Uma resposta atrasada não troca a mais nova.
+  const asked = useRef(0);
+  const key = JSON.stringify(args);
   const load = useCallback(async () => {
+    const turn = ++asked.current;
     if (DEMO) setInfo(await demo());
-    else await invoke<T>(command).then(setInfo, (error) => setProblem(String(error)));
-    // O exemplo não muda.
-  }, [command]);
+    else {
+      await invoke<T>(command, args).then(
+        (next) => turn === asked.current && setInfo(next),
+        (error) => setProblem(String(error)),
+      );
+    }
+    // O exemplo não muda, e `args` já está em `key`.
+  }, [command, key]);
   useEffect(() => {
     void load();
     if (DEMO || !live) return;
@@ -35,7 +49,7 @@ function useLive<T>(command: string, live: boolean, demo: () => Promise<T>) {
       await load();
     }
   };
-  return { info, problem, send };
+  return { info, problem, send, reload: load };
 }
 
 const query = (name: string) => new URLSearchParams(location.search).get(name) ?? "";

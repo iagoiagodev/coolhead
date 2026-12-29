@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { capital, when } from "./bench";
 import {
-  byGame,
   clock,
   fps,
   hour,
@@ -10,31 +9,30 @@ import {
   type Played,
   type SessionsInfo,
 } from "./played";
+import { GameDialog } from "./GameDialog";
 import { format } from "./logic";
+import { gameLines, LIMITS, limitOf, type Exe, type GameLine, type Limit } from "./myGames";
 import { hotkeyNames, type Hotkey } from "./panel";
 import { Cunha, Icon, Pills, type IconName } from "./parts";
 import { pairFor, recordings, type Pair } from "./recording";
+import { ProgramsList } from "./ProgramsList";
 import { ComparePage, RecordingPage } from "./RecordingPages";
 import { Portrait } from "./Tests";
 import { TurnOn } from "./TurnOn";
+import { useMyGames } from "./useMyGames";
 import type { SessionList } from "./useSessions";
-
-const LIMITS = [
-  ["0", "Até eu parar"],
-  ["60", "1 min"],
-  ["180", "3 min"],
-  ["300", "5 min"],
-] as const;
-type Limit = (typeof LIMITS)[number][0];
 
 interface Props {
   sessions: SessionList;
   fahrenheit: boolean;
   /** As teclas de gravar, quando existem. */
   hotkey: Hotkey | null;
-  /** Abre a lista de jogos do overlay. */
-  addGame: () => void;
 }
+
+const TABS = [
+  ["jogos", "Meus jogos"],
+  ["programas", "Programas abertos"],
+] as const;
 
 /** O jogo aberto e, dentro dele, uma gravação ou duas lado a lado. */
 interface Place {
@@ -47,28 +45,74 @@ export function GamesPage(props: Props) {
   const { info } = props.sessions;
   const { fahrenheit } = props;
   const [place, setPlace] = useState<Place | null>(null);
+  const [tab, setTab] = useState<(typeof TABS)[number][0]>("jogos");
+  const [adjusting, setAdjusting] = useState<Exe | null>(null);
+  const mine = useMyGames();
   if (!info) return <div className="page played" />;
   const rows = place ? info.rows.filter((played) => played.key === place.key) : [];
+  const dialog = adjusting && (
+    <GameDialog
+      key={adjusting.path}
+      game={adjusting}
+      close={() => setAdjusting(null)}
+      notGame={() => {
+        void mine.setIsGame(adjusting, false);
+        setAdjusting(null);
+        setPlace(null);
+      }}
+    />
+  );
   if (!place || !rows.length) {
+    const lines = gameLines(info.rows, mine.games ?? []);
     return (
       <div className="page played">
         <header>
-          <h1>Jogos</h1>
+          <h1 className="hidden">Jogos</h1>
+          <nav className="page-tabs" aria-label="Jogos">
+            {TABS.map(([id, name]) => (
+              <button
+                key={id}
+                type="button"
+                aria-current={tab === id ? "page" : undefined}
+                onClick={() => setTab(id)}
+              >
+                {name}
+              </button>
+            ))}
+          </nav>
+          <button
+            type="button"
+            className="button add-game"
+            onClick={() => void mine.add().then((game) => game && setAdjusting(game))}
+          >
+            <Icon name="mais" size={18} />
+            Adicionar jogo
+          </button>
         </header>
-        <NowCard
-          {...props}
-          info={info}
-          open={({ key, id, recorded }) => setPlace({ key, recording: recorded ? id : undefined })}
-        />
-        {info.rows.length ? (
-          <List rows={info.rows} open={(key) => setPlace({ key })} />
+        {mine.problem && <p role="alert">Não consegui mudar a lista de jogos: {mine.problem}</p>}
+        {tab === "programas" ? (
+          <ProgramsList adjust={setAdjusting} isGame={(game) => mine.setIsGame(game, true)} />
         ) : (
-          <FirstSteps hotkey={props.hotkey} />
+          <>
+            <NowCard
+              {...props}
+              info={info}
+              showPrograms={() => setTab("programas")}
+              open={({ key, id, recorded }) => setPlace({ key, recording: recorded ? id : undefined })}
+            />
+            {lines.length ? (
+              <List lines={lines} open={(key) => setPlace({ key })} adjust={setAdjusting} />
+            ) : (
+              <FirstSteps hotkey={props.hotkey} />
+            )}
+          </>
         )}
+        {dialog}
       </div>
     );
   }
   const { key, recording, pair } = place;
+  const path = mine.games?.find((game) => game.key === key)?.path ?? rows[0].game.path;
   const played = recordings(rows).find(({ id }) => id === recording);
   const compare = (chosen: Pair) => setPlace({ ...place, pair: chosen });
   return (
@@ -95,10 +139,12 @@ export function GamesPage(props: Props) {
           rows={rows}
           fahrenheit={fahrenheit}
           back={() => setPlace(null)}
+          adjust={path ? () => setAdjusting({ path, name: rows[0].game.name }) : undefined}
           open={(id) => setPlace({ key, recording: id })}
           compare={compare}
         />
       )}
+      {dialog}
     </div>
   );
 }
@@ -148,10 +194,13 @@ function PortraitNumber({ played, size }: { played: Played; size: number }) {
   );
 }
 
-function NowCard(props: Props & { info: SessionsInfo; open: (played: Played) => void }) {
-  const { sessions, info, fahrenheit, hotkey, open, addGame } = props;
+function NowCard(
+  props: Props & { info: SessionsInfo; open: (played: Played) => void; showPrograms: () => void },
+) {
+  const { sessions, info, fahrenheit, hotkey, open, showPrograms } = props;
   const { now, rows } = info;
-  const [limit, setLimit] = useState<Limit>("0");
+  /** O tempo escolhido aqui vale só para este jogo aberto. */
+  const [chosen, setChosen] = useState<{ path: string; limit: Limit } | null>(null);
   const problem = now.problem && `Não gravou: ${now.problem}.`;
 
   if (now.recording) {
@@ -208,7 +257,12 @@ function NowCard(props: Props & { info: SessionsInfo; open: (played: Played) => 
     );
   }
   if (now.game) {
-    const { name, seconds } = now.game;
+    const { name, path, seconds, limit_s } = now.game;
+    const limit = chosen?.path === path ? chosen.limit : limitOf(limit_s);
+    const last = rows.find((played) => played.recorded && played.key === path.toLowerCase());
+    const recorded =
+      last &&
+      `Última gravação: ${when(last.ended_ms, new Date())}${last.average_fps == null ? "" : `, média de ${fps(last.average_fps)} FPS`}`;
     if (now.fps_state === "needs_permission") {
       return (
         <Card
@@ -230,10 +284,15 @@ function NowCard(props: Props & { info: SessionsInfo; open: (played: Played) => 
         tone="ok"
         state="Aberto agora"
         title={name}
-        note={problem ?? `Medindo há ${playedTime(seconds)}`}
+        note={problem ?? recorded ?? `Medindo há ${playedTime(seconds)}`}
       >
         <div className="record-now">
-          <Pills label="Quanto gravar" options={LIMITS} value={limit} onChange={setLimit} />
+          <Pills
+            label="Quanto gravar"
+            options={LIMITS}
+            value={limit}
+            onChange={(limit) => setChosen({ path, limit })}
+          />
           <div>
             {hotkey && (
               <p>
@@ -263,7 +322,7 @@ function NowCard(props: Props & { info: SessionsInfo; open: (played: Played) => 
       title="Nenhum jogo aberto"
       note={problem ?? "Abra um jogo e o Coolhead começa a medir sozinho."}
     >
-      <button type="button" className="button tall" onClick={addGame}>
+      <button type="button" className="button tall" onClick={showPrograms}>
         Meu jogo não apareceu
       </button>
     </Card>
@@ -295,7 +354,8 @@ const record = (played: Played) =>
     <small className="record-seal">Recorde, era {fps(played.record_over)}</small>
   );
 
-function List({ rows, open }: { rows: Played[]; open: (key: string) => void }) {
+function List(props: { lines: GameLine[]; open: (key: string) => void; adjust: (game: Exe) => void }) {
+  const { lines, open, adjust } = props;
   const today = new Date();
   return (
     <div className="card games-list">
@@ -313,24 +373,24 @@ function List({ rows, open }: { rows: Played[]; open: (key: string) => void }) {
           </tr>
         </thead>
         <tbody>
-          {byGame(rows).map(({ key, last, count }) => (
+          {lines.map(({ key, name, path, last, count }) => (
             <tr key={key}>
-              <td title={last.game.name}>{last.game.name}</td>
-              <td>{capital(when(last.ended_ms, today))}</td>
-              <td className="figure">{fps(last.average_fps)}</td>
+              <td title={name}>{name}</td>
+              <td>{last ? capital(when(last.ended_ms, today)) : "Ainda não jogado"}</td>
+              <td className="figure">{fps(last?.average_fps ?? null)}</td>
               <td className="figure">
-                {fps(last.low_1pct_fps)}
-                {record(last)}
+                {fps(last?.low_1pct_fps ?? null)}
+                {last && record(last)}
               </td>
               <td>{count}</td>
               <td>
                 <button
                   type="button"
                   className="button"
-                  aria-label={`Ver: ${last.game.name}`}
-                  onClick={() => open(key)}
+                  aria-label={`${last ? "Ver" : "Ajustar"}: ${name}`}
+                  onClick={() => (last ? open(key) : adjust({ path: path!, name }))}
                 >
-                  Ver
+                  {last ? "Ver" : "Ajustar"}
                 </button>
               </td>
             </tr>
@@ -345,10 +405,12 @@ function History(props: {
   rows: Played[];
   fahrenheit: boolean;
   back: () => void;
+  /** Sem o arquivo do jogo, não há o que ajustar. */
+  adjust?: () => void;
   open: (id: number) => void;
   compare: (pair: Pair) => void;
 }) {
-  const { rows, fahrenheit, back, open, compare } = props;
+  const { rows, fahrenheit, back, adjust, open, compare } = props;
   const recorded = recordings(rows);
   const pair = recorded.length ? pairFor(rows, recorded[0].id) : null;
   const today = new Date();
@@ -364,6 +426,11 @@ function History(props: {
           <h1>{rows[0].game.name}</h1>
           <p>{rows.length === 1 ? "1 sessão guardada" : `${rows.length} sessões guardadas`}</p>
         </div>
+        {adjust && (
+          <button type="button" className="button large" onClick={adjust}>
+            Ajustar
+          </button>
+        )}
         {pair && (
           <button type="button" className="button main large" onClick={() => compare(pair)}>
             Comparar gravações

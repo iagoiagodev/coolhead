@@ -4,10 +4,12 @@ mod admin;
 mod ai;
 mod background;
 mod comparison;
+mod exe_picker;
 mod floating;
 mod game_mode;
 mod icon;
 mod maintenance;
+mod numbers;
 mod panel;
 mod permission;
 mod recording;
@@ -210,6 +212,13 @@ fn main() {
             panel::set_hotkey,
             panel::reset_hotkeys,
             panel::key_names,
+            panel::open_programs,
+            panel::my_games,
+            panel::game_options,
+            panel::set_game_options,
+            panel::set_is_game,
+            panel::add_game,
+            panel::set_hotkeys_only_in_game,
             sessions::sessions_info,
             sessions::start_recording,
             sessions::stop_recording,
