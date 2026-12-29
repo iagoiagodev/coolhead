@@ -330,7 +330,7 @@ O código fica em `crates/pcmon-tweaks`.
     aplicar, ou se a placa passar do teto, a tela diz "Pode não valer mais" e mantém o Desfazer.
 - Clock a mais e ventoinha da placa NVIDIA: prontos, mas desligados na opção de compilação `placa-vigia`.
   Sem ela, a tela esconde e o `coolhead-ajustes` recusa. Numa RTX 4060, o clock passou nos primeiros
-  testes; a ventoinha falhou por um defeito já corrigido e precisa ser testada de novo. O que passou e o que falta está em
+  testes; a ventoinha passou com uma primeira correção, e a que ficou no código ainda precisa do mesmo teste. O que passou e o que falta está em
   [Testes numa placa de verdade](TESTES-REAIS.md). Como funciona:
   - Só pela [NVML](https://github.com/NVIDIA/go-nvml/blob/main/gen/nvml/nvml.h), a biblioteca oficial da NVIDIA:
     `nvmlDeviceSetClockOffsets`, `nvmlDeviceSetFanSpeed_v2` e `nvmlDeviceSetDefaultFanSpeed_v2`. Só com uma placa no PC.
@@ -475,8 +475,8 @@ Ordem:
    propõe).
 5. Clock a mais, com teste de estabilidade em cada passo (código pronto e desligado; passou nos primeiros testes numa
    RTX 4060, faltam suspender, reiniciar, desligar, jogo e a tela).
-6. Ventoinha, com o processo separado que vigia o app (código pronto e desligado; falta repetir o teste na placa depois da
-   correção).
+6. Ventoinha, com o processo separado que vigia o app (código pronto e desligado; falta repetir o teste na placa com a
+   correção que ficou no código).
 7. Curve Optimizer: avaliado, não entra. Ver [a conclusão](#curve-optimizer-avaliação).
 
 Fora: overclock agressivo, voltagem acima da fábrica, BIOS, PBO, curva de voltagem da placa e promessa de mais FPS.

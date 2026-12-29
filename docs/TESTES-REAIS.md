@@ -78,11 +78,17 @@ Já feito numa RTX 4060 com driver 621.47, direto no `coolhead-ajustes.exe`, sem
 | Clock: parar no primeiro passo (+15) | Passou. De fábrica em 0,2 s |
 | Clock: +45 até o fim | Passou. Uns 155 s, máximo de 79 °C |
 | Clock: encerrar o app com +45 ligado | Passou. De fábrica em 0,2 s |
-| Ventoinha em 60% | Falhou: o Coolhead conferia a velocidade antes de a ventoinha acabar de acelerar, desistia e voltava para a automática. Corrigido, falta repetir |
+| Ventoinha em 60% | Falhou: o Coolhead conferia a velocidade antes de a ventoinha acabar de acelerar, desistia e voltava para a automática. Corrigido |
+| Ventoinha em 60%, com uma primeira correção | Passou. Chegou a 60% e ficou; Desfazer em 0,4 s |
+| Ventoinha: encerrar o app, com a primeira correção | Passou. Automática em 0,2 s |
+| Ventoinha: encerrar o `coolhead-ajustes.exe`, com a primeira correção | Passou. Continuou fixa, e o Desfazer devolveu o automático |
+
+A primeira correção também confere a velocidade pedida. A que ficou no código é mais rígida: exige o valor exato e olha cada
+ventoinha.
 
 Ainda falta:
 
-- Ventoinha: ligar, desfazer, encerrar o app e encerrar o `coolhead-ajustes.exe` (passos 1 a 4 e 12). Teste também 40% e
+- Ventoinha: repetir os passos 1 a 4 e 12 com a correção que ficou no código. Teste também 40% e
   100%, para ver se a placa confirma exatamente o valor pedido.
 - Clock: suspender, reiniciar e desligar com a inicialização rápida (passos 9 a 11).
 - Os dois: jogo por 20 minutos (passo 13) e o caminho inteiro pela tela.
