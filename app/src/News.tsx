@@ -5,6 +5,12 @@ import { DEMO } from "./useBench";
 const SEEN_KEY = "coolhead-novidades";
 /** O que mudou em cada versão, em até quatro linhas. */
 const NEWS: Record<string, string[]> = {
+  "0.16.0": [
+    "Jogos: abra uma gravação e veja as curvas de FPS, tempo por quadro, temperatura e uso.",
+    "Compare duas gravações do mesmo jogo, lado a lado. Diferença pequena aparece como quase igual.",
+    "Anote o que mudou em cada gravação e salve tudo num arquivo CSV, se quiser.",
+    "A IA conectada também pode ver as suas partidas, sem mudar nada.",
+  ],
   "0.15.0": [
     "Testar FPS no jogo mostra o que mudou, o consumo da placa e, quando dá para saber, se é ela que segura o FPS.",
     "O limite de energia e o teto de clock da placa também entram nesse teste.",
