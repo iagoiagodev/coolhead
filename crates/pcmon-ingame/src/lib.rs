@@ -114,13 +114,17 @@ enum Found {
     Vulkan(Box<Vulkan>),
 }
 
-/// Olha com o que o jogo desenha. `None`: o painel fechou antes de aparecer um quadro.
+/// Olha com o que o jogo desenha. `None`: o painel fechou antes de aparecer um quadro, ou entrar
+/// derrubaria o jogo.
 fn look(reader: &PanelReader) -> Option<Found> {
     let mut vulkan = None;
     let mut vulkan_tried = false;
     let dxgi = DxgiProbe::start();
     let mut seen_at: Option<Instant> = None;
     while !reader.is_closed() {
+        if vulkan.is_none() && Vulkan::clashes() {
+            return None;
+        }
         // O jogo pode carregar o Vulkan só depois.
         if !vulkan_tried && Vulkan::is_loaded() {
             vulkan_tried = true;

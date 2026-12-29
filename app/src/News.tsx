@@ -5,6 +5,9 @@ import { DEMO } from "./useBench";
 const SEEN_KEY = "coolhead-novidades";
 /** O que mudou em cada versão, em até quatro linhas. */
 const NEWS: Record<string, string[]> = {
+  "0.19.1": [
+    "Correção: com o FPS Monitor instalado, o overlay podia derrubar jogos em Vulkan. Agora ele fica por cima da janela.",
+  ],
   "0.19.0": [
     "Agora dá para abrir o Coolhead junto com o Windows, direto ao lado do relógio. Ligue em Ajustes, Aparência.",
     "Quando o jogo fecha, um aviso do Windows mostra o FPS e as temperaturas da partida. Clique nele para ver mais.",

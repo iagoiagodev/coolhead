@@ -144,6 +144,13 @@ impl Vulkan {
         unsafe { GetModuleHandleW(w!("vulkan-1.dll")) }.is_ok()
     }
 
+    /// A camada do FPS Monitor derruba o jogo quando alguém cria uma segunda instância, e sem ela não
+    /// há como achar as funções da placa.
+    pub fn clashes() -> bool {
+        // SAFETY: só procura um módulo já carregado.
+        unsafe { GetModuleHandleW(w!("fpsmonvk64.dll")) }.is_ok()
+    }
+
     /// Começa só olhando. `None` se o jogo não carregou o Vulkan ou se não deu.
     pub fn start() -> Option<Self> {
         // Com uma referência nossa: o jogo pode soltar a DLL e carregar de novo ao refazer tudo, e os
@@ -174,6 +181,10 @@ impl Vulkan {
             instance,
             _held: held,
         };
+        // O jogo ainda não tinha criado a dele: a camada entrou agora, com a nossa.
+        if Self::clashes() {
+            return None;
+        }
         let mut cards = [const { None }; SLOTS];
         // SAFETY: a instância está viva.
         for card in unsafe { vulkan.instance.enumerate_physical_devices() }.unwrap_or_default() {

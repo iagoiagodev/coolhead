@@ -112,6 +112,10 @@ Anote a placa, a versão do driver, o que cada passo deu e o que saiu diferente.
 
 ## Overlay dentro do jogo em DirectX 12 e Vulkan
 
+Numa RTX 4060, com driver 621.47 e programas nossos fora da tela, já passou em DirectX 11, DirectX 12 e Vulkan: aparecer e
+sair, redimensionar, entrar duas vezes e queda do Coolhead. Em Vulkan, também com as camadas do Overwolf e do OBS.
+Com o FPS Monitor instalado, o overlay fica por cima da janela nos jogos em Vulkan. Falta um jogo de verdade.
+
 Use o Coolhead publicado, 0.12.0 ou mais novo. Precisa de um jogo de 64 bits **offline e sem anti-cheat** em DirectX 12 e
 outro em Vulkan. Quem joga decide se quer testar: o painel entra no jogo, e em jogo on-line isso pode dar banimento.
 

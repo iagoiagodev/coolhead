@@ -265,7 +265,8 @@ Estado do painel dentro do jogo:
 - A DLL espera o jogo mostrar quadros e escolhe pelo que viu: Vulkan, DirectX 12 e só então DirectX 11, porque um jogo
   pode carregar mais de um. Se nada aparecer em 15 s com o jogo na frente, sai e o overlay vai para cima da janela.
 - Vulkan: desvia as funções que mostram o quadro e desenha com a placa e a fila do próprio jogo. Se houver outra camada
-  entre o jogo e o nosso desvio, não desenha. O desenho (`src/vulkan/overlay.wgsl`) já vai compilado em `overlay.spv`;
+  entre o jogo e o nosso desvio, não desenha. Com a camada do FPS Monitor (`fpsmonvk64.dll`), nem entra: criar a segunda
+  instância derruba o jogo, na hora ou ao fechar. O overlay fica na janela por cima. O desenho (`src/vulkan/overlay.wgsl`) já vai compilado em `overlay.spv`;
   quem mudar um gera o outro com a [naga](https://github.com/gfx-rs/wgpu/tree/trunk/naga) 27.
 - Em HDR as cores do painel podem sair erradas: no DirectX 12 a DLL não tem como saber em que modo a tela está.
 - Teste dos três: fluxo "Testar overlay", só com programas nossos (`crates/pcmon-ingame/examples`), numa máquina
