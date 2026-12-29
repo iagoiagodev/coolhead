@@ -178,7 +178,7 @@ mod tests {
 
     #[test]
     fn the_curves_stay_small_and_keep_the_stutter() {
-        let opened = Opened::new(session(1_000));
+        let opened = Opened::new(session(900));
         for curve in [&opened.frame_ms, &opened.fps, &opened.gpu_temperature_c] {
             assert!((300..=POINTS).contains(&curve.len()), "{}", curve.len());
             assert!(curve.is_sorted_by_key(|(at, _)| *at));
