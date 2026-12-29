@@ -718,7 +718,7 @@ muda de estado no topo quando há teste rodando ou peça quente. Tudo usa leitur
 - Resumo depois do jogo (`alerts.rs`, ligado por padrão): aviso do Windows pelo próprio ícone
   ([Shell_NotifyIcon](https://learn.microsoft.com/windows/win32/api/shellapi/nf-shellapi-shell_notifyiconw)), sem som, com
   as frases do cartão em Jogos. O clique abre Jogos. Esse tipo de aviso não aceita botões, então "Fechar" e "Ver sessão"
-  ficam no cartão.
+  ficam no cartão. Falta ver o aviso na tela: a máquina de teste silencia todos.
 - Sem sons.
 
 ## Etapas

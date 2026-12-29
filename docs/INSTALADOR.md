@@ -4,7 +4,7 @@ Objetivo: releases com um setup que funciona sem internet e instala tudo.
 Montar: `installer\montar.ps1` (sai em `target\instalador\Coolhead-Setup.exe`).
 Sem usar o PC: `compilar.yml`, com a opção de rascunho, testa tudo, monta e guarda num rascunho do GitHub.
 
-Testado em 29/12/2026 com a versão 0.15.0, duas vezes, em máquinas limpas do GitHub Actions. Passaram:
+Testado em 29/12/2026 com a versão 0.19.0, duas vezes, em máquinas limpas do GitHub Actions. Passaram:
 
 - **Windows Server 2025, sem WebView2:** instalar, FPS igual ao do nosso programa de teste (na tela, na gravação e no
   overlay), resposta dos discos, queda do app e do serviço, arquivo trocado, vir da 0.6.0 e da 0.9.0 com o serviço
@@ -14,14 +14,16 @@ Testado em 29/12/2026 com a versão 0.15.0, duas vezes, em máquinas limpas do G
   reinstalar. O sim foi dado pelo Windows, sem clique.
 - **Windows Server 2025, perto do relógio:** minimizar pelo botão, pela barra e por Win+Baixo, voltar pelo ícone, pelo
   atalho e por um pedido da IA, no mesmo lugar e tamanho, menu, Explorer reiniciado e ausente, sair e desinstalar.
-  Também como administrador, com o Explorer comum.
+  Também como administrador, com o Explorer comum, e aberto junto com o Windows, sem janela e sem tirar o teclado de quem
+  digita.
 - **Windows 11 ARM, com o app de x64 emulado:** aplicar os quatorze ajustes juntos, desfazer cada política sozinha,
   Limpeza, Inicialização com a entrada de verdade no Windows e Testar FPS no jogo com um ajuste.
   Também o plano da IA, com o clique no cartão, itens fora da lista e pedidos repetidos recusados.
 
 No Server, o teste dá à conta comum a permissão de trocar o plano de energia que o Windows 11 já dá. O jogo e os
 programas de fundo são nossos. Falta ver num PC real: placa de vídeo AMD e Intel, processador Intel, chip da placa-mãe, disco físico, jogo de verdade e anti-cheat, uma pessoa
-respondendo ao pedido do Windows e o primeiro aviso ao minimizar, que a máquina de teste silencia. Repita com o fluxo "Testar instalador", que aceita um release em rascunho.
+respondendo ao pedido do Windows e os avisos (o primeiro ao minimizar e o resumo depois do jogo), que a máquina de teste
+silencia. Repita com o fluxo "Testar instalador", que aceita um release em rascunho.
 
 A busca de atualização também passou, com um servidor local imitando o GitHub: achar, baixar, trocar de versão e reabrir.
 
