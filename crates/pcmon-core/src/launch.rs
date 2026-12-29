@@ -193,8 +193,10 @@ mod tests {
     #[test]
     fn waits_for_the_exit_code() {
         let windows = std::env::var("SystemRoot").unwrap();
-        let cmd = Path::new(&windows).join(r"System32\cmd.exe");
-        let child = open_as_user(&cmd, &["/c", "exit 7"], Path::new(&windows), true).unwrap();
-        assert_eq!(child.wait(Duration::from_secs(20)).unwrap(), Some(7));
+        // O `cmd` lê as aspas do jeito dele; este lê como os outros programas.
+        let shell = Path::new(&windows).join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
+        let args = ["-NoProfile", "-Command", "exit 7"];
+        let child = open_as_user(&shell, &args, Path::new(&windows), true).unwrap();
+        assert_eq!(child.wait(Duration::from_secs(60)).unwrap(), Some(7));
     }
 }

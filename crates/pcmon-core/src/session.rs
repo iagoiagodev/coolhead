@@ -486,7 +486,7 @@ pub(crate) mod tests {
     #[test]
     fn recordings_from_before_the_power_reading_still_open() {
         let mut old = serde_json::to_value(session()).unwrap();
-        let stats = old["summary"]["stats"].as_object_mut().unwrap();
+        let stats = old["stats"].as_object_mut().unwrap();
         assert!(stats.remove("gpu_power_w").is_some());
         for reading in old["readings"].as_array_mut().unwrap() {
             reading.as_object_mut().unwrap().remove("gpu_power_w");

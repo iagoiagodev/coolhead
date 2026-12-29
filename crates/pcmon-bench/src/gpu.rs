@@ -681,11 +681,14 @@ mod tests {
         let scene = Scene::new(&adapter).unwrap();
         let mut frames = Vec::new();
         scene
-            .play(&Probe::default(), Duration::from_millis(300), |ms| {
+            .play(&Probe::default(), Duration::from_millis(1200), |ms| {
                 frames.push(ms);
             })
             .unwrap();
-        assert!(!frames.is_empty() && frames.iter().all(|ms| *ms > 0.0));
+        assert!(
+            !frames.is_empty() && frames.iter().all(|ms| *ms > 0.0),
+            "{frames:?}"
+        );
 
         let pixels = scene.pixels(4.0).unwrap();
         let (dark, bright) = pixels

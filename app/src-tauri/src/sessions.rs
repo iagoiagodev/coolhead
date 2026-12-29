@@ -718,7 +718,7 @@ mod tests {
             ended_ms: id,
             game: Game {
                 name: "Jogo".into(),
-                path: Some(PathBuf::from(if id % 2 == 0 {
+                path: Some(PathBuf::from(if id.is_multiple_of(2) {
                     r"C:\Jogo.exe"
                 } else {
                     r"c:\jogo.EXE"

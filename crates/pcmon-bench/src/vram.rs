@@ -165,7 +165,11 @@ impl Memory {
         };
         let start = Instant::now();
         while result.passes < 2 || start.elapsed() < duration {
-            let flip = if result.passes % 2 == 0 { 0 } else { u32::MAX };
+            let flip = if result.passes.is_multiple_of(2) {
+                0
+            } else {
+                u32::MAX
+            };
             // Cada bloco com o seu desenho: ler o endereço errado também aparece.
             let round = result.passes / 2 * 4096;
             let seed = |block: usize| (round + block as u32).wrapping_mul(0x9E37_79B1);

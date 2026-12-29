@@ -91,6 +91,9 @@ impl Background {
     }
 }
 
+/// O jogo e, de cada programa, onde fica, o que usou e a média do processador.
+type Busiest<'a> = (String, Vec<(PathBuf, &'a Used, f64)>);
+
 impl Record {
     fn add(&mut self, games: &[Named], apps: Vec<AppSample>) {
         let front = apps
@@ -134,7 +137,7 @@ impl Record {
     }
 
     /// Os que mais usaram, do maior para o menor. `None`: ainda não há 1 minuto de jogo.
-    fn heavy(&self, own: &str) -> Option<(String, Vec<(PathBuf, &Used, f64)>)> {
+    fn heavy(&self, own: &str) -> Option<Busiest<'_>> {
         let seen = self.seen.as_ref().filter(|seen| seen.samples >= ENOUGH)?;
         let mut list: Vec<_> = seen
             .programs
