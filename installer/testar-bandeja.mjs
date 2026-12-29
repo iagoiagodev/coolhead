@@ -3,7 +3,7 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { becomes, hasMenu, icon, LEFT_CLICK, letter, look, move, press, realClick, RIGHT_CLICK, screen, taskbar } from "./janela.mjs";
-import { call, check, finish, kill, open, powershell, prepare, run, sleep, uninstall, until } from "./tela.mjs";
+import { call, check, click, finish, kill, open, picture, powershell, prepare, run, sleep, uninstall, until } from "./tela.mjs";
 
 const [, , app, out] = process.argv;
 const TOLD = `${process.env.APPDATA}\\local.pcmon.desktop\\bandeja-avisada`;
@@ -149,6 +149,61 @@ async function without() {
   check("o ícone aparece quando o Explorer abre", await until(() => look().icon.startsWith("sim"), 60), say(look()));
 }
 
+const registered = () =>
+  powershell("(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' -ErrorAction Ignore).Coolhead");
+/** Abre com o comando que ficou no registro, como o Windows faz ao entrar na conta. */
+const signIn = () => {
+  const [, exe, argument] = registered().match(/^"(.+)" (\S+)$/);
+  spawn(exe, [argument], { detached: true, stdio: "ignore" }).unref();
+};
+const flip = () =>
+  run(`(() => { const row = [...document.querySelectorAll(".option")].find((item) => item.textContent.includes("Abrir junto com o Windows"));
+    row?.querySelector("[role=switch]").click(); return !!row; })()`);
+
+async function withWindows() {
+  kill();
+  await sleep(1000);
+  await open();
+  await click("Ajustes");
+  check("abrir junto com o Windows vem desligado", (await call("autostart")) === false && !registered(), registered());
+  check("a chave está em Aparência", await flip());
+  check("ligar põe na lista do Windows", await until(async () => registered() && (await call("autostart")) === true, 15), registered());
+  await picture("6-abrir-junto");
+  const listed = (await call("startup_info")).programs.find(({ id }) => id === "Run\\Coolhead");
+  check("e aparece em Inicialização, ligado", listed?.on === true, say(listed));
+  kill();
+  await sleep(1000);
+  await open(false, signIn);
+  await sleep(4000);
+  let seen = look();
+  id = seen.ids;
+  check("abre direto ao lado do relógio, sem janela", seen.state === "bandeja" && seen.icon.startsWith("sim") && !seen.front, say(seen));
+  check("a tela sabe que está escondida", (await run("document.hidden")) === true);
+  signIn();
+  await until(() => look().ids === id, 10);
+  seen = look();
+  check("aberto de novo pelo Windows, continua um só e quieto", seen.state === "bandeja" && seen.ids === id, say(seen));
+  icon(LEFT_CLICK);
+  seen = await becomes("normal");
+  check("o clique no ícone abre a janela", seen.state === "normal" && seen.ids === id, say(seen));
+  check("e a tela aparece", await until(async () => (await run("document.hidden")) === false, 10));
+  await picture("7-aberta-pelo-icone");
+  kill();
+  await sleep(1000);
+  await open(false, signIn);
+  await becomes("bandeja");
+  again();
+  seen = await becomes("normal");
+  check("o atalho também abre a que estava quieta", seen.state === "normal", say(seen));
+  await click("Ajustes");
+  await until(async () => (await call("autostart")) === true, 10);
+  await flip();
+  check("desligar tira da lista do Windows", await until(() => !registered(), 15), registered());
+  await sleep(500);
+  await flip();
+  check("ligado de novo antes de desinstalar", await until(registered, 15));
+}
+
 async function leaving() {
   kill();
   await sleep(1000);
@@ -168,6 +223,7 @@ async function leaving() {
   taskbar();
   await becomes("bandeja");
   check("desinstala com o app na bandeja", uninstall() === "0");
+  check("e não abre mais junto com o Windows", await until(() => !registered(), 30), registered());
   check("sem app nem ícone sobrando", await until(() => look().ids === "" && look().icon === "não", 30), say(look()));
 }
 
@@ -178,5 +234,6 @@ await finish(async () => {
   await request();
   await menu();
   await without();
+  await withWindows();
   await leaving();
 });

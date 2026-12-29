@@ -4,6 +4,7 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { icon, screen } from "./janela.mjs";
 import { call, check, click, finish, front, kill, open, picture, powershell, prepare, run, shows, sleep, text, uninstall, until } from "./tela.mjs";
 
 const [, , app, out, target, part] = process.argv;
@@ -235,7 +236,17 @@ async function compareMode() {
   }
   await result();
   await isOff("no fim, volta à escolha da pessoa: desligado", 2);
+  check("o aviso depois do jogo vem ligado", (await call("game_alert")) === true);
   quit();
+  check("o jogo fechou: a partida entra na lista", await until(async () => (await call("sessions_info")).rows.some(({ recorded }) => !recorded), 20));
+  await sleep(1500);
+  screen("9-aviso-do-jogo");
+  // O recado do Windows quando a pessoa clica no aviso. Só leva a Jogos se o último aviso foi o da partida.
+  icon(0x405);
+  const here = () => run(`document.querySelector("nav [aria-current=page]")?.getAttribute("aria-label")`);
+  check("o clique no aviso abre Jogos", await until(async () => (await here()) === "Jogos", 10), await here());
+  check("com o resumo da partida", await shows("Última sessão", 10));
+  await picture("10-resumo");
 }
 
 async function compareTweak() {
