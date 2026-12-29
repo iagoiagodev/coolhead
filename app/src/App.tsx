@@ -9,6 +9,7 @@ import { AiRequestDialog } from "./ConnectAi";
 import { useSensors, useSettings, type Level, type Sensors } from "./hooks";
 import { SettingsPage, ThisPc } from "./Pages";
 import { GamesPage } from "./Games";
+import { HistoryPage } from "./HistoryPage";
 import { clock } from "./played";
 import { NewsCard, useNews } from "./News";
 import { capital, PART_NAMES, remaining, TESTING } from "./bench";
@@ -55,7 +56,7 @@ function useTreat() {
   return [treat, click] as const;
 }
 
-type Page = "inicio" | "jogos" | "testes" | "otimizar" | "pc" | "ajustes";
+type Page = "inicio" | "jogos" | "testes" | "otimizar" | "pc" | "historico" | "ajustes";
 /** Só telas que já funcionam. */
 const MENU: [Page & IconName, string][] = [
   ["inicio", "Início"],
@@ -63,6 +64,7 @@ const MENU: [Page & IconName, string][] = [
   ["testes", "Testes"],
   ["otimizar", "Otimizações"],
   ["pc", "Meu PC"],
+  ["historico", "Histórico"],
   ["ajustes", "Ajustes"],
 ];
 const LEVELS: [Level, string][] = [
@@ -226,6 +228,9 @@ export function App() {
             )}
             {page === "pc" && (
               <ThisPc sensors={sensors} fahrenheit={settings.fahrenheit} openSensors={openSensors} />
+            )}
+            {page === "historico" && (
+              <HistoryPage sensors={sensors} sessions={sessions} fahrenheit={settings.fahrenheit} />
             )}
             {page === "ajustes" && (
               <SettingsPage

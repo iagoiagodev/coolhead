@@ -7,6 +7,7 @@ mod comparison;
 mod exe_picker;
 mod floating;
 mod game_mode;
+mod history;
 mod icon;
 mod maintenance;
 mod numbers;
@@ -29,6 +30,7 @@ use std::time::Duration;
 use admin::Start;
 use ai::Ai;
 use game_mode::GameMode;
+use history::History;
 use maintenance::Maintenance;
 use panel::Panel;
 use pcmon_bench::Bench;
@@ -102,6 +104,7 @@ struct Sampling {
     panel: Arc<Panel>,
     bench: Arc<Bench>,
     ai: Arc<Ai>,
+    history: Arc<History>,
     watcher: Watcher,
     closing: Arc<AtomicBool>,
 }
@@ -131,6 +134,7 @@ impl Sampling {
             panel,
             bench,
             ai,
+            history,
             watcher,
             closing,
         } = self;
@@ -144,6 +148,7 @@ impl Sampling {
             watcher.wait(Duration::from_millis(500), &mut sampler);
             if closing.load(Ordering::Relaxed) {
                 watcher.close(&mut sampler);
+                history.close();
                 return Ok(());
             }
             // Sem ninguém para ver, o serviço nem mede.
@@ -153,6 +158,7 @@ impl Sampling {
             panel.set_readings(Some(&snapshot));
             bench.add_snapshot(&snapshot);
             ai.add_snapshot(Some(&snapshot));
+            history.add(&snapshot);
             if bench.is_running() {
                 tests::send(app);
             }
@@ -227,6 +233,7 @@ fn main() {
             recording::compare_recordings,
             recording::set_recording_note,
             recording::recording_csv,
+            history::read_history,
             tests::bench_info,
             tests::bench_pc,
             tests::start_tests,
@@ -327,6 +334,8 @@ fn main() {
                 orders,
             )?;
             app.manage(list);
+            let history = Arc::new(History::new(data.join("historico")));
+            app.manage(Arc::clone(&history));
             let sampling = Sampling {
                 app: handle,
                 presentmon,
@@ -334,6 +343,7 @@ fn main() {
                 panel,
                 bench,
                 ai,
+                history,
                 watcher,
                 closing: Arc::clone(&stop),
             };

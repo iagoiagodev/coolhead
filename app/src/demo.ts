@@ -152,6 +152,34 @@ export function demoHour(state: string): Snapshot[] {
   return state === "comecando" ? hour.slice(-720) : hour;
 }
 
+/** `?historico=cheio|novo|vazio|sosemplaca`: o arquivo de history.rs, com um buraco enquanto o PC dormiu. */
+export function demoHistory(state: string, hours: number): string {
+  if (state === "vazio") return "";
+  const now = Math.floor(Date.now() / 60_000) * 60_000;
+  const count = Math.min(hours * 60, state === "novo" ? 25 : Infinity);
+  const values = (value: number, spread: number) => [value, value - spread, value + spread];
+  const lines = [JSON.stringify({ gpu: example({}).gpus[0].id, cpu_max: 95, gpu_max: 84 })];
+  for (let ago = count; ago > 0; ago -= 1) {
+    const at = (now - ago * 60_000) % 86_400_000;
+    // Jogando perto da hora da partida de `demoSessions`.
+    const today = ago % 1440;
+    const playing = 1 / (1 + Math.exp((Math.abs(today - 40) - 36) / 2));
+    if (today > 600 && today < 900) continue;
+    const wave = Math.sin(ago / 47) * 2 + Math.sin(at / 9e6);
+    lines.push(
+      JSON.stringify([
+        now - ago * 60_000,
+        state === "sosemplaca" ? null : values(45 + wave + 31 * playing, 2),
+        values(52 + wave * 1.5 + 18 * playing, 5),
+        state === "sosemplaca" ? null : values(6 + wave + 88 * playing, 3),
+        values(14 + wave * 2 + 32 * playing, 8),
+        values(48 + wave + 20 * playing, 1),
+      ]),
+    );
+  }
+  return lines.join("\n");
+}
+
 /** `?overlay=` com uma situação de `panel.ts`. */
 export function demoPanel(situation: Situation, fahrenheit = false): PanelInfo {
   const base: Metric[] = ["fps", "average", "low_1", "low_01", "cpu_temperature", "gpu_temperature"];

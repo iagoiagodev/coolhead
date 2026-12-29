@@ -156,7 +156,16 @@ em Intel que o Coolhead sabe ler.
   Sem limite conhecido, mostra só o número e "Limite desconhecido".
 - Texto só com informação concreta: número, nome da peça, motivo ou o que fazer. Sem frase de efeito.
 - "Na última hora" só com uma hora de leitura; antes, "desde que abriu".
-- A curva da última hora fica só na memória e recomeça quando o app abre.
+- A curva da última hora em Início fica só na memória e recomeça quando o app abre.
+
+## Histórico
+
+- Uma leitura por minuto (média, menor e maior) de temperatura e uso da placa e do processador, e da memória. Fica em
+  `historico`, na pasta de dados do app, um arquivo por dia, por 30 dias. Só guarda com o Coolhead aberto.
+- Onde não houve leitura o gráfico deixa um buraco. Trocou de placa de vídeo: as leituras da antiga não entram na curva.
+- Aviso: a média do minuto ficou a 10 °C ou menos do limite da peça. Uma queda de até 5 minutos não acaba o aviso.
+  "Voltou a" aparece quando a peça fica 20 °C abaixo do limite. Sem limite conhecido, não há aviso.
+- Exportar CSV: separado por ponto e vírgula e com vírgula decimal, como o Excel em português abre.
 
 ## Jogos: detecção, atalhos, sessões e sobreposição
 
@@ -708,7 +717,7 @@ muda de estado no topo quando há teste rodando ou peça quente. Tudo usa leitur
 
 1. Núcleo, terminal e janela provisória (feito).
 2. FPS com PresentMon e temperatura da CPU (lendo a CPU; falta teste de FPS com jogo).
-3. Telas: Início Simples e Avançado e temas (feito). Ajustes tem Aparência, Atalhos e Overlay. Testes tem lista, andamento, resultado e histórico. Meu PC mostra as peças.
+3. Telas: Início Simples e Avançado e temas (feito). Ajustes tem Aparência, Atalhos e Overlay. Testes tem lista, andamento, resultado e histórico. Meu PC mostra as peças. Histórico guarda 30 dias.
 4. Detecção de apps e jogos com programas abertos e ajustes de cada jogo (feito).
 5. Atalhos e gravação de sessão, com histórico salvo, comparação e CSV (feito; falta conferir numa partida longa).
 6. Sobreposição em jogo: janela nossa e painel dentro do jogo (painel e janela ligados ao app; falta testar em partida).

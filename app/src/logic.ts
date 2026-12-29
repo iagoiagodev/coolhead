@@ -44,7 +44,7 @@ export type Ranges = Record<string, { min: number; max: number }>;
 export const HOUR = 3_600_000;
 /** O estado usa a média dos últimos segundos, para não piscar entre um e outro. */
 const AVERAGE_MS = 10_000;
-const NEAR_LIMIT_C = 10;
+export const NEAR_LIMIT_C = 10;
 /** Até esta parte do limite, a peça está fria. */
 const COLD_SHARE = 2 / 3;
 const SERVICE_START_MS = 5000;

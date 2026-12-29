@@ -19,6 +19,8 @@ computador": clique em Mais informações e em Executar assim mesmo. Depois de i
 - **Jogos:** grava a partida e mostra FPS, resumo e recordes, com atalhos de teclado. O FPS precisa da
   permissão de administrador. Abra uma gravação para ver as curvas, anotar o que mudou, salvar em CSV ou comparar com
   outra do mesmo jogo.
+- **Histórico:** temperatura, uso e memória dos últimos 30 dias, quando cada peça esquentou e exportação em CSV. Guarda uma
+  leitura por minuto com o Coolhead aberto, só no seu PC.
 - **Conectar IA:** o Claude, o ChatGPT, o Codex, o OpenBot e outros programas com MCP leem as temperaturas, os
   programas abertos, as partidas, os testes e os ajustes, podem pedir um teste e montar um plano de ajustes. O teste só começa e o
   plano só vale com o seu clique no Coolhead, onde você tira o que não quiser. Desligado por padrão.

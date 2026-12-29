@@ -5,6 +5,12 @@ import { DEMO } from "./useBench";
 const SEEN_KEY = "coolhead-novidades";
 /** O que mudou em cada versão, em até quatro linhas. */
 const NEWS: Record<string, string[]> = {
+  "0.18.0": [
+    "Histórico: veja temperatura, uso e memória da última hora até os últimos 30 dias.",
+    "A lista mostra quando uma peça chegou perto do limite de calor, por quanto tempo e com qual jogo aberto.",
+    "Dá para exportar tudo num arquivo CSV, que abre no Excel.",
+    "As leituras ficam só neste PC e começam a ser guardadas a partir desta versão.",
+  ],
   "0.17.0": [
     "Jogos: veja os programas abertos e quanto cada um usa. Dá para adicionar um jogo pelo arquivo dele.",
     "Cada jogo tem os seus ajustes: overlay, gravar quando abrir, tempo de cada gravação e aviso de calor.",
