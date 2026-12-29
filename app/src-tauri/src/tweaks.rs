@@ -172,7 +172,10 @@ fn offset_value(mhz: i32) -> Value {
 fn fan_value(fan: &watch::Fan) -> Value {
     let manual = fan.each.iter().find(|spin| spin.manual);
     manual.map_or(Value::Missing, |spin| {
-        Value::Number(spin.target.unwrap_or(spin.now))
+        let target = spin.target.unwrap_or(spin.now);
+        // Os nossos vão de 5 em 5. A placa pode ter arredondado.
+        let ours = (target + 2) / 5 * 5;
+        Value::Number(if spin.is_set_to(ours) { ours } else { target })
     })
 }
 
@@ -395,6 +398,7 @@ mod tests {
         assert_eq!(fan([false; 2], 30), Value::Missing);
         // Enquanto acelera, já mostra a velocidade pedida.
         assert_eq!(fan([true; 2], 60), Value::Number(60));
+        assert_eq!(fan([true; 2], 59), Value::Number(60));
         assert_eq!(fan([false, true], 62), Value::Number(62));
         assert_eq!(offset_value(0), Value::Missing);
         assert_eq!(offset_value(45), Value::Number(45));

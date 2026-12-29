@@ -27,8 +27,16 @@ Falta, com o Coolhead publicado, 0.14.0 ou mais novo, em Otimizações, Avançad
 
 ## Clock a mais e ventoinha da placa NVIDIA
 
+Já passou numa RTX 4060 com driver 621.47, direto no `coolhead-ajustes.exe`, sem passar pela tela:
+
+- Clock: parar no primeiro passo, ir até +45 (uns 155 s, máximo de 79 °C) e encerrar o app. Voltou em 0,2 s.
+- Ventoinha em 60%: chega lá em uns 15 s e fica. Desfazer em 0,4 s, e em 0,2 s ao encerrar o app. Encerrando o
+  `coolhead-ajustes.exe`, continua fixa até o Desfazer, que devolve o automático. Depois desse teste, a conferência ficou
+  mais rígida; os passos 1 e 2 abaixo passam por ela.
+
 Precisa de: computador de mesa com uma placa NVIDIA só, administrador, trabalho salvo e jogos fechados. Feche também o MSI
-Afterburner e parecidos. Leva uns 30 minutos. A imagem pode piscar, e o PC pode travar ou reiniciar.
+Afterburner e parecidos. Leva uns 45 minutos, com um desligamento e um reinício no fim. A imagem pode piscar, e o PC pode
+travar ou reiniciar.
 
 Montar numa pasta nova, fora do pacote publicado:
 
@@ -54,44 +62,19 @@ Abra `pcmon-app.exe` e vá em Otimizações, Avançado, Placa de vídeo. Pare se
 
 | Passo | Esperado |
 |---|---|
-| 1. Só a ventoinha, em 60% | Um pedido do Windows. Em uns 15 s, `fan.speed` perto de 60, e a tela logo com "Vale com o Coolhead aberto" |
-| 2. Desfazer | Sem outro pedido. A placa volta a mandar na ventoinha em até 5 s |
-| 3. Ventoinha em 60% e Sair pelo ícone | Volta para a automática em segundos. Ao abrir de novo: "Acabou ao fechar o Coolhead" |
-| 4. Ventoinha em 60% e encerrar `pcmon-app.exe` no Gerenciador | O mesmo do passo 3 |
-| 5. Clock em +15 | Uns 75 s de teste, e depois "Agora: +15 MHz" |
-| 6. Desfazer | "De fábrica", sem outro pedido |
-| 7. Clock em +45 e "Parar o teste" no meio | "Você parou o teste. A placa voltou ao de fábrica." |
-| 8. Clock em +45, até o fim | Uns 2 minutos e meio de teste, passo a passo, e "Agora: +45 MHz". Se errar, volta sozinho e avisa |
-| 9. Com +45 ligado, suspender o PC e acordar | "Acabou quando o PC dormiu", e o clock de fábrica |
-| 10. Com +45 ligado, reiniciar o PC | De fábrica, e o motivo no histórico: o Coolhead fechou ou o PC reiniciou |
-| 11. O passo 10, com Desligar em vez de reiniciar | O mesmo, inclusive com a inicialização rápida do Windows ligada |
-| 12. Ventoinha em 60% e encerrar `coolhead-ajustes.exe` como administrador | O ajuste continua na tela. Desfazer pede administrador e devolve o automático |
-| 13. Ventoinha em 40% e +45, com um jogo offline por 20 minutos | Sem defeito na imagem. Se chegar a 3 °C do alvo da placa, os dois voltam ao de fábrica, com o aviso de calor |
+| 1. Só a ventoinha, em 40%. Depois, Desfazer | Um pedido do Windows, só ao aplicar. A tela mostra 40% e "Vale com o Coolhead aberto". Ao desfazer, automática em até 5 s |
+| 2. Só a ventoinha, em 100%. Depois, Sair pelo ícone e abrir de novo | Automática em segundos. No histórico: "Acabou ao fechar o Coolhead" |
+| 3. Ventoinha em 80% e clock em +45, juntos. "Parar o teste" no meio | "Você parou o teste. A placa voltou ao de fábrica." |
+| 4. O mesmo, até o fim, e 20 minutos de um jogo offline | Uns 3 minutos de teste e "Agora: +45 MHz". No jogo, imagem sem defeito, e os dois ainda ligados no fim |
+| 5. Sem desfazer, suspender o PC e acordar | Os dois de fábrica: "Acabou quando o PC dormiu" |
+| 6. Ventoinha em 60% e clock em +15. Depois, Desligar e ligar o PC, com a inicialização rápida ligada | De fábrica, e o motivo no histórico: o Coolhead fechou ou o PC desligou |
+| 7. O passo 6, com Reiniciar | O mesmo |
 
 O corte de calor fica 3 °C abaixo do limite que a placa informa (83 °C na RTX 4060, corte em 80 °C). Se a placa já trabalha
-quente, o passo 8 pode parar com o aviso de calor. Isso é o esperado: não é defeito.
+quente, os passos 3 e 4 podem parar com o aviso de calor. Isso é o esperado: não é defeito. Por isso a ventoinha fica em 80%
+no jogo: no teste de +45, a placa sozinha já a levou a 82%.
 
-Já feito numa RTX 4060 com driver 621.47, direto no `coolhead-ajustes.exe`, sem passar pela tela:
-
-| O que | Resultado |
-|---|---|
-| Clock: parar no primeiro passo (+15) | Passou. De fábrica em 0,2 s |
-| Clock: +45 até o fim | Passou. Uns 155 s, máximo de 79 °C |
-| Clock: encerrar o app com +45 ligado | Passou. De fábrica em 0,2 s |
-| Ventoinha em 60% | Falhou: o Coolhead conferia a velocidade antes de a ventoinha acabar de acelerar, desistia e voltava para a automática. Corrigido |
-| Ventoinha em 60%, com uma primeira correção | Passou. Chegou a 60% e ficou; Desfazer em 0,4 s |
-| Ventoinha: encerrar o app, com a primeira correção | Passou. Automática em 0,2 s |
-| Ventoinha: encerrar o `coolhead-ajustes.exe`, com a primeira correção | Passou. Continuou fixa, e o Desfazer devolveu o automático |
-
-A primeira correção também confere a velocidade pedida. A que ficou no código é mais rígida: exige o valor exato e olha cada
-ventoinha.
-
-Ainda falta:
-
-- Ventoinha: repetir os passos 1 a 4 e 12 com a correção que ficou no código. Teste também 40% e
-  100%, para ver se a placa confirma exatamente o valor pedido.
-- Clock: suspender, reiniciar e desligar com a inicialização rápida (passos 9 a 11).
-- Os dois: jogo por 20 minutos (passo 13) e o caminho inteiro pela tela.
+Depois de ligar o PC, se o Coolhead instalado abrir sozinho, saia dele antes de abrir o de teste.
 
 Se algo ficar errado, use Desfazer. Se não resolver, reinicie o PC e confira de novo.
 

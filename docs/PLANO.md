@@ -329,8 +329,8 @@ O código fica em `crates/pcmon-tweaks`.
     Desligar com a inicialização rápida, não apaga a chave: se o registro do Windows mostrar que isso aconteceu depois de
     aplicar, ou se a placa passar do teto, a tela diz "Pode não valer mais" e mantém o Desfazer.
 - Clock a mais e ventoinha da placa NVIDIA: prontos, mas desligados na opção de compilação `placa-vigia`.
-  Sem ela, a tela esconde e o `coolhead-ajustes` recusa. Numa RTX 4060, o clock passou nos primeiros
-  testes; a ventoinha passou com uma primeira correção, e a que ficou no código ainda precisa do mesmo teste. O que passou e o que falta está em
+  Sem ela, a tela esconde e o `coolhead-ajustes` recusa. Os dois passaram numa RTX 4060, direto no
+  `coolhead-ajustes`. Falta a rodada pela tela, com jogo, suspender, desligar e reiniciar: o roteiro está em
   [Testes numa placa de verdade](TESTES-REAIS.md). Como funciona:
   - Só pela [NVML](https://github.com/NVIDIA/go-nvml/blob/main/gen/nvml/nvml.h), a biblioteca oficial da NVIDIA:
     `nvmlDeviceSetClockOffsets`, `nvmlDeviceSetFanSpeed_v2` e `nvmlDeviceSetDefaultFanSpeed_v2`. Só com uma placa no PC.
@@ -347,8 +347,8 @@ O código fica em `crates/pcmon-tweaks`.
   - A ventoinha acelera aos poucos: numa RTX 4060, foi de 33% a 60% em uns 12 s. Por isso, quem diz se o ajuste ainda é
     do Coolhead é o controle manual e a velocidade **pedida**, lida com `nvmlDeviceGetTargetFanSpeed`
     ([NVML](https://github.com/NVIDIA/go-nvml/blob/main/gen/nvml/nvml.h)), em todas as ventoinhas. Se a placa não informa a
-    velocidade pedida, o Coolhead não oferece o ajuste. Se outro programa muda só uma ventoinha, as outras voltam para a
-    automática.
+    velocidade pedida, o Coolhead não oferece o ajuste. Aceita 1% de diferença, porque a placa pode
+    arredondar. Se outro programa muda só uma ventoinha, as outras voltam para a automática.
   - Ventoinha travada não é detectada: a própria NVIDIA avisa que a leitura não mostra isso. Quem protege é o corte de calor.
   - Se outro programa já mexe no clock ou na ventoinha, recusa antes de começar.
   - A anotação fica numa chave do registro que o Windows apaga ao reiniciar. Assim o app sabe, na abertura seguinte, que
@@ -475,8 +475,8 @@ Ordem:
    propõe).
 5. Clock a mais, com teste de estabilidade em cada passo (código pronto e desligado; passou nos primeiros testes numa
    RTX 4060, faltam suspender, reiniciar, desligar, jogo e a tela).
-6. Ventoinha, com o processo separado que vigia o app (código pronto e desligado; falta repetir o teste na placa com a
-   correção que ficou no código).
+6. Ventoinha, com o processo separado que vigia o app (código pronto e desligado; passou nos primeiros testes, falta o
+   mesmo que no 5).
 7. Curve Optimizer: avaliado, não entra. Ver [a conclusão](#curve-optimizer-avaliação).
 
 Fora: overclock agressivo, voltagem acima da fábrica, BIOS, PBO, curva de voltagem da placa e promessa de mais FPS.

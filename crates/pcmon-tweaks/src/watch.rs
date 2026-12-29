@@ -51,8 +51,9 @@ pub struct Spin {
 }
 
 impl Spin {
-    fn is_set_to(&self, percent: u32) -> bool {
-        self.manual && self.target == Some(percent)
+    pub fn is_set_to(&self, percent: u32) -> bool {
+        let near = |target: u32| target.abs_diff(percent) <= FAN_ROUNDING;
+        self.manual && self.target.is_some_and(near)
     }
 }
 
@@ -180,6 +181,8 @@ const HEAT_MARGIN: u32 = 3;
 const STRIKES: u32 = 3;
 /// Quanto a placa pode demorar para mostrar o valor pedido.
 const SETTLE: Duration = Duration::from_secs(2);
+/// A placa pode arredondar a velocidade pedida.
+const FAN_ROUNDING: u32 = 1;
 const RETRIES: u32 = 10;
 
 /// O que o vigia segura. Ao sair, de qualquer jeito, devolve a placa ao de fábrica.
@@ -485,6 +488,8 @@ pub(crate) mod tests {
         speeds: [u32; 2],
         /// A placa não informa o alvo da segunda.
         pub hides_target: bool,
+        /// Quanto a placa tira da velocidade pedida, ao arredondar.
+        pub rounds: u32,
         pub heat: u32,
         pub notes: Vec<(Tweak, Option<End>)>,
         pub writes: Vec<String>,
@@ -528,6 +533,7 @@ pub(crate) mod tests {
                 fans: [None; 2],
                 speeds: [AUTO; 2],
                 hides_target: false,
+                rounds: 0,
                 heat: 60,
                 notes: Vec::new(),
                 writes: Vec::new(),
@@ -596,7 +602,7 @@ pub(crate) mod tests {
         fn set_fan(&mut self, percent: u32) -> Result<()> {
             self.write(format!("ventoinha {percent}"))?;
             if !self.ignores {
-                self.fans = [Some(percent); 2];
+                self.fans = [Some(percent - self.rounds); 2];
             }
             Ok(())
         }
@@ -783,6 +789,21 @@ pub(crate) mod tests {
             post.notes.last(),
             Some(&(Tweak::FanSpeed, Some(End::Closed)))
         );
+    }
+
+    #[test]
+    fn a_card_may_round_the_speed_but_not_change_it() {
+        let rounds = |rounds| FakePost {
+            rounds,
+            at: Some((40, Event::Close)),
+            ..Default::default()
+        };
+        let mut post = rounds(1);
+        start(&mut post, FAN).unwrap().keep();
+        assert_eq!((post.looks, post.is_factory()), (40, true));
+        let mut post = rounds(2);
+        assert_eq!(refused(&mut post, FAN), Answer::FanRefused);
+        assert!(post.is_factory());
     }
 
     #[test]
