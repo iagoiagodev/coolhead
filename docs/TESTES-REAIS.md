@@ -61,6 +61,14 @@ Já passou numa RTX 4060 com driver 621.47, direto no `coolhead-ajustes.exe`, se
   `coolhead-ajustes.exe`, continua fixa até o Desfazer, que devolve o automático. Depois desse teste, a conferência ficou
   mais rígida; os passos 1 e 2 abaixo passam por ela.
 
+Pela tela, na mesma placa, em 29/12/2026, sem dar administrador ao app (só o pedido do Windows ao aplicar):
+
+- Passos 1, 2 e 3: passaram. A ventoinha volta ao automático em cerca de 1 s ao desfazer, ao fechar o app e ao parar o
+  teste. O clock voltou em até 3 s.
+- Passo 4: o teste foi até o fim em 2 min 20 s, com +45 MHz e 80%, e máximo de 80 °C, no limite do corte. Desfazer os dois
+  juntos também passou. **Faltam os 20 minutos de jogo.**
+- Passos 5 e 6: faltam.
+
 Precisa de: computador de mesa com uma placa NVIDIA só, administrador, trabalho salvo e jogos fechados. Feche também o MSI
 Afterburner e parecidos. Leva uns 40 minutos, com um desligamento no fim. A imagem pode piscar, e o PC pode
 travar ou reiniciar.
